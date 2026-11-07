@@ -9,11 +9,13 @@ python3 scripts/stage_capture_maps.py out/capture-pipeline/assets
     android/capture/CaptureSetup.java android/capture/SimpleExposure.java android/capture/PreJpegGate.java \
     android/capture/PhotoFiles.java android/capture/PhotoIndex.java android/capture/ArwFile.java android/capture/CaptureStoreCompletion.java android/capture/CaptureIndexQueries.java android/capture/CaptureRecoveryFence.java \
     android/capture/CaptureStoreEvents.java android-tests/CaptureReceiptPipelineTest.java \
-    android-tests/CapturePipelineTest.java android-tests/CaptureMemoryMapTest.java android-tests/CaptureStoreRpcTest.java android-tests/IndexedStoreTest.java android-tests/CapturePairCompletionTest.java
+    android-tests/CapturePipelineTest.java android-tests/CaptureMemoryMapTest.java android-tests/CaptureStoreRpcTest.java android-tests/IndexedStoreTest.java android-tests/CapturePairCompletionTest.java \
+    android-tests/LegacyDcfPredictionTest.java
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.sonylutprobe.CapturePipelineTest
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.sonylutprobe.CaptureStoreRpcTest
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.sonylutprobe.IndexedStoreTest
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.sonylutprobe.CapturePairCompletionTest
+"$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.sonylutprobe.LegacyDcfPredictionTest
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.sonylutprobe.CaptureReceiptPipelineTest
 python3 scripts/test_store_receipt_dispatch.py
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.sonylutprobe.CaptureStoreRpcTest --write-fence out/capture-pipeline/process-fence
