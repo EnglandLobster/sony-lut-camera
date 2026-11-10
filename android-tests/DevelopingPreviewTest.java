@@ -1,4 +1,4 @@
-package io.github.englandlobster.sonylutprobe;
+package io.github.englandlobster.lutcamera;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;

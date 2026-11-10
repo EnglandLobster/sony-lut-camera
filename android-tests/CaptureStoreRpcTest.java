@@ -1,4 +1,4 @@
-package io.github.englandlobster.sonylutprobe;
+package io.github.englandlobster.lutcamera;
 
 import java.io.*;
 import java.util.concurrent.*;

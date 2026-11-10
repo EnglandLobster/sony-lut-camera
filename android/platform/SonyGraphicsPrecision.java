@@ -1,4 +1,4 @@
-package io.github.englandlobster.sonylutprobe;
+package io.github.englandlobster.lutcamera;
 import java.lang.reflect.Method;
 
 /** Sony's OSD output precision is separate from Bitmap/Surface pixel formats.

@@ -1,4 +1,4 @@
-package io.github.englandlobster.sonylutprobe;
+package io.github.englandlobster.lutcamera;
 
 public final class CaptureStoreEventsTest {
     public static class LegacyCamera {
