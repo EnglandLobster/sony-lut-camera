@@ -6,7 +6,7 @@ import java.nio.file.*;
 public final class LutRemovalTest {
     private static void require(boolean value,String why){if(!value)throw new AssertionError(why);}
     private static void write(File f,String text)throws Exception{Files.write(f.toPath(),text.getBytes("UTF-8"));}
-    private static final LutLibrary.Verifier VALID=new LutLibrary.Verifier(){public int inspect(File file){return 33;}};
+    private static final LutLibrary.Verifier VALID=new LutLibrary.Verifier(){public int inspect(File file,String contentId){return 33;}};
     public static void main(String[] args)throws Exception {
         File base=Files.createTempDirectory("sony-remove-").toFile();
         try{
