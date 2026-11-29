@@ -19,6 +19,10 @@ public final class CaptureGeometryTest {
         // ILCE-7R 3.20 sizes (NAS a7r1): its APS-C crop is 4800x3200.
         String a7r="7360x4912,7360x4144,4800x3200,4800x2704,3680x2456,3680x2072";
         check(new CaptureGeometry(7360,4912).developed(4800,3200,a7r).width==4800,"A7R crop accepted");
+        // NAS 俯瞰风景, ILCE-7RM2 4.00 (0.11.0): picture-size 7952x5304, developed 5168x3448 in APS-C.
+        String a7rm2="7952x5304,7952x4472,5168x3448,5168x2912,3984x2656,3984x2240";
+        CaptureGeometry a7rm2Crop=new CaptureGeometry(7952,5304).developed(5168,3448,a7rm2);
+        check(a7rm2Crop.width==5168&&a7rm2Crop.height==3448,"A7R II crop accepted: "+a7rm2Crop);
         check(refused(full,3936,2216,a7m2),"a different shape is still a mismatch");
         check(refused(full,4000,2666,a7m2),"an unadvertised size is still a mismatch");
         check(refused(full,6016,4016,a7m2),"a larger image is still a mismatch");
