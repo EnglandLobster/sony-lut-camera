@@ -9,7 +9,9 @@ import java.util.*;
  * Uses uppercase DOS 8.3 paths for Sony SD storage. ENTRY.DAT is the commit
  * marker: incomplete imports never appear in the library. */
 final class LutLibrary {
-    interface Verifier { int inspect(File file) throws Exception; }
+    /** contentId is the SHA-256 importFile just computed over the staged
+     * bytes, so the verifier need not read and hash the file again. */
+    interface Verifier { int inspect(File file,String contentId) throws Exception; }
     static final long MAX_BYTES=64L*1024*1024;
     static final class Entry {
         final String id,name,source; final int size; final File file;
@@ -85,7 +87,7 @@ final class LutLibrary {
             File cube=new File(stage,"TABLE.CUB");MessageDigest digest=MessageDigest.getInstance("SHA-256");
             InputStream in=new FileInputStream(input);try{
                 OutputStream out=new FileOutputStream(cube);try{
-                    byte[] buffer=new byte[32768];long total=0;int n;
+                    byte[] buffer=new byte[262144];long total=0;int n;
                     while((n=in.read(buffer))!=-1){total+=n;if(total>MAX_BYTES)throw new IOException("文件超过 64 MB");out.write(buffer,0,n);digest.update(buffer,0,n);}
                     out.flush();
                 }finally{out.close();}
@@ -97,7 +99,7 @@ final class LutLibrary {
                 if(displayName==null&&genericTitle(existing.name)){String better=unique(title(cube,input.getName()),input.getName(),id);if(!genericTitle(better))existing=rename(existing,better);}
                 return new Imported(existing,false);
             }
-            int size=verifier.inspect(cube);if(size<2||size>65)throw new IOException("不支持的 3D LUT 阶数");
+            int size=verifier.inspect(cube,id);if(size<2||size>65)throw new IOException("不支持的 3D LUT 阶数");
             String name=displayName==null?unique(title(cube,input.getName()),input.getName(),id):label(displayName);
             Properties p=new Properties();p.setProperty("id",id);p.setProperty("name",name);p.setProperty("source",label(source));p.setProperty("size",Integer.toString(size));
             File pending=new File(stage,"ENTRY.TMP");writeProperties(pending,p);
@@ -146,6 +148,57 @@ final class LutLibrary {
         Properties p=new Properties();p.setProperty("id",id);p.setProperty("generation",Long.toString(old==null?0:old.generation+1));
         try{writeProperties(temp,p);if(next.exists()&&!next.delete())throw new IOException("无法保存当前 LUT");
             if(!temp.renameTo(next))throw new IOException("无法保存当前 LUT");}finally{temp.delete();}
+    }
+    // ---- Scan index: a persistent hint from a scanned source file to the
+    // entry a full import produced for it, kept in IMPORTED.DAT in the
+    // library root. importFile stays the only authority (content SHA-256);
+    // the index merely lets a rescan skip files whose name, length and
+    // modification time all match a previous successful import, so adding
+    // one new LUT no longer re-reads and re-hashes every file in LUTS.
+    // A missing/corrupt index is treated as empty; it can only ever cost
+    // a full import, never a wrong one.
+    private Properties scanIndex;
+    static String sourceKey(File f){
+        File parent=f.getParentFile();
+        return (parent==null?"":parent.getName())+"/"+f.getName();
+    }
+    private Properties scanIndex(){
+        if(scanIndex!=null)return scanIndex;
+        Properties loaded=new Properties();
+        File file=new File(root,"IMPORTED.DAT");
+        if(file.isFile())try{loaded=readProperties(file);}catch(Exception e){loaded=new Properties();}
+        scanIndex=loaded;return loaded;
+    }
+    private void saveScanIndex()throws IOException {
+        File target=new File(root,"IMPORTED.DAT"),temp=new File(root,"IMPORTED.TMP");
+        try{writeProperties(temp,scanIndex());if(target.exists()&&!target.delete())throw new IOException("无法保存导入索引");
+            if(!temp.renameTo(target))throw new IOException("无法保存导入索引");}finally{temp.delete();}
+    }
+    /** The entry a previous import of this exact source file produced, or
+     * null when the index has no matching row (or the entry is gone). The
+     * fingerprint is name (via the key) + length + lastModified; any
+     * mismatch or error falls back to a full import by returning null. */
+    synchronized Entry findImported(File input){
+        try{
+            String value=scanIndex().getProperty(sourceKey(input));if(value==null)return null;
+            String[] parts=value.split(":");if(parts.length!=3)return null;
+            if(Long.parseLong(parts[0])!=input.length()||Long.parseLong(parts[1])!=input.lastModified())return null;
+            return find(parts[2]);
+        }catch(Exception e){return null;}
+    }
+    synchronized void noteImported(File input,String entryId)throws IOException {
+        if(entryId==null||!entryId.matches("[0-9a-f]{64}"))return;
+        scanIndex().setProperty(sourceKey(input),input.length()+":"+input.lastModified()+":"+entryId);
+        saveScanIndex();
+    }
+    /** Drops index rows for source files a fresh scan no longer sees.
+     * Only the hint rows go away; imported library entries are kept, as
+     * with every other path (imports are preserved). */
+    synchronized void pruneScanIndex(List<File> live)throws IOException {
+        Set<String> keys=new HashSet<String>();for(File f:live)keys.add(sourceKey(f));
+        Properties p=scanIndex();boolean dirty=false;
+        for(String key:p.stringPropertyNames())if(!keys.contains(key)){p.remove(key);dirty=true;}
+        if(dirty)saveScanIndex();
     }
     synchronized Entry find(String id)throws IOException {
         if(id==null||!id.matches("[0-9a-f]{64}"))return null;
