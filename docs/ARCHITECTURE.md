@@ -39,6 +39,8 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 `RECORD_COUNT=2` 在曝光前声明，因此 MENU/暂停仅阻止下一次拍摄，当前原片确认后仍须完成调色片保存，再释放资源。`beginFinalStore` 只允许确认原片后的一个后续记录；不可第三次提交，也不可在停止后开启新拍摄。RPC 未返回时不释放缓冲。
 
+显影之后出错时，声明的记录若没有存满，Sony 不会放开相机：`CameraEx.release` 卡在 mediaserver 的 `SDComIPC::sendSync`，只能断电（A6300 复现，`results/fail-after-develop-20261129/`）。`completeDeclaredRecords` 因此把手上已显影的图像原样补存进缺的记录（最后一条交出源缓冲），回执只记日志 `failure_record_receipt`、不进相册；有保存在等确认或图像已失效时不补。拍摄页随后以 `shot_failure` 结果退回，LUT 库显示「拍摄未完成」和实际存下了什么，而不是「拍摄会话意外结束」。
+
 
 具名通知的整数参数仅作 `receiptId` 记录，不按是否为 0 过滤；实际成功拍摄会返回 1、2 等非零值。Activity 回调体必须纳入回归，不能只直接测试完成状态机。产品路径允许拍摄前不存在 DCIM，由 Sony 保存创建原生照片目录，应用不自行建立或修复索引。
 

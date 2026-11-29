@@ -179,6 +179,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * original is confirmed or handed off, as on legacy bodies. "unidentified": also no index
      * entry and no prediction, so every queued store is handed off. */
     private String storeTest;
+    private boolean failAfterDevelop;
+    /** Stores issued against this shot's declared records (RECORD_COUNT). */
+    private volatile int storesIssued;
+    /** Records stored only to let Sony close the sequence after a failure. */
+    private volatile boolean failureRecords;
+    private volatile int failureRecordsStored;
+    /** The LUT was already applied in place when the failure records were stored. */
+    private volatile boolean failureRecordsGraded;
     private static final class QueuedShot {
         final long shot;final LutLibrary.Entry lut;volatile long token; // token: diagnostics only
         volatile File file;volatile boolean failed,handedOff;long display=-1,ready=-1;boolean recorded;
@@ -376,11 +384,24 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
             endProcessing();closeGallery();
             if(productHud!=null){status.setVisibility(View.GONE);productHud.setVisibility(View.VISIBLE);productHud.mode="error";productHud.detail=startupFailure!=null?friendly.title:"拍摄未完成";
-                productHud.progress=startupFailure!=null?friendly.message():originalFile!=null?"原片已保存":"请返回 LUT 库重新进入拍摄";
+                String[] outcome=startupFailure!=null?null:shotOutcome();
+                productHud.progress=startupFailure!=null?friendly.message():outcome[0];
                 productHud.footer=startupFailure!=null?"MENU 返回 → 更多 → 导出诊断日志":"MENU 返回 LUT 库后重试";
-                if(startupFailure!=null)setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("startup_failure",friendly.message()).putExtra("startup_title",friendly.title).putExtra("startup_diagnostic",true));productHud.update();}
+                if(startupFailure!=null)setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("startup_failure",friendly.message()).putExtra("startup_title",friendly.title).putExtra("startup_diagnostic",true));
+                // Without a result the library showed 拍摄会话意外结束 with P-mode/HDR advice,
+                // which does not fit a shot that failed after develop (A6300 2026-11-29).
+                else setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("shot_failure",outcome[1]));
+                productHud.update();}
             if(active&&review!=null)try{review.showGraphicsOutput();}catch(Exception x){android.util.Log.e("SonyPreJpeg","error_graphics_restore_failed",x);}
         }});
+    }
+    /** What of a failed shot reached the card: {HUD line, library dialog text}. */
+    private String[] shotOutcome(){
+        if(failureRecordsStored>0)return failureRecordsGraded?new String[]{"照片已存到卡上","照片已存到卡上。"}
+            :new String[]{"这张已存为未调色的照片","这张没能完成调色，已存为未调色的照片。"};
+        if(gradedFile!=null||gradedHandedOff)return new String[]{"照片已存到卡上","照片已存到卡上。"};
+        if(originalFile!=null||originalHandedOff)return new String[]{"原片已保存","原片已保存，成片没有保存。"};
+        return new String[]{"请返回 LUT 库重新进入拍摄","这张照片可能没有保存，请在回放中确认。"};
     }
     @Override public void onCreate(Bundle state){super.onCreate(state);
         if(productUi())try{
@@ -423,6 +444,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         saveOriginal=getIntent().getBooleanExtra("save_original",!productUi());
         saveRaw=getIntent().getBooleanExtra("save_raw",false);
         storeTest=getIntent().getStringExtra("store_test");
+        // Device test: fail every shot after develop, where an APS-C geometry
+        // mismatch failed (NAS 298007, 俯瞰风景), to observe the exit that follows.
+        failAfterDevelop="fail_after_develop".equals(storeTest);
         if(!"legacy".equals(storeTest)&&!"unidentified".equals(storeTest))storeTest=null;
         if(saveRaw&&(!lutSession()||saveOriginal)){
             status=new TextView(this);status.setText("RAW 只能和成片一起保存，不能同时保存原片 JPEG。");setContentView(status);return;
@@ -904,6 +928,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         storeEvents=new CaptureStoreEvents(owner,new CaptureStoreEvents.Sink(){
             public void named(final int receiptId,final String directory,final String file){
                 if(closed||cameraEx!=owner)return;
+                if(failureRecords){event("failure_record_receipt","receipt_id="+receiptId+" file="+file);return;}
                 if(storeTest!=null){event("named_receipt_ignored","store_test="+storeTest+" file="+file);return;}
                 final long shot=gate.shot(),at=SystemClock.elapsedRealtime();
                 final long token=storeCompletion==null?0:storeCompletion.token();
@@ -918,7 +943,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     }else work.post(new Runnable(){public void run(){verifyStored(directory,file,at);}});
                 }});
             }
-            public void failed(Throwable error){if(!closed&&cameraEx==owner)failure("store_notification",error);}
+            public void failed(Throwable error){if(!closed&&cameraEx==owner&&!failureRecords)failure("store_notification",error);}
         });
         final boolean namedReceipt=storeEvents.hasNamedReceipt()&&storeTest==null;
         if(!initOnly&&develops()){
@@ -957,6 +982,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             scheduleStorePoll(token,shot,200);
             ui.post(new Runnable(){public void run(){ui.removeCallbacks(storeWatchdog);ui.postDelayed(storeWatchdog,1000);}});
         }
+        storesIssued++;
         try{sequenceType.getMethod("storeImage",type,boolean.class).invoke(sequence,image,releaseSource);}
         finally{
             storeCallStage="store_returned";storeRpcActive=false;
@@ -1130,7 +1156,37 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(gate.state()!=PreJpegGate.State.FAILED)failure("raw_state",e);
         }
     }
+    /** Work thread, a failure after exposure. Sony keeps the camera until every
+     * record declared by RECORD_COUNT is stored: with them missing,
+     * CameraEx.release blocked forever in CameraHardwareDiadem::release
+     * (SDComIPC::sendSync) and only a power cycle recovered (A6300 2.01 forced
+     * failure after develop, 2026-11-29; NAS 俯瞰风景 ILCE-7RM2 4.00 and
+     * 298007 ILCE-7M2 4.01 in APS-C). Store the developed image still held,
+     * as it is, into the missing records; the card gets an ungraded photo
+     * instead of a hung camera. Returns true when Sony now owns the image. */
+    private boolean completeDeclaredRecords(Object image,String where){
+        int missing=(paired()?2:1)-storesIssued;
+        if(missing<=0||image==null||sequence==null||!develops())return false;
+        if(storeCompletion!=null&&storeCompletion.pending()){event("failure_records_skipped","where="+where+" store_pending=true missing="+missing);return false;}
+        boolean owned=false;
+        try{
+            if(!((Boolean)imageType.getMethod("isValid").invoke(image)).booleanValue()){
+                event("failure_records_skipped","where="+where+" image_invalid=true missing="+missing);return false;
+            }
+            failureRecords=true;failureRecordsGraded=lutApplied;
+            event("failure_records_begin","where="+where+" missing="+missing+" lut_applied="+lutApplied);
+            Method store=sequenceType.getMethod("storeImage",imageType,boolean.class);
+            for(int i=1;i<=missing;i++){
+                boolean last=i==missing;long at=SystemClock.elapsedRealtime();
+                storesIssued++;owned=last; // As in storeToCamera: once handed over, never release it here.
+                store.invoke(sequence,image,last);failureRecordsStored++;
+                event("failure_record_stored","record="+i+"/"+missing+" release_source="+last+" call_ms="+(SystemClock.elapsedRealtime()-at));
+            }
+        }catch(Throwable e){event("failure_records_error","where="+where+" "+cause(e));}
+        return owned;
+    }
     private void process(Object raw){Object image=null;boolean rawTransferred=false,imageTransferred=false;
+        storesIssued=0;
         try{
             if(develops()){
                 Object f=filter;event("develop_begin","release_source=true raw_file_store="+rawPaired());long begin=SystemClock.elapsedRealtime();
@@ -1151,6 +1207,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 int w=((Integer)imageType.getMethod("getWidth").invoke(image)).intValue(),h=((Integer)imageType.getMethod("getHeight").invoke(image)).intValue();
                 int format=((Integer)imageType.getMethod("getImageFormat").invoke(image)).intValue();
                 event("image","width="+w+" height="+h+" format="+format+" "+Native.deviceInfo(image));
+                if(failAfterDevelop)throw new IOException("store_test=fail_after_develop: forced failure after develop");
                 CaptureGeometry developed=captureGeometry.developed(w,h,advertisedSizes);
                 if(!developed.same(developedGeometry)){
                     // Saved JPEGs are checked against what was developed.
@@ -1197,7 +1254,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // after encode/sort. The original completed-file event still gates
             // the second store. Never issue concurrent stores on this sequence.
             if(paired()&&overlapThisShot&&!stopAfterStore)applyRetainedLut("store_return_before_file_confirmation");
-        }catch(Throwable e){failure("process",e);}
+        }catch(Throwable e){
+            if(!imageTransferred&&completeDeclaredRecords(image,"process")){imageTransferred=true;if(retainedImage==image)retainedImage=null;}
+            failure("process",e);
+        }
         finally{
             if(!imageTransferred&&image!=retainedImage)release(image);if(!rawTransferred)release(raw);workerActive=false;
             if(!active&&!gate.busy())ui.post(new Runnable(){public void run(){close();}});
@@ -1340,7 +1400,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 catch(Throwable e){failure("show_review",e);}
             }});
         }
-    }catch(Throwable e){failure("pair_store",e);}
+    }catch(Throwable e){
+        if(retainedImage!=null&&completeDeclaredRecords(retainedImage,"pair_store"))retainedImage=null;
+        failure("pair_store",e);
+    }
     finally{workerActive=false;if(!active&&!gate.busy())ui.post(new Runnable(){public void run(){close();}});}}
     private void applyRetainedLut(String trigger)throws Exception{
         if(lutApplied)throw new IllegalStateException("LUT applied twice");
