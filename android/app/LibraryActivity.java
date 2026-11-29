@@ -322,7 +322,7 @@ public final class LibraryActivity extends Activity {
             android.util.Log.w("LutLibrary","capture_shot_failure_notice");
             mode="library";render();requestPreview();
             new android.app.AlertDialog.Builder(this).setTitle("拍摄未完成")
-                .setMessage(data.getStringExtra("shot_failure")+"\n\n可以重新进入拍摄。若反复出现，请按 MENU → 导出诊断日志。")
+                .setMessage(data.getStringExtra("shot_failure")+"\n\n可以重新进入拍摄。\n若反复出现，请按 MENU → 导出诊断日志。")
                 .setPositiveButton("返回 LUT 库",null).show();return;
         }
         if(request==CAPTURE_REQUEST&&result==RESULT_CANCELED){showInterruptedCapture();return;}
