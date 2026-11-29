@@ -1,6 +1,8 @@
 # Current status
 
-Prerelease for user testing: **v0.11.2-beta.2 / code134**, 2026-11-28. beta.1 with the legacy hand-off limit cut from 10 s to 4 s (owner decision; a +原片 shot with both files unidentified took 25 s in the A6300 store_test round, now about 13 s). A found file still being written keeps the 25 s limit. Host suites and both API10 emulator suites pass on the release APK; this APK opens and exits capture on the A6300; the 4 s limit itself was not shot on a camera.
+Prerelease for user testing: **v0.11.2-beta.3 / code135**, 2026-11-29. beta.2 plus: after a failure past develop the missing declared records are stored with the held, ungraded image (`completeDeclaredRecords`), so the exit no longer hangs in `CameraEx.release` (reproduced on the A6300 with `store_test=fail_after_develop`; NAS 俯瞰风景 ILCE-7RM2 and 298007 ILCE-7M2 had to pull the battery after APS-C failures). The library shows 「拍摄未完成」 with what was saved instead of 「拍摄会话意外结束」. A6300: +RAW and +原片 forced failures both exit in about 0.1 s with the photos on the card. A failure before develop is not covered.
+
+v0.11.2-beta.2 / code134, 2026-11-28. beta.1 with the legacy hand-off limit cut from 10 s to 4 s (owner decision; a +原片 shot with both files unidentified took 25 s in the A6300 store_test round, now about 13 s). A found file still being written keeps the 25 s limit. Host suites and both API10 emulator suites pass on the release APK; this APK opens and exits capture on the A6300; the 4 s limit itself was not shot on a camera.
 
 v0.11.2-beta.1 / code133, 2026-11-27. v0.11.1 plus:
 - the legacy new-folder fix: an index head at a folder's first number is now predicted when missing (NAS 志威, ILCE-7R 3.20);

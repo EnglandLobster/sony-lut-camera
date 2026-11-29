@@ -1,3 +1,50 @@
+# v0.11.2-beta.3 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.2-beta.3/SonyLutCamera-v0.11.2-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.3) · [安装教程](USER_GUIDE.md)
+
+code135，公开预发行测试包。beta.2 加一处修复：拍摄失败后相机卡死、只能拔电池。签名和包名与 0.11.1 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.11.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
+
+## 修复：拍摄失败后相机卡死
+
+两位用户在 APS-C 画幅下拍摄失败（0.11.0 的尺寸检查问题，0.11.1 已修复）后，按 MENU 退出时相机卡住，电源开关无效，只能拔电池（ILCE-7RM2 4.00、ILCE-7M2 4.01）。
+
+我们在 A6300 上用测试开关让拍摄在显影之后故意失败，复现了同样的卡死，找到了原因：每张照片在按快门前就向相机声明了要保存几个文件（「＋原片」两个，其他一个）。显影之后出错时，应用没有把照片交回相机，声明的文件一直缺着；退出时相机的固件等不到这些文件，就一直不回复，只能断电。
+
+现在显影之后出错时，应用把已经显影的图像原样（未调色）存进缺的文件，相机正常放开：
+
+- A6300 上「＋RAW」和「＋原片」各强制失败一次，按 MENU 都约 0.1 秒退回 LUT 库，卡上留下未调色的 JPEG（「＋RAW」还有同编号 ARW；「＋原片」是同一张未调色照片存两份）。
+- 拍摄页显示「拍摄未完成 · 这张已存为未调色的照片」。
+
+这次修的是“失败之后卡死”。会导致失败的原因（比如 APS-C 尺寸）要分别修；以后再有别的失败，相机也不应再卡死。
+
+## 改进：拍摄失败后的提示
+
+回到 LUT 库时，原来弹出「拍摄会话意外结束」，建议「设为 P 模式、关闭 HDR」，和这类失败无关。现在显示「拍摄未完成」，并说明实际存下了什么（未调色的照片、原片，或可能没有保存、请在回放中确认）。
+
+## beta.1、beta.2 的内容（本版都包含）
+
+- **修复**：A7R 等机型相机较长时间不开机后，开机拍的第一张停在「正在核验照片保存」。
+- **改进**：没有保存完成通知的机型不再为核验卡住，认不出的照片 4 秒后交给相机。
+- **修复**：「上一张照片仍在核验」提示里的方块字（☒）和被截掉的「关机再开机」。
+
+详见 [beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.1)、[beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.2) 说明。
+
+## 请帮忙确认
+
+1. 如果遇到「拍摄未完成」，按 MENU 能否正常回到 LUT 库，卡上是否有那张未调色的照片，退出应用后原生拍摄和回放是否正常。
+2. 遇到问题时，在 LUT 库按 MENU → 更多 → 导出诊断日志，提交 `SONYLUT/DIAG/REPORT.ZIP`，写上机型和固件版本。
+
+## 验证与当前缺口
+
+- 主机套件通过；API10 ARM 模拟器整套与图形回归在发行 APK 上通过。发行 APK 签名证书与 0.11.1 相同。
+- A6300 / 固件 2.01：修复前的版本强制失败后，退出卡死，栈停在相机释放，断电才恢复；修复后「＋RAW」「＋原片」各一次正常退出。本版发行 APK 又强制失败一次（「＋RAW」），正常退出并显示新提示；不带测试开关时正常打开、退出拍摄页。
+- 没有测：退出后原生回放是否正常；显影之前出错（RAW 已到、还没显影）的情况，这种情况没有补存。
+- **我们手上没有全画幅机身**，APS-C 失败后的卡死只在 A6300 上用测试开关复现和验证。
+
+附件包含 APK、对应源码、BUILDINFO、SHA256SUMS 和安装/许可文件。
+
+## 历史记录
+
 # v0.11.2-beta.2 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.2-beta.2/SonyLutCamera-v0.11.2-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.2) · [安装教程](USER_GUIDE.md)
