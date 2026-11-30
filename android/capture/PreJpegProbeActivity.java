@@ -196,6 +196,22 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private volatile QueuedShot queued;
     private final Object storeTurn=new Object();
     private boolean exitAfterWrites;
+    /** Trash key (PR #12): leave the app, not just this screen. Same safe path
+     * as MENU (the shot, background writes and stores finish, close() restores
+     * the camera and hands the shutter back); the library then runs its native
+     * exit (退出应用) on the exit_app result. */
+    private boolean exitApp;
+    private void requestAppExit(String reason){
+        if(isFinishing()||destroyed)return;
+        if(!exitApp)event("app_exit_requested","reason="+reason+" state="+gate.state()+" writing="+writing()+" busy="+(workerActive||gate.busy()));
+        exitApp=true;ui.removeCallbacks(exitRetry);
+        if(controls!=null&&controls.panelOpen())controls.closePanel();
+        onBackPressed();
+        // A shot without background writes ignores MENU until it ends; retry.
+        if(!isFinishing()&&!exitAfterWrites&&!stopAfterStore)ui.postDelayed(exitRetry,500);
+    }
+    private final Runnable exitRetry=new Runnable(){public void run(){if(exitApp&&active)requestAppExit("retry");}};
+    private void setDoneResult(){if(exitApp)setResult(RESULT_OK,new android.content.Intent().putExtra("exit_app",true));else setResult(RESULT_OK);}
     /** Owner decision 2026-11-22: PLAY shows the history over this open camera
      * instead of releasing it, so half-press returns to shooting at once (the
      * release, library hop and reopen took ~6 s on the A6300 2.01). Opens only
@@ -1367,7 +1383,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void finishAfterWrites(){
         if(closed||workerActive||gate.busy()||writing()||pendingReceipts!=0)return;
         event("exit_after_writes","stop_after_store="+stopAfterStore);
-        if(startupFailure==null&&gate.state()!=PreJpegGate.State.FAILED)setResult(RESULT_OK);
+        if(startupFailure==null&&gate.state()!=PreJpegGate.State.FAILED)setDoneResult();
         finish();
     }
     /** A confirmed file, or null for a store handed off unconfirmed (legacy). */
@@ -1391,7 +1407,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(paired()&&((originalFile==null&&!originalHandedOff)||(file!=null&&file.equals(originalFile))))throw new IOException("graded save did not preserve distinct original");
             gradedFile=file;gradedHandedOff=file==null;gate.saved();event("pair_saved","shutter_to_saved_ms="+(confirmedAt-pressAt));
             ui.post(new Runnable(){public void run(){
-                if(stopAfterStore){recordPair();setResult(RESULT_OK);finish();return;}
+                if(stopAfterStore){recordPair();setDoneResult();finish();return;}
                 if(!active||destroyed){close();return;}
                 try{endProcessing();long start=SystemClock.elapsedRealtime();camera.stopPreview();long stopped=SystemClock.elapsedRealtime();
                     review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();
@@ -2030,7 +2046,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             storeCompletion.requestStop();stopAfterStore=true;recoveryDetached=true;
         }
         if(gallery!=null)gallery.pause();
-        active=false;ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
+        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
     @Override protected void onDestroy(){if(productUi())lifecycle("destroy");destroyed=true;closeGallery();close();if(closed&&thread!=null&&pendingReceipts==0)thread.quit();
         if(Thread.getDefaultUncaughtExceptionHandler()==exceptionHandler)Thread.setDefaultUncaughtExceptionHandler(previousExceptionHandler);
         super.onDestroy();exitProductProcess();}
@@ -2051,14 +2067,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 recoveryDetached=true;recoverySnapshot("return_to_library");
                 // Finish the screen only. Native worker and retained buffers
                 // stay alive; the library's persistent fence blocks reopening.
-                setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("capture_recovery",true));finish();return;
+                setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("capture_recovery",true).putExtra("exit_app",exitApp));finish();return;
             }
             if(productHud!=null){productHud.mode="error";productHud.detail="正在结束此次拍摄";
                 productHud.progress="正在确认已提交照片的保存。\n确认后返回 LUT 库。";productHud.footer="请保持相机开机";productHud.update();}
             return;
         }
         if(!workerActive&&!gate.busy()){
-        if(startupFailure==null&&gate.state()!=PreJpegGate.State.FAILED)setResult(RESULT_OK);
+        if(startupFailure==null&&gate.state()!=PreJpegGate.State.FAILED)setDoneResult();
         finish();
     }}
     public void surfaceCreated(SurfaceHolder h){if(h==holder){surfaceGate.created();event("surface_created","");open();}}
@@ -2100,6 +2116,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("gallery_shutter_key","key="+key+" scan="+scan+" read_in_flight="+gallery.reading());
             gallery.leave(true);
             if(gallery!=null||autoPreview==null)return true;
+        }
+        // Trash key: safe exit to the native camera. The history above keeps
+        // it (its delete is DOWN; in native playback the key deletes a photo).
+        if(productUi()&&UiKeys.exit(e)){
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)event("exit_key","key="+key+" scan="+scan+" state="+gate.state());
+            else if(e.getAction()==KeyEvent.ACTION_UP)requestAppExit("trash_key");
+            return true;
         }
         if(productUi()&&controls!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
                 &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&controls.panelOpen())controls.shutter();
