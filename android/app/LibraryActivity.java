@@ -176,6 +176,7 @@ public final class LibraryActivity extends Activity {
                 :saveRaw()?new CameraPage.Row("一次快门，LUT 成片 + RAW","RAW 是同编号的 ARW，不带 LUT 色彩","保存")
                 :new CameraPage.Row("一次快门，一张 LUT 成片","需要原片或 RAW：MENU → 保存方式","保存"));
             rows.add(new CameraPage.Row("快速对照与继续拍摄",saveOriginal()?"左右翻图，中央键对照，半按返回取景":"左右翻图，半按返回取景","回看"));
+            rows.add(new CameraPage.Row("删除键退出","拍摄页和 LUT 库按删除键，安全返回原生拍摄","退出"));
             page.note="效果参考图不是实时取景；成片保留本机全尺寸";page.footer="MENU 返回";
         }else{
             page.section="提示";page.title="请检查后重试";page.subtitle=notice;page.note="已有 LUT 和照片均已保留";
@@ -307,6 +308,9 @@ public final class LibraryActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
         if(request==CAPTURE_REQUEST){capturePending=false;captureAway=false;
+            // Trash key in shooting: the session has closed; leave through the
+            // same native exit as MENU → 退出应用 once this screen resumes.
+            if(data!=null&&data.getBooleanExtra("exit_app",false)){pendingExit=true;SupportDiagnostics.event("exit_from_capture","");}
             if(data!=null&&data.getBooleanExtra("capture_recovery",false)){requireReleasedCapture();return;}
             if(data!=null&&data.getBooleanExtra("restart_capture",false)){restartCapture(data.getStringExtra("lut_id"));return;}
             captureRestarts=0;
@@ -373,6 +377,14 @@ public final class LibraryActivity extends Activity {
         }});
         ui.postDelayed(exitTimeout,12000);exitRequest.start();
     }
+    private boolean pendingExit;
+    /** Retried while a save is still being verified or the library is busy. */
+    private final Runnable runPendingExit=new Runnable(){public void run(){
+        if(destroyed||!pendingExit)return;
+        boolean blocked=captureRecoveryBlocked();
+        if(blocked||busy){if(blocked)requireReleasedCapture();ui.removeCallbacks(this);ui.postDelayed(this,3000);return;}
+        pendingExit=false;exitToCamera();
+    }};
     private void showExitFailure(String detail){mode="exit_error";selection=0;notice=detail;render();}
     private void openDebugHelper(){
         if(!requireReleasedCapture())return;
@@ -383,6 +395,7 @@ public final class LibraryActivity extends Activity {
         else if(mode.equals("notice")){if(previous.equals("loading"))exitToCamera();else action();}else if(mode.equals("help")){mode="options";selection=1;render();}else libraryPage();}
     private void moveSelection(int delta){if(page.rows.isEmpty())return;selection=UiList.move(selection,delta,page.rows.size());render();if(mode.equals("library"))requestPreview();}
     @Override public boolean dispatchKeyEvent(KeyEvent e){if(UiKeys.modeDial(e))return true; // Sony owns the PASM dial; never let it close the app.
+        if(UiKeys.exit(e)){if(!exiting&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){SupportDiagnostics.event("exit_key","screen=library key="+e.getKeyCode()+" scan="+e.getScanCode());exitToCamera();}return true;}
         if(exiting)return true;int key=UiKeys.key(e),dial=UiKeys.dial(e);if(key==UiKeys.NONE&&dial==0)return super.dispatchKeyEvent(e);if(e.getAction()!=KeyEvent.ACTION_DOWN)return true;if(page==null){if(key==UiKeys.BACK)exitToCamera();return true;}if(busy)return true;
         if(key==UiKeys.PLAY){openGallery(null);}
         else if(dial!=0)moveSelection(dial);
@@ -411,11 +424,12 @@ public final class LibraryActivity extends Activity {
         if(page!=null&&!displayStarted)try{page.startDisplayTracking();displayStarted=true;}catch(Exception error){android.util.Log.w("LutLibrary","display_resume_after_recovery",error);}
     }};
     @Override protected void onResume(){super.onResume();
+        if(pendingExit){ui.removeCallbacks(runPendingExit);ui.post(runPendingExit);}
         if(captureRecoveryBlocked()){ui.removeCallbacks(recoveryRefresh);ui.postDelayed(recoveryRefresh,3000);requireReleasedCapture();return;}
 
         if(capturePending&&captureAway){capturePending=false;captureAway=false;showInterruptedCapture();}
 if(exiting&&page!=null){page.busy=false;exiting=false;render();}exiting=false;SonyAppPolicy.register(this);if(page!=null)try{page.startDisplayTracking();displayStarted=true;}catch(ClassNotFoundException e){android.util.Log.i("LutLibrary","non-Sony UI preview");}catch(Exception e){showNotice("屏幕初始化失败",explain(e));}}
     @Override protected void onStop(){SupportDiagnostics.lifecycle(this,"stop");super.onStop();}
-    @Override protected void onPause(){SupportDiagnostics.lifecycle(this,"pause");ui.removeCallbacks(recoveryRefresh);if(capturePending)captureAway=true;ui.removeCallbacks(exitTimeout);if(exitRequest!=null)exitRequest.cancel();if(exiting)android.util.Log.i("LutUI","native_exit_activity_paused");if(displayStarted){page.stopDisplayTracking();displayStarted=false;}super.onPause();}
+    @Override protected void onPause(){SupportDiagnostics.lifecycle(this,"pause");ui.removeCallbacks(recoveryRefresh);ui.removeCallbacks(runPendingExit);if(capturePending)captureAway=true;ui.removeCallbacks(exitTimeout);if(exitRequest!=null)exitRequest.cancel();if(exiting)android.util.Log.i("LutUI","native_exit_activity_paused");if(displayStarted){page.stopDisplayTracking();displayStarted=false;}super.onPause();}
     @Override protected void onDestroy(){SupportDiagnostics.lifecycle(this,"destroy");destroyed=true;previewRequests.next();io.shutdown();ui.removeCallbacksAndMessages(null);if(page!=null)page.preview=null;if(previews!=null)previews.clear();super.onDestroy();}
 }

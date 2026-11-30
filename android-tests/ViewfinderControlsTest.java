@@ -233,6 +233,8 @@ public final class ViewfinderControlsTest {
             &&CompositionGrid.SQUARE.lines().length==8&&CompositionGrid.CENTER.lines().length==2,"grid line counts");
         float[][] sq=CompositionGrid.SQUARE.lines();
         check(Math.abs((sq[1][0]-sq[0][0])*3-(sq[6][1]-sq[5][1])*2)<1e-5,"square cells are square on 3:2");
-        System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, dial follow, memory, composition grid");
+        check(UiKeyActions.exit(595,0)&&UiKeyActions.exit(0,595),"trash key by key or scan code");
+        check(!UiKeyActions.exit(514,514)&&!UiKeyActions.exit(207,207)&&!UiKeyActions.exit(232,232),"MENU, PLAY and centre do not exit");
+        System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, dial follow, memory, composition grid, trash-key exit");
     }
 }
