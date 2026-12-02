@@ -28,7 +28,14 @@ import java.util.Map;
  * highlighted preset (←→ B↔A, ↑↓ G↔M as on Sony's own screen, centre keeps,
  * MENU returns to the list with the pair it opened with) and ← sets that
  * preset's shift to 0,0. Every function is reachable with keys all supported
- * bodies have (wheel, four-way, centre, MENU). */
+ * bodies have (wheel, four-way, centre, MENU).
+ *
+ * The ↓ settings also carry the camera's metering mode and ISO AUTO lower
+ * limit, upper limit and minimum shutter ({@link ExposureOptions}), each row
+ * only when the body advertises it. Their ←→ quick change and their option
+ * list follow the same UI-first rule: the row shows the new value at once,
+ * the write runs once input pauses (←→) or right after the closed list is
+ * drawn (centre). */
 final class ViewfinderControls {
     interface Host {
         void changed();
@@ -51,7 +58,7 @@ final class ViewfinderControls {
     }
     /** CHOICE is the option list of one settings row (area, face, mode). */
     enum Panel { NONE, ISO, WB, WB_SHIFT, SETTINGS, CHOICE, POINT }
-    private enum Row { POINT, AREA, FACE, MODE, GRID, HISTOGRAM }
+    private enum Row { POINT, AREA, FACE, MODE, METERING, ISO_MIN, ISO_MAX, MIN_SHUTTER, GRID, HISTOGRAM }
 
     private final ManualExposure exposure;
     private final FocusControls focus;
@@ -69,6 +76,7 @@ final class ViewfinderControls {
     private CompositionGrid grid=CompositionGrid.OFF;
     private boolean histogram=HistogramGate.DEFAULT_ENABLED;
     private WhiteBalanceShift shift;
+    private ExposureOptions options;
     /** Wanted shifts when the WB list / the shift grid opened; MENU returns to them. */
     private Map<String,WhiteBalanceShift.Value> listShift,editorShift;
     /** Highlighted point of the shift grid, written when input pauses. */
@@ -76,12 +84,14 @@ final class ViewfinderControls {
     /** Camera write the HUD is ahead of. PREVIEW: the open list's highlight.
      * COMMIT: the value a list closed with centre (index or shift captured).
      * CANCEL: the value MENU returns to (isoBefore / wbBefore + listShift,
-     * or editorShift for the grid). */
-    private enum Pending { NONE, PREVIEW, COMMIT, CANCEL }
+     * or editorShift for the grid). OPTION: an exposure-option row's new
+     * value (pendingRow, pendingOption). */
+    private enum Pending { NONE, PREVIEW, COMMIT, CANCEL, OPTION }
     private Pending pending=Pending.NONE;
     private Panel pendingPanel=Panel.NONE;
     private int pendingIndex;
     private WhiteBalanceShift.Value pendingShift=WhiteBalanceShift.Value.ZERO;
+    private Row pendingRow;private String pendingOption;
 
     ViewfinderControls(ManualExposure exposure,FocusControls focus,ControlLayout layout,boolean physicalDial,Host host){
         this.exposure=exposure;this.focus=focus;this.layout=layout;this.physicalDial=physicalDial;this.host=host;
@@ -92,6 +102,8 @@ final class ViewfinderControls {
     /** The session's white balance shift; null or unavailable hides it. */
     void whiteBalanceShift(WhiteBalanceShift value){shift=value;}
     private boolean shiftAvailable(){return shift!=null&&shift.available();}
+    /** The session's metering / ISO AUTO options; null or unavailable hides them. */
+    void exposureOptions(ExposureOptions value){options=value;}
     /** Every WB preset or mode change ends here: the shift follows the
      * preset (Sony may also reset it with the mode), then the preview
      * baseline follows the camera. A refused shift only reports. */
@@ -119,12 +131,15 @@ final class ViewfinderControls {
 
     // ---- pending camera writes ----------------------------------------------------
     boolean writePending(){return pending!=Pending.NONE;}
-    /** For the journal: "PREVIEW ISO", "COMMIT WB_SHIFT", "NONE". */
-    String pendingState(){return pending==Pending.NONE?"NONE":pending+" "+pendingPanel;}
+    /** For the journal: "PREVIEW ISO", "COMMIT WB_SHIFT", "OPTION METERING=center-spot", "NONE". */
+    String pendingState(){
+        if(pending==Pending.OPTION)return "OPTION "+pendingRow+"="+pendingOption;
+        return pending==Pending.NONE?"NONE":pending+" "+pendingPanel;
+    }
     private void pend(Pending what,Panel list){pending=what;pendingPanel=list;}
     private boolean dropPending(){
         if(pending==Pending.NONE)return false;
-        pending=Pending.NONE;pendingPanel=Panel.NONE;host.writeSettled();return true;
+        pending=Pending.NONE;pendingPanel=Panel.NONE;pendingRow=null;pendingOption=null;host.writeSettled();return true;
     }
     /** Drops a pending write without touching the camera; an open list's
      * highlight returns to the value in effect. */
@@ -143,8 +158,15 @@ final class ViewfinderControls {
      * (the HUD then shows the camera's value). Safe to call when nothing is
      * pending. Camera thread only, while controls may write. */
     void flush(){
-        Pending was=pending;Panel list=pendingPanel;
+        Pending was=pending;Panel list=pendingPanel;Row row=pendingRow;String option=pendingOption;
         if(!dropPending())return;
+        if(was==Pending.OPTION){
+            // A refused option only reports; the row then shows the camera's value.
+            try{applyOption(row,option);}
+            catch(Exception e){host.failed("option_"+row,e);}
+            finally{host.changed();}
+            return;
+        }
         try{
             if(was==Pending.PREVIEW){
                 if(list!=panel)return; // a transition already wrote or dropped it
@@ -170,8 +192,13 @@ final class ViewfinderControls {
             host.failed((was==Pending.PREVIEW?"preview_":was==Pending.COMMIT?"commit_":"cancel_")+list,e);
         }finally{host.changed();}
     }
-    /** Before any input other than a move within the open list. */
-    private void settle(){if(pending==Pending.COMMIT||pending==Pending.CANCEL)flush();}
+    /** Before any input other than a move within the open list, or another
+     * ←→ on the settings row whose option is pending. */
+    private void settle(){if(pending==Pending.COMMIT||pending==Pending.CANCEL||pending==Pending.OPTION)flush();}
+    private boolean sameOptionKey(int action){
+        return pending==Pending.OPTION&&panel==Panel.SETTINGS&&(action==UiKeyActions.LEFT||action==UiKeyActions.RIGHT)
+            &&selected<rows.size()&&rows.get(selected)==pendingRow;
+    }
 
     // ---- inputs -------------------------------------------------------------------
     /** One rotary detent (or a coalesced burst). */
@@ -202,7 +229,7 @@ final class ViewfinderControls {
     }
     /** @return true when consumed */
     boolean press(int action){
-        settle();
+        if(!sameOptionKey(action))settle();
         try{
             switch(panel){
                 case NONE:return live(action);
@@ -246,6 +273,9 @@ final class ViewfinderControls {
         if(focus!=null&&focus.areas().size()>1)rows.add(Row.AREA);
         if(focus!=null&&focus.faceAvailable())rows.add(Row.FACE);
         if(!physicalDial)rows.add(Row.MODE);
+        if(options!=null&&options.meteringAvailable())rows.add(Row.METERING);
+        if(options!=null&&options.isoAvailable()){rows.add(Row.ISO_MIN);rows.add(Row.ISO_MAX);}
+        if(options!=null&&options.shutterAvailable())rows.add(Row.MIN_SHUTTER);
         rows.add(Row.GRID);
         rows.add(Row.HISTOGRAM);
     }
@@ -373,6 +403,7 @@ final class ViewfinderControls {
         }
         int direction=action==UiKeyActions.LEFT?-1:action==UiKeyActions.RIGHT?1:0;
         if(direction==0)return true;
+        if(optionRow(row)){stepOption(row,direction);return true;}
         if(row==Row.AREA){
             List<String> areas=focus.areas();int i=areas.indexOf(focus.area());
             focus.setArea(areas.get(((i<0?0:i)+direction+areas.size())%areas.size()));
@@ -395,6 +426,7 @@ final class ViewfinderControls {
         else if(row==Row.FACE){choices.add("off");choices.add("auto");current=focus.face()?"auto":"off";}
         else if(row==Row.GRID){for(CompositionGrid g:CompositionGrid.values())choices.add(g.key);current=grid.key;}
         else if(row==Row.HISTOGRAM){choices.add("off");choices.add("on");current=HistogramGate.encode(histogram);}
+        else if(optionRow(row)){choices.addAll(optionValues(row));current=shownOption(row);}
         else{
             for(ManualExposure.Mode m:ManualExposure.Mode.values())if(exposure.supports(m))choices.add(m.name());
             current=exposure.mode().name();
@@ -412,6 +444,12 @@ final class ViewfinderControls {
         String value=choices.get(selected);Row row=choiceRow;
         // Leave the list first: a refused value reports and shows settings.
         backToSettings();
+        if(optionRow(row)){
+            // UI first: settings show the chosen value now, the write follows the frame.
+            if(value.equals(shownOption(row))&&pending!=Pending.OPTION&&value.equals(actualOption(row))){host.changed();return true;}
+            pendOption(row,value);host.changed();host.writeSoon();
+            return true;
+        }
         if(row==Row.AREA){
             focus.setArea(value);
             // Choosing a flexible spot goes straight to placing it.
@@ -425,6 +463,70 @@ final class ViewfinderControls {
         }
         host.changed();return true;
     }
+    // ---- metering / ISO AUTO options ------------------------------------------------
+    private static boolean optionRow(Row r){return r==Row.METERING||r==Row.ISO_MIN||r==Row.ISO_MAX||r==Row.MIN_SHUTTER;}
+    private List<String> optionValues(Row r){
+        List<String> out=new ArrayList<String>();
+        if(r==Row.METERING)out.addAll(options.meteringValues());
+        else if(r==Row.MIN_SHUTTER)out.addAll(options.shutterChoices());
+        else for(Integer v:options.isoValues())out.add(v.toString());
+        return out;
+    }
+    /** The camera's verified value of a row. */
+    private String actualOption(Row r){
+        if(r==Row.METERING)return options.metering();
+        if(r==Row.MIN_SHUTTER)return options.shutter();
+        return Integer.toString(r==Row.ISO_MIN?options.isoMin():options.isoMax());
+    }
+    /** The ISO AUTO pair the HUD shows: a pending limit moves the other with it. */
+    private int[] shownRange(){
+        int lo=options.isoMin(),hi=options.isoMax();
+        if(pending==Pending.OPTION&&pendingRow==Row.ISO_MIN)return ExposureOptions.rangeForMin(Integer.parseInt(pendingOption),hi);
+        if(pending==Pending.OPTION&&pendingRow==Row.ISO_MAX)return ExposureOptions.rangeForMax(lo,Integer.parseInt(pendingOption));
+        return new int[]{lo,hi};
+    }
+    /** A row's value as shown: a pending value first (UI ahead of camera). */
+    private String shownOption(Row r){
+        if(r==Row.ISO_MIN)return Integer.toString(shownRange()[0]);
+        if(r==Row.ISO_MAX)return Integer.toString(shownRange()[1]);
+        if(pending==Pending.OPTION&&pendingRow==r)return pendingOption;
+        return actualOption(r);
+    }
+    private void pendOption(Row r,String value){pending=Pending.OPTION;pendingPanel=Panel.SETTINGS;pendingRow=r;pendingOption=value;}
+    /** ←→ on an option row: metering wraps like the focus area, the ordered
+     * lists (ISO, minimum shutter) stop at their ends. */
+    private void stepOption(Row r,int direction){
+        List<String> values=optionValues(r);if(values.isEmpty())return;
+        int i=values.indexOf(shownOption(r)),n=values.size();
+        int next=r==Row.METERING?((i<0?0:i)+direction+n)%n:Math.max(0,Math.min(n-1,(i<0?0:i)+direction));
+        if(i==next)return;
+        String value=values.get(next);
+        if(value.equals(actualOption(r))&&(r==Row.METERING||r==Row.MIN_SHUTTER||rangeUnchanged(r,value))){
+            // Back on the camera's value: nothing left to write.
+            if(pending==Pending.OPTION&&pendingRow==r)dropPending();
+            host.changed();return;
+        }
+        pendOption(r,value);
+        host.changed();host.selectionMoved();
+    }
+    private boolean rangeUnchanged(Row r,String value){
+        int v=Integer.parseInt(value);
+        int[] range=r==Row.ISO_MIN?ExposureOptions.rangeForMin(v,options.isoMax()):ExposureOptions.rangeForMax(options.isoMin(),v);
+        return range[0]==options.isoMin()&&range[1]==options.isoMax();
+    }
+    private void applyOption(Row r,String value)throws Exception{
+        if(options==null||!options.available()||r==null||value==null)return;
+        if(r==Row.METERING)options.setMetering(value);
+        else if(r==Row.ISO_MIN)options.setIsoMin(Integer.parseInt(value));
+        else if(r==Row.ISO_MAX)options.setIsoMax(Integer.parseInt(value));
+        else if(r==Row.MIN_SHUTTER)options.setShutter(value);
+    }
+    private static String optionLabel(Row r,String value){
+        if(r==Row.METERING)return ExposureOptions.meteringLabel(value);
+        if(r==Row.MIN_SHUTTER)return ExposureOptions.shutterLabel(value);
+        return value;
+    }
+
     private boolean point(int action)throws Exception{
         int dx=0,dy=0;
         if(action==UiKeyActions.UP)dy=-1;else if(action==UiKeyActions.DOWN)dy=1;
@@ -468,7 +570,18 @@ final class ViewfinderControls {
     // ---- HUD model --------------------------------------------------------------
     String modeLabel(){return exposure.modeLabel();}
     private static String rowName(Row r){
-        return r==Row.POINT?"移动对焦点":r==Row.AREA?"对焦区域":r==Row.FACE?"人脸优先":r==Row.GRID?"网格线":r==Row.HISTOGRAM?"直方图":"曝光模式";
+        switch(r){
+            case POINT:return "移动对焦点";
+            case AREA:return "对焦区域";
+            case FACE:return "人脸优先";
+            case METERING:return "测光模式";
+            case ISO_MIN:return "ISO AUTO 下限";
+            case ISO_MAX:return "ISO AUTO 上限";
+            case MIN_SHUTTER:return "ISO AUTO 最低快门";
+            case GRID:return "网格线";
+            case HISTOGRAM:return "直方图";
+            default:return "曝光模式";
+        }
     }
     String modeName(){return modeName(exposure.mode());}
     static String modeName(ManualExposure.Mode mode){
@@ -526,7 +639,7 @@ final class ViewfinderControls {
             case ISO:return "ISO";
             case WB:return "白平衡";
             case WB_SHIFT:return "白平衡偏移 · "+ManualExposure.whiteBalanceLabel(shift.preset());
-            case SETTINGS:return "对焦与取景设置";
+            case SETTINGS:return "拍摄设置";
             case CHOICE:return rowName(choiceRow);
             default:return null;
         }
@@ -558,6 +671,7 @@ final class ViewfinderControls {
                     String v=choices.get(i);
                     out[i]=choiceRow==Row.AREA?FocusControls.areaLabel(v):choiceRow==Row.FACE?("auto".equals(v)?"开":"关")
                         :choiceRow==Row.HISTOGRAM?("on".equals(v)?"开":"关")
+                        :optionRow(choiceRow)?optionLabel(choiceRow,v)
                         :choiceRow==Row.GRID?CompositionGrid.decode(v).label:modeName(ManualExposure.Mode.valueOf(v));
                 }
                 return out;
@@ -575,6 +689,7 @@ final class ViewfinderControls {
             else if(r==Row.FACE)out[i]=focus.face()?"开":"关";
             else if(r==Row.GRID)out[i]=grid.label;
             else if(r==Row.HISTOGRAM)out[i]=histogram?"开":"关";
+            else if(optionRow(r))out[i]=optionLabel(r,shownOption(r));
             else out[i]=modeName();
         }
         return out;
