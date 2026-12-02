@@ -17,7 +17,7 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 ## LUT 分组与收藏
 
-LUT 库列表第 0 行是分组行，下面是当前分组里的 LUT。`LutCategories`（`android/storage/`，纯 Java）由三份数据算出分组：`CATALOG.JSN` 里内置 LUT 的 `group`（`BuiltinLuts` 读取，`LutCategories.builtinGroup` 校验：空值归「预装」，「全部／常用／收藏／自定义」保留）、收藏和最近使用。顺序是 全部、常用、收藏、内置分组（按清单出现顺序，目前是 胶片、仿机型）、自定义（不在清单里的条目，即用户导入）；没有 LUT 的分组不出现，全部总在。常用按最近使用排在前，其余保持 LUT 库的名称顺序。
+首页（方案 C）是三栏：左栏分组、中栏当前分组的 LUT、右栏参考照片和信息卡。焦点规则在 `LibraryHome`（`android/ui/`，纯 Java）：两个焦点栏 `CATEGORIES`／`LIST`，`key()`／`dial()`／`tapCategory()`／`tapLut()` 返回 `NONE`／`MOVED`／`CAPTURE`，`LibraryActivity.homeResult` 据此重绘、请求参考图或进入拍摄；`open()` 打开时回到「全部」并高亮当前 LUT，`update()` 在收藏／删除后保留分组（空了回「全部」），`reveal()` 在导入、拍摄返回、相册半按时把目标 LUT 显示出来。列宽、行位置和触屏命中都在 `LibraryHome.Layout`，绘制在 `CameraPage.drawHome`（`CameraPage.Home` 是一次绘制所需的数据，其他页面为 null，仍用原来的单栏布局）。测试 `android-tests/LibraryHomeTest.java`（主机与 API10）。`LutCategories`（`android/storage/`，纯 Java）由三份数据算出分组：`CATALOG.JSN` 里内置 LUT 的 `group`（`BuiltinLuts` 读取，`LutCategories.builtinGroup` 校验：空值归「预装」，「全部／常用／收藏／自定义」保留）、收藏和最近使用。顺序是 全部、常用、收藏、内置分组（按清单出现顺序，目前是 胶片、仿机型）、自定义（不在清单里的条目，即用户导入）；没有 LUT 的分组不出现，全部总在。常用按最近使用排在前，其余保持 LUT 库的名称顺序。
 
 `LutCollections`（纯 Java，`java.io`）把收藏写在库根目录的 `FAVS.DAT`，最近使用写在 `RECENT.DAT`（每次进入拍摄记一次，去重，最多 12 个）。两者都是 Properties：`format=1`、`ids=` 逗号分隔的条目 id（内容 SHA-256）。替换方式同 `IMPORTED.DAT`：写 `.TMP`、删 `.DAT`、改名；删掉 `.DAT` 后只剩完整的 `.TMP` 时从 `.TMP` 读，改名失败也保留 `.TMP`。文件缺失、读不出、格式号不对都按空列表处理，单个不合法的 id 跳过；不会因此打不开 LUT 库。打开 LUT 库和删除 LUT 后按现有条目清掉已不存在的 id（列表没变就不写）。`ENTRY.DAT`、`NAME.DAT`、`Lxxxxxxx/` 和 `LASTA/LASTB.CFG` 不变，旧库升级不需要迁移。测试：`android-tests/LutCategoryTest.java`（主机、API10 模拟器 `/data/local/tmp` 与 vfat `/mnt/sdcard` 各一次）。
 
