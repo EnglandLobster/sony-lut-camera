@@ -12,7 +12,7 @@ public final class ViewfinderControlsTest {
     static final ManualExposure.Mode P=ManualExposure.Mode.P,A=ManualExposure.Mode.A,S=ManualExposure.Mode.S,M=ManualExposure.Mode.M;
 
     static class Host implements ViewfinderControls.Host {
-        int changed,wb,moved,grids;String hint="";String failure;CompositionGrid grid;
+        int changed,wb,moved,grids,histograms;String hint="";String failure;CompositionGrid grid;Boolean histogram;
         /** The Activity previews at once or after a pause; hold models the pause. */
         ViewfinderControls controls;boolean hold;
         public void selectionMoved(){moved++;if(!hold&&controls!=null)controls.applySelection();}
@@ -21,6 +21,7 @@ public final class ViewfinderControlsTest {
         public void failed(String where,Exception error){failure=where+" "+error;}
         public void whiteBalanceChanged(){wb++;}
         public void gridChanged(CompositionGrid value){grids++;grid=value;}
+        public void histogramChanged(boolean enabled){histograms++;histogram=Boolean.valueOf(enabled);}
     }
 
     public static void main(String[] args)throws Exception{
@@ -108,7 +109,7 @@ public final class ViewfinderControlsTest {
         // Settings: AF point, area, face; no mode row with a physical dial.
         v.press(UiKeyActions.DOWN);
         List<String> rows=Arrays.asList(v.rowLabels());
-        check(rows.equals(Arrays.asList("移动对焦点","对焦区域","人脸优先","网格线")),"settings rows "+rows);
+        check(rows.equals(Arrays.asList("移动对焦点","对焦区域","人脸优先","网格线","直方图")),"settings rows "+rows);
         v.press(UiKeyActions.OK);check(v.panel()==ViewfinderControls.Panel.POINT&&v.afEditing(),"enter point editing");
         v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.UP);v.rotate(D2,1);
         check(v.afX()==200&&v.afY()==0&&cam.values.get("focus-area-type").equals("multi"),"local movement only");
@@ -165,6 +166,18 @@ public final class ViewfinderControlsTest {
         v.press(UiKeyActions.UP);v.press(UiKeyActions.BACK);check(v.grid()==CompositionGrid.CENTER&&host.grids==3,"MENU leaves grid unchanged");
         v.press(UiKeyActions.OK);v.press(UiKeyActions.UP);v.press(UiKeyActions.UP);v.press(UiKeyActions.OK);
         check(v.grid()==CompositionGrid.THIRDS_DIAGONAL&&host.grid==CompositionGrid.THIRDS_DIAGONAL&&v.panel()==ViewfinderControls.Panel.SETTINGS,"grid chosen from list");
+        // Histogram: on by default; ←→ toggles, centre opens 关/开.
+        v.press(UiKeyActions.DOWN);
+        check(v.rowLabels()[v.selected()].equals("直方图")&&v.rowValues()[v.selected()].equals("开")&&v.histogram(),"histogram row on by default");
+        v.press(UiKeyActions.RIGHT);check(!v.histogram()&&Boolean.FALSE.equals(host.histogram)&&v.rowValues()[4].equals("关"),"histogram quick off");
+        v.press(UiKeyActions.LEFT);check(v.histogram()&&host.histograms==2,"histogram quick on");
+        v.press(UiKeyActions.OK);
+        check(v.panel()==ViewfinderControls.Panel.CHOICE&&"直方图".equals(v.title())
+            &&Arrays.asList(v.rowLabels()).equals(Arrays.asList("关","开"))&&v.selected()==1,"histogram options "+Arrays.asList(v.rowLabels()));
+        v.press(UiKeyActions.UP);v.press(UiKeyActions.BACK);check(v.histogram()&&host.histograms==2,"MENU leaves histogram unchanged");
+        v.press(UiKeyActions.OK);v.press(UiKeyActions.UP);v.press(UiKeyActions.OK);
+        check(!v.histogram()&&Boolean.FALSE.equals(host.histogram)&&v.panel()==ViewfinderControls.Panel.SETTINGS&&v.selected()==4,"histogram off from list");
+        v.press(UiKeyActions.OK);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);check(v.histogram()&&host.histograms==4,"histogram on from list");
         v.press(UiKeyActions.BACK);check(!v.panelOpen()&&v.grid()==CompositionGrid.THIRDS_DIAGONAL,"grid stays after closing");
         check(v.hint().endsWith("↓ 设置"),"live hint "+v.hint());
         // Centre resets EV only where it applies; shutter closes lists.
@@ -207,7 +220,7 @@ public final class ViewfinderControlsTest {
         ManualExposureTest.Camera nodial=new ManualExposureTest.Camera("program-auto");
         ManualExposure ne=new ManualExposure(nodial,null);ne.open(new ManualExposure.Memory(),false);
         ViewfinderControls nv=new ViewfinderControls(ne,null,one,false,new Host());
-        nv.press(UiKeyActions.DOWN);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("曝光模式","网格线")),"mode and grid rows");
+        nv.press(UiKeyActions.DOWN);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("曝光模式","网格线","直方图")),"mode, grid and histogram rows");
         nv.press(UiKeyActions.RIGHT);check(nodial.values.get("scene-mode").equals("aperture-priority"),"mode row selects A");
         nv.press(UiKeyActions.OK);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("P 程序自动","A 光圈优先","S 快门优先","M 手动曝光"))&&nv.selected()==1,"mode options");
         nv.press(UiKeyActions.DOWN);nv.press(UiKeyActions.DOWN);nv.press(UiKeyActions.OK);check(nodial.values.get("scene-mode").equals("manual-exposure"),"M from list");
@@ -219,8 +232,9 @@ public final class ViewfinderControlsTest {
         ManualExposureTest.Camera bare=new ManualExposureTest.Camera("program-auto");
         ManualExposure be=new ManualExposure(bare,null);be.open(new ManualExposure.Memory(),true);
         Host bh=new Host();ViewfinderControls bv=new ViewfinderControls(be,null,two,true,bh);
-        bv.grid(CompositionGrid.decode("square"));
-        bv.press(UiKeyActions.DOWN);check(Arrays.asList(bv.rowLabels()).equals(Arrays.asList("网格线"))&&bv.rowValues()[0].equals("方形网格"),"grid only, remembered value");
+        bv.grid(CompositionGrid.decode("square"));bv.histogram(HistogramGate.decode("off"));
+        bv.press(UiKeyActions.DOWN);check(Arrays.asList(bv.rowLabels()).equals(Arrays.asList("网格线","直方图"))&&bv.rowValues()[0].equals("方形网格")
+            &&bv.rowValues()[1].equals("关"),"grid and histogram only, remembered values");
         bv.press(UiKeyActions.RIGHT);check(bv.grid()==CompositionGrid.CENTER&&bh.grids==1,"grid without focus");
         be.close();
         // Stored values: unknown or missing falls back to off; lines stay in the frame.
