@@ -58,12 +58,21 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
         public void whiteBalanceChanged(){if(previewDriver!=null)previewDriver.rebaseWhiteBalance();}
         public void selectionMoved(){
-            // First move previews at once; while a key is held or a dial
-            // spins, at most one camera write per interval, the last row always.
-            ui.removeCallbacks(applySelection);
-            long wait=selectionAppliedAt+SELECTION_PREVIEW_INTERVAL_MS-SystemClock.uptimeMillis();
-            if(wait<=0)applySelection.run();else ui.postDelayed(applySelection,wait);
+            // UI first: the moved highlight is drawn with this key; the camera
+            // write (reads, write, preview rebase: up to about a second on the
+            // A6300) waits until keys and dials pause, one write per burst.
+            // A highlight move alone is no camera change to remember either.
+            ui.removeCallbacks(saveLeftSettings);
+            ui.removeCallbacks(applySelection);selectionRetries=0;
+            if(!closed)ui.postDelayed(applySelection,SELECTION_SETTLE_MS);
         }
+        public void writeSoon(){
+            // Queued behind the redraw this key already requested, so the
+            // closed list is drawn before the write blocks the UI thread.
+            ui.removeCallbacks(applySelection);selectionRetries=0;
+            if(!closed)ui.post(applySelection);
+        }
+        public void writeSettled(){ui.removeCallbacks(applySelection);selectionRetries=0;}
         public void gridChanged(CompositionGrid grid){
             event("viewfinder_grid","value="+grid.key);
             getSharedPreferences("viewfinder_controls",0).edit().putString(GRID,grid.key).apply();
@@ -76,11 +85,23 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             syncHistogram();
         }
     };
-    private static final long SELECTION_PREVIEW_INTERVAL_MS=150;
-    private long selectionAppliedAt;
+    /** Trailing pause after the last ISO/WB/shift move before its camera write. */
+    static final long SELECTION_SETTLE_MS=250;
+    private int selectionRetries;
     private final Runnable applySelection=new Runnable(){public void run(){
-        if(controls==null||!controls.panelOpen()||!controlsAdjustable(false))return;
-        controls.applySelection();selectionAppliedAt=SystemClock.uptimeMillis();
+        if(controls==null||closed||!controls.writePending())return;
+        if(!controlsAdjustable(false)){
+            // Never write during a capture or preview transition; a value the
+            // camera cannot take within 2 s is dropped and the HUD shows the
+            // value in effect again.
+            if(selectionRetries++<8){ui.postDelayed(this,250);return;}
+            selectionRetries=0;event("control_write_dropped",controls.pendingState()+" gate="+gate.state()+" preview="+(autoPreview==null?"none":autoPreview.state()));
+            controls.cancelPending();return;
+        }
+        selectionRetries=0;
+        String what=controls.pendingState();long start=SystemClock.uptimeMillis();
+        controls.flush();
+        event("control_write",what+" ms="+(SystemClock.uptimeMillis()-start));
     }};
     private final Runnable syncDial=new Runnable(){public void run(){
         if(closed||controls==null)return;
@@ -217,7 +238,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(isFinishing()||destroyed)return;
         if(!exitApp)event("app_exit_requested","reason="+reason+" state="+gate.state()+" writing="+writing()+" busy="+(workerActive||gate.busy()));
         exitApp=true;ui.removeCallbacks(exitRetry);
-        if(controls!=null&&controls.panelOpen())controls.closePanel();
+        if(controls!=null)controls.closePanel(); // also drops a pending list write
         onBackPressed();
         // A shot without background writes ignores MENU until it ends; retry.
         if(!isFinishing()&&!exitAfterWrites&&!stopAfterStore)ui.postDelayed(exitRetry,500);
@@ -1859,7 +1880,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         suspendHistogram();
         try{if(autoPreview==null)holdShutter();}catch(Throwable e){failure("gallery_shutter",e);return;}
         galleryOpenedAt=SystemClock.elapsedRealtime();cataloguedAtOpen=catalogued;ui.removeCallbacks(unfiredPress);
-        if(controls!=null&&controls.panelOpen())controls.closePanel();
+        if(controls!=null)controls.closePanel(); // also drops a pending list write
         reviewing=false;clearOriginalReview();review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);
         if(productHud!=null){productHud.hideLiveHint();productHud.setVisibility(View.INVISIBLE);}
         gallery=new GalleryBrowser(this,galleryHost,GALLERY_CACHE_BYTES,false,"MENU 返回 LUT 库");
@@ -2058,6 +2079,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         for(Object value:new Object[]{sequence,cameraEx})if(value!=null){
             if(value==cameraEx&&exposure!=null){
                 ui.removeCallbacks(syncDial);ui.removeCallbacks(applySelection);ui.removeCallbacks(unfiredPress);ui.removeCallbacks(saveLeftSettings);
+                if(controls!=null)controls.cancelPending();
                 unregisterModeDial();saveControlMemory();controls=null;
                 Map<String,String> nativeFocus=focus==null?null:focus.original(),leftExposure=null;
                 boolean focusRestored=true,exposureRestored=true;
@@ -2147,7 +2169,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             storeCompletion.requestStop();stopAfterStore=true;recoveryDetached=true;
         }
         if(gallery!=null)gallery.pause();
-        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
+        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);if(controls!=null)controls.cancelPending();ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
     @Override protected void onDestroy(){if(productUi())lifecycle("destroy");destroyed=true;closeGallery();close();if(closed&&thread!=null&&pendingReceipts==0)thread.quit();
         if(Thread.getDefaultUncaughtExceptionHandler()==exceptionHandler)Thread.setDefaultUncaughtExceptionHandler(previousExceptionHandler);
         super.onDestroy();exitProductProcess();}
@@ -2226,7 +2248,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             return true;
         }
         if(productUi()&&controls!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
-                &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&controls.panelOpen())controls.shutter();
+                &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&(controls.panelOpen()||controls.writePending())){
+            // The highlighted value goes to the camera before the press is handled.
+            ui.removeCallbacks(applySelection);controls.shutter(controlsAdjustable(true));
+        }
         if(key==518||scan==518||key==KeyEvent.KEYCODE_CAMERA){
             // A held button may still be waiting for focus; judge the press only once it is released.
             if(e.getAction()==KeyEvent.ACTION_UP){fullPressHeld=false;watchUnfiredPress();}
