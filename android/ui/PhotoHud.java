@@ -70,6 +70,10 @@ final class PhotoHud extends View {
         animationQueued=true;postDelayed(animateDeveloping,Math.max(0,DevelopTimeline.FRAME_MS-(SystemClock.uptimeMillis()-lastDevelopFrameAt)));
     }
     private final RectF frame=new RectF();
+    /** Draw-time scratch: no allocation per rounded box on API 10. */
+    private final RectF box=new RectF(),shiftBox=new RectF();
+    private LinearGradient abGradient,gmGradient;
+    private RectF box(float l,float t,float r,float b){box.set(l,t,r,b);return box;}
     private final Runnable clearLiveHint=new Runnable(){public void run(){hideLiveHint();}};
     private final Runnable animateDeveloping=new Runnable(){public void run(){
         animationQueued=false;if(!processingVisible())return;
@@ -105,7 +109,7 @@ final class PhotoHud extends View {
     private void chip(Canvas c,String value,float x,float y,float maxWidth,int size,boolean alignRight){
         String label=fit(value,maxWidth-20,size);float width=p.measureText(label)+20;
         float left=alignRight?x-width:x;
-        p.setColor(0x900d1114);c.drawRoundRect(new RectF(left,y,left+width,y+32),5,5,p);
+        p.setColor(0x900d1114);c.drawRoundRect(box(left,y,left+width,y+32),5,5,p);
         text(c,label,left+10,y+22,size,CameraPage.TEXT);
     }
     private void battery(Canvas c,float x,float y){
@@ -210,13 +214,13 @@ final class PhotoHud extends View {
         int rows=panelRows.length,visible=Math.min(rows,7);
         int first=Math.max(0,Math.min(rows-visible,panelSelected-visible/2));
         float pw=Math.min(300,w-40),left=w-pw-20,top=74,rowH=38,height=50+visible*rowH+(panelHint.length()>0?30:8);
-        p.setStyle(Paint.Style.FILL);p.setColor(0xe60d1114);c.drawRoundRect(new RectF(left,top,left+pw,top+height),8,8,p);
-        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(CameraPage.LINE);c.drawRoundRect(new RectF(left+.5f,top+.5f,left+pw-.5f,top+height-.5f),8,8,p);
+        p.setStyle(Paint.Style.FILL);p.setColor(0xe60d1114);c.drawRoundRect(box(left,top,left+pw,top+height),8,8,p);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(CameraPage.LINE);c.drawRoundRect(box(left+.5f,top+.5f,left+pw-.5f,top+height-.5f),8,8,p);
         p.setStyle(Paint.Style.FILL);
         text(c,fit(panelTitle==null?"":panelTitle,pw-32,17),left+16,top+30,17,CameraPage.ACCENT);
         for(int i=0;i<visible;i++){
             int index=first+i;boolean focus=index==panelSelected;float y=top+44+i*rowH;
-            if(focus){p.setColor(CameraPage.FOCUS);c.drawRoundRect(new RectF(left+8,y,left+pw-8,y+rowH-4),6,6,p);
+            if(focus){p.setColor(CameraPage.FOCUS);c.drawRoundRect(box(left+8,y,left+pw-8,y+rowH-4),6,6,p);
                 p.setColor(CameraPage.ACCENT);c.drawRect(left+8,y+8,left+11,y+rowH-12,p);}
             String value=panelValues==null?"":panelValues[index];
             text(c,fit(panelRows[index],value.length()>0?pw*0.45f:pw-48,18),left+20,y+25,18,focus?CameraPage.TEXT:CameraPage.MUTED);
@@ -231,13 +235,19 @@ final class PhotoHud extends View {
         int cols=Math.max(1,abMax-abMin+1),rows=Math.max(1,gmMax-gmMin+1);
         float pw=Math.min(300,w-40),left=w-pw-20,top=74,cell=Math.min(12,Math.min((pw-80)/cols,180f/rows));
         float gw=cell*cols,gh=cell*rows,gx=left+(pw-gw)/2,gy=top+64,height=64+gh+30+26+(panelHint.length()>0?30:8);
-        p.setStyle(Paint.Style.FILL);p.setColor(0xe60d1114);c.drawRoundRect(new RectF(left,top,left+pw,top+height),8,8,p);
-        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(CameraPage.LINE);c.drawRoundRect(new RectF(left+.5f,top+.5f,left+pw-.5f,top+height-.5f),8,8,p);
+        p.setStyle(Paint.Style.FILL);p.setColor(0xe60d1114);c.drawRoundRect(box(left,top,left+pw,top+height),8,8,p);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(CameraPage.LINE);c.drawRoundRect(box(left+.5f,top+.5f,left+pw-.5f,top+height-.5f),8,8,p);
         p.setStyle(Paint.Style.FILL);
         text(c,fit(panelTitle==null?"":panelTitle,pw-32,17),left+16,top+30,17,CameraPage.ACCENT);
-        RectF g=new RectF(gx,gy,gx+gw,gy+gh);
-        p.setShader(new LinearGradient(gx,0,gx+gw,0,0x803060ff,0x80ffa020,Shader.TileMode.CLAMP));c.drawRect(g,p);
-        p.setShader(new LinearGradient(0,gy,0,gy+gh,0x6040e060,0x60e040c0,Shader.TileMode.CLAMP));c.drawRect(g,p);
+        RectF g=shiftBox;
+        if(abGradient==null||g.left!=gx||g.top!=gy||g.right!=gx+gw||g.bottom!=gy+gh){
+            // Built once per geometry, not on every key's redraw.
+            g.set(gx,gy,gx+gw,gy+gh);
+            abGradient=new LinearGradient(gx,0,gx+gw,0,0x803060ff,0x80ffa020,Shader.TileMode.CLAMP);
+            gmGradient=new LinearGradient(0,gy,0,gy+gh,0x6040e060,0x60e040c0,Shader.TileMode.CLAMP);
+        }
+        p.setShader(abGradient);c.drawRect(g,p);
+        p.setShader(gmGradient);c.drawRect(g,p);
         p.setShader(null);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(0x40ffffff);
         for(int i=1;i<cols;i++)c.drawLine(gx+i*cell,gy,gx+i*cell,gy+gh,p);
@@ -322,9 +332,9 @@ final class PhotoHud extends View {
             text(c,fit(footer,w-48,15),24,hasDetail?456:463,15,CameraPage.MUTED);
             if(mode.equals("review")&&hasOriginal){
                 float x=24,y=78,bw=184,bh=35;
-                p.setColor(0xe0181e22);c.drawRoundRect(new RectF(x,y,x+bw,y+bh),6,6,p);
-                p.setColor(original?0xff4a5155:0x00000000);c.drawRoundRect(new RectF(x,y,x+bw/2,y+bh),6,6,p);
-                p.setColor(original?0x00000000:CameraPage.ACCENT);c.drawRoundRect(new RectF(x+bw/2,y,x+bw,y+bh),6,6,p);
+                p.setColor(0xe0181e22);c.drawRoundRect(box(x,y,x+bw,y+bh),6,6,p);
+                p.setColor(original?0xff4a5155:0x00000000);c.drawRoundRect(box(x,y,x+bw/2,y+bh),6,6,p);
+                p.setColor(original?0x00000000:CameraPage.ACCENT);c.drawRoundRect(box(x+bw/2,y,x+bw,y+bh),6,6,p);
                 center(c,"原片",x+bw/4,y+24,16,original?CameraPage.TEXT:CameraPage.MUTED);
                 center(c,"LUT 成片",x+bw*3/4,y+24,16,original?CameraPage.MUTED:CameraPage.BG);
             }

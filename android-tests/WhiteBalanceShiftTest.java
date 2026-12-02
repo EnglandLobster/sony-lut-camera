@@ -253,9 +253,10 @@ public final class WhiteBalanceShiftTest {
             vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.RIGHT);int moved=host.moved,writes=c.shiftWrites;
             vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.UP);
             check(c.shiftWrites==writes&&host.moved==moved+3&&vc.shiftGrid()[0]==5&&vc.shiftGrid()[1]==-3,"held keys only move the point");
-            vc.applySelection();check(c.pair().equals("5/-3")&&c.shiftWrites==writes+1,"one write when input pauses");
+            host.idle();check(c.pair().equals("5/-3")&&c.shiftWrites==writes+1,"one write when input pauses");
             vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.OK);
-            check(c.pair().equals("4/-3")&&!vc.panelOpen(),"centre writes a pending point");
+            check(c.pair().equals("5/-3")&&!vc.panelOpen()&&vc.whiteBalanceShiftText().equals("A4 G3")&&host.scheduled==2,"centre closes the grid at once");
+            host.idle();check(c.pair().equals("4/-3")&&!vc.panelOpen(),"centre writes a pending point");
             host.hold=false;
             // List: rows show each preset's pair; ← resets the highlighted one.
             vc.press(UiKeyActions.LEFT);
@@ -274,7 +275,7 @@ public final class WhiteBalanceShiftTest {
             check(c.values.get("whitebalance").equals("daylight")&&c.pair().equals("1/0")&&s.memory().presets.get("daylight").equals(v(1,0)),"daylight A1 kept");
             // A half press closes the grid with the previewed point in effect.
             vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.UP);
-            vc.shutter();check(!vc.panelOpen()&&c.pair().equals("1/-1"),"shutter keeps the previewed point");
+            vc.shutter(true);check(!vc.panelOpen()&&c.pair().equals("1/-1"),"shutter keeps the previewed point");
             // Mode change from settings: the shift follows the preset again.
             c.resetOnScene=true;
             ViewfinderControls nodial=new ViewfinderControls(e,null,new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL1,ControlLayout.Input.DIAL2)),false,host);
@@ -284,6 +285,40 @@ public final class WhiteBalanceShiftTest {
                 "mode change: preset and shift reapplied "+e.mode()+" "+c.values.get("whitebalance")+" "+c.pair());
             e.close();s.close();
             check(c.values.get("whitebalance").equals("auto")&&c.pair().equals("0/0"),"exit restores the native AWB pair");
+        }
+        // ---- grid: UI first, deferred coalesced writes -----------------------
+        {
+            Camera c=new Camera(false,true);ManualExposure e=new ManualExposure(c,null);
+            WhiteBalanceShift s=open(c,e,new WhiteBalanceShift.Memory(),null,null);
+            ViewfinderControlsTest.Host host=new ViewfinderControlsTest.Host();host.hold=true;
+            ViewfinderControls vc=new ViewfinderControls(e,null,new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL1,ControlLayout.Input.DIAL2)),true,host);
+            host.controls=vc;vc.whiteBalanceShift(s);
+            vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.RIGHT);
+            int writes=c.shiftWrites,wb=host.wb;
+            vc.press(UiKeyActions.RIGHT);
+            check(c.shiftWrites==writes&&host.wb==wb&&vc.shiftGrid()[0]==1&&vc.whiteBalanceShiftText().equals("A1")&&c.pair().equals("0/0")&&host.scheduled==1,
+                "grid key: dot and readout at once, 0 writes, no rebase");
+            vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.UP);vc.press(UiKeyActions.UP);vc.rotate(ControlLayout.Input.DIAL1,1);
+            check(c.shiftWrites==writes&&vc.shiftGrid()[0]==3&&vc.shiftGrid()[1]==-2,"→→↑↑ + dial: still 0 writes");
+            host.idle();check(c.shiftWrites==writes+1&&c.pair().equals("3/-2")&&host.wb==wb+1,"one coalesced write and one rebase");
+            // Refused: the dot snaps back to the camera's pair.
+            c.ignoreShift=true;vc.press(UiKeyActions.RIGHT);host.idle();
+            check(host.failure!=null&&host.failure.startsWith("preview_WB_SHIFT")&&vc.shiftGrid()[0]==3&&vc.whiteBalanceShiftText().equals("A3 G2"),"refused point snaps back "+host.failure);
+            c.ignoreShift=false;host.failure=null;
+            // MENU: back to the list at once, the opening pair follows the frame.
+            writes=c.shiftWrites;
+            vc.press(UiKeyActions.DOWN);vc.press(UiKeyActions.BACK);
+            check(vc.panel()==ViewfinderControls.Panel.WB&&c.shiftWrites==writes&&host.scheduled==2&&c.pair().equals("3/-2"),"grid MENU: list at once, 0 writes");
+            host.idle();check(c.pair().equals("0/0")&&s.memory().presets.isEmpty(),"grid MENU restores after the frame");
+            // Shutter in the grid writes the highlighted point first.
+            vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.DOWN);
+            check(c.pair().equals("0/0"),"not written yet");
+            vc.shutter(true);check(c.pair().equals("-1/1")&&!vc.panelOpen()&&!vc.writePending(),"shutter flushes the grid point");
+            // closePanel drops a pending point.
+            vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.RIGHT);vc.closePanel();
+            host.idle();check(c.pair().equals("-1/1")&&!vc.writePending(),"closePanel drops the pending point");
+            check(host.failure==null,"no failures: "+host.failure);
+            e.close();s.close();
         }
         System.out.println("WhiteBalanceShiftTest PASS");
     }

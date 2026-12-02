@@ -13,7 +13,17 @@ import java.util.Map;
  * shared function on one-dial bodies). Lists: ↑↓/dials move, ←→ change a
  * setting row, centre applies, MENU closes. The ISO and white balance lists
  * preview the highlighted value on the camera while moving: centre keeps it,
- * MENU returns to the value the list opened with. On a body with a white
+ * MENU returns to the value the list opened with.
+ *
+ * UI first: a key in the ISO list, the white balance list or the shift grid
+ * only moves the highlight and redraws. The camera write (several full
+ * parameter reads, a write and for white balance the preview rebase; the
+ * owner saw about a second per key on the A6300 while it ran before the
+ * redraw) is left pending: the moved highlight's write runs once input
+ * pauses ({@link Host#selectionMoved}), the write of a list closed by centre
+ * or MENU right after the closed list is drawn ({@link Host#writeSoon}).
+ * Any other input, a shutter press and the PASM dial write a pending value
+ * first, so the camera always ends on what the HUD showed. On a body with a white
  * balance shift, → in the white balance list opens the A-B / G-M grid for the
  * highlighted preset (←→ B↔A, ↑↓ G↔M as on Sony's own screen, centre keeps,
  * MENU returns to the list with the pair it opened with) and ← sets that
@@ -26,9 +36,14 @@ final class ViewfinderControls {
         void failed(String where,Exception error);
         /** A verified WB write: the preview baseline must follow it. */
         void whiteBalanceChanged();
-        /** The ISO/WB highlight moved: call {@link #applySelection()} now or
-         * once input pauses, so a held key does not queue a write per row. */
+        /** The ISO/WB/shift highlight moved and its write is pending: call
+         * {@link #flush()} once input pauses (each move restarts the wait). */
         void selectionMoved();
+        /** A closed list left its write pending: call {@link #flush()} as
+         * soon as the closed list has been drawn. */
+        void writeSoon();
+        /** Nothing is pending any more: drop a scheduled {@link #flush()}. */
+        void writeSettled();
         /** The composition grid changed: drawing and memory only. */
         void gridChanged(CompositionGrid grid);
         /** The histogram setting changed: drawing, listener and memory only. */
@@ -58,6 +73,15 @@ final class ViewfinderControls {
     private Map<String,WhiteBalanceShift.Value> listShift,editorShift;
     /** Highlighted point of the shift grid, written when input pauses. */
     private WhiteBalanceShift.Value shiftTarget=WhiteBalanceShift.Value.ZERO;
+    /** Camera write the HUD is ahead of. PREVIEW: the open list's highlight.
+     * COMMIT: the value a list closed with centre (index or shift captured).
+     * CANCEL: the value MENU returns to (isoBefore / wbBefore + listShift,
+     * or editorShift for the grid). */
+    private enum Pending { NONE, PREVIEW, COMMIT, CANCEL }
+    private Pending pending=Pending.NONE;
+    private Panel pendingPanel=Panel.NONE;
+    private int pendingIndex;
+    private WhiteBalanceShift.Value pendingShift=WhiteBalanceShift.Value.ZERO;
 
     ViewfinderControls(ManualExposure exposure,FocusControls focus,ControlLayout layout,boolean physicalDial,Host host){
         this.exposure=exposure;this.focus=focus;this.layout=layout;this.physicalDial=physicalDial;this.host=host;
@@ -85,15 +109,75 @@ final class ViewfinderControls {
     private void setHistogram(boolean value){if(value!=histogram){histogram=value;host.histogramChanged(value);}}
     Panel panel(){return panel;}
     boolean panelOpen(){return panel!=Panel.NONE;}
+    /** Closes without writing: a pending value is dropped, the camera keeps
+     * what was last written (exit, playback, controls no longer usable). */
     void closePanel(){
+        boolean dropped=dropPending();
         if(panel==Panel.POINT&&focus!=null)focus.cancelPoint();
-        if(panel!=Panel.NONE){panel=Panel.NONE;host.changed();}
+        if(panel!=Panel.NONE||dropped){panel=Panel.NONE;host.changed();}
     }
+
+    // ---- pending camera writes ----------------------------------------------------
+    boolean writePending(){return pending!=Pending.NONE;}
+    /** For the journal: "PREVIEW ISO", "COMMIT WB_SHIFT", "NONE". */
+    String pendingState(){return pending==Pending.NONE?"NONE":pending+" "+pendingPanel;}
+    private void pend(Pending what,Panel list){pending=what;pendingPanel=list;}
+    private boolean dropPending(){
+        if(pending==Pending.NONE)return false;
+        pending=Pending.NONE;pendingPanel=Panel.NONE;host.writeSettled();return true;
+    }
+    /** Drops a pending write without touching the camera; an open list's
+     * highlight returns to the value in effect. */
+    void cancelPending(){
+        if(!dropPending())return;
+        if(panel==Panel.ISO||panel==Panel.WB)selected=effectiveIndex(panel);
+        else if(panel==Panel.WB_SHIFT&&shiftAvailable())shiftTarget=shift.value();
+        host.changed();
+    }
+    private int effectiveIndex(Panel list){
+        return Math.max(0,list==Panel.ISO?exposure.isoValues().indexOf(Integer.valueOf(exposure.iso()))
+            :exposure.whiteBalanceValues().indexOf(exposure.whiteBalance()));
+    }
+    /** Writes the pending value now. A refused preview puts the highlight
+     * back on the value in effect; a refused commit or cancel only reports
+     * (the HUD then shows the camera's value). Safe to call when nothing is
+     * pending. Camera thread only, while controls may write. */
+    void flush(){
+        Pending was=pending;Panel list=pendingPanel;
+        if(!dropPending())return;
+        try{
+            if(was==Pending.PREVIEW){
+                if(list!=panel)return; // a transition already wrote or dropped it
+                if(list==Panel.WB_SHIFT)applyShift();
+                else apply(list,selected);
+            }else if(was==Pending.COMMIT){
+                if(list==Panel.WB_SHIFT)writeShift(pendingShift);
+                else apply(list,pendingIndex);
+            }else if(list==Panel.ISO){
+                if(exposure.isoValues().contains(Integer.valueOf(isoBefore)))exposure.setIso(isoBefore);
+            }else if(list==Panel.WB){
+                if(shiftAvailable())shift.restore(listShift);
+                if(wbBefore!=null&&exposure.whiteBalanceValues().contains(wbBefore)&&!wbBefore.equals(exposure.whiteBalance()))setWhiteBalance(wbBefore);
+                else if(shiftAvailable())whiteBalanceMoved();
+            }else if(list==Panel.WB_SHIFT){
+                shift.restore(editorShift);whiteBalanceMoved();
+                shiftTarget=shift.value();
+            }
+        }catch(Exception e){
+            // A failed WB/shift write may still have moved Sony's white balance.
+            if(list!=Panel.ISO)whiteBalanceMoved();
+            if(was==Pending.PREVIEW&&(panel==Panel.ISO||panel==Panel.WB))selected=effectiveIndex(panel);
+            host.failed((was==Pending.PREVIEW?"preview_":was==Pending.COMMIT?"commit_":"cancel_")+list,e);
+        }finally{host.changed();}
+    }
+    /** Before any input other than a move within the open list. */
+    private void settle(){if(pending==Pending.COMMIT||pending==Pending.CANCEL)flush();}
 
     // ---- inputs -------------------------------------------------------------------
     /** One rotary detent (or a coalesced burst). */
     void rotate(ControlLayout.Input input,int steps){
         if(steps==0)return;
+        settle();
         try{
             switch(panel){
                 case NONE:{
@@ -118,6 +202,7 @@ final class ViewfinderControls {
     }
     /** @return true when consumed */
     boolean press(int action){
+        settle();
         try{
             switch(panel){
                 case NONE:return live(action);
@@ -177,24 +262,11 @@ final class ViewfinderControls {
         int count=size();if(count==0)return;
         int next=Math.max(0,Math.min(count-1,selected+steps));
         if(next!=selected){
-            selected=next;host.changed();
+            selected=next;
+            if(panel==Panel.ISO||panel==Panel.WB)pend(Pending.PREVIEW,panel);
+            host.changed();
             if(panel==Panel.ISO||panel==Panel.WB)host.selectionMoved();
         }
-    }
-    /** Live preview: write the highlighted ISO/WB value. A value the camera
-     * refuses puts the highlight back on the one in effect. */
-    void applySelection(){
-        if(panel==Panel.WB_SHIFT){applyShift();host.changed();return;}
-        if(panel!=Panel.ISO&&panel!=Panel.WB)return;
-        try{apply(panel,selected);}
-        catch(Exception e){
-            // A failed WB write may still have moved Sony's white balance.
-            if(panel==Panel.WB)whiteBalanceMoved();
-            selected=Math.max(0,panel==Panel.ISO?exposure.isoValues().indexOf(Integer.valueOf(exposure.iso()))
-                :exposure.whiteBalanceValues().indexOf(exposure.whiteBalance()));
-            host.failed("preview_"+panel,e);
-        }
-        host.changed();
     }
     private void apply(Panel list,int index)throws Exception{
         if(list==Panel.ISO)exposure.setIso(exposure.isoValues().get(index).intValue());
@@ -207,7 +279,7 @@ final class ViewfinderControls {
     private boolean list(int action)throws Exception{
         if(panel==Panel.WB&&shiftAvailable()&&(action==UiKeyActions.LEFT||action==UiKeyActions.RIGHT)){
             // The highlighted preset first: the preview write may be pending.
-            apply(Panel.WB,selected);
+            dropPending();apply(Panel.WB,selected);
             if(action==UiKeyActions.RIGHT){
                 editorShift=shift.snapshot();shiftTarget=shift.value();panel=Panel.WB_SHIFT;
             }else if(!shift.value().zero()){
@@ -219,20 +291,23 @@ final class ViewfinderControls {
         if(action==UiKeyActions.UP||action==UiKeyActions.LEFT){move(-1);return true;}
         if(action==UiKeyActions.DOWN||action==UiKeyActions.RIGHT){move(1);return true;}
         if(action==UiKeyActions.BACK){
-            // Cancel: undo whatever the live preview wrote.
-            Panel was=panel;panel=Panel.NONE;
-            if(was==Panel.ISO){if(exposure.isoValues().contains(Integer.valueOf(isoBefore)))exposure.setIso(isoBefore);}
-            else{
-                if(shiftAvailable())shift.restore(listShift);
-                if(wbBefore!=null&&exposure.whiteBalanceValues().contains(wbBefore)&&!wbBefore.equals(exposure.whiteBalance()))setWhiteBalance(wbBefore);
-                else if(shiftAvailable())whiteBalanceMoved();
-            }
-            host.changed();return true;
+            // Cancel: the list closes now; undoing what the live preview
+            // wrote follows the frame. A pending preview is never written.
+            Panel was=panel;panel=Panel.NONE;dropPending();
+            boolean undo=was==Panel.ISO?isoBefore!=exposure.iso():shiftAvailable()||wbBefore!=null&&!wbBefore.equals(exposure.whiteBalance());
+            if(undo)pend(Pending.CANCEL,was);
+            host.changed();if(undo)host.writeSoon();
+            return true;
         }
         if(action==UiKeyActions.OK){
-            // The highlight may be ahead of a preview write still pending.
-            Panel was=panel;panel=Panel.NONE;apply(was,selected);
-            host.changed();return true;
+            // The highlight may be ahead of a preview write still pending:
+            // the list closes now and the highlighted value follows the frame.
+            Panel was=panel;panel=Panel.NONE;dropPending();
+            boolean write=was==Panel.ISO?exposure.isoValues().get(selected).intValue()!=exposure.iso()
+                :!exposure.whiteBalanceValues().get(selected).equals(exposure.whiteBalance());
+            if(write){pend(Pending.COMMIT,was);pendingIndex=selected;}
+            host.changed();if(write)host.writeSoon();
+            return true;
         }
         return true;
     }
@@ -241,7 +316,7 @@ final class ViewfinderControls {
         WhiteBalanceShift.Value t=shiftTarget;
         int a=Math.max(shift.abMin(),Math.min(shift.abMax(),t.ab+ab)),g=Math.max(shift.gmMin(),Math.min(shift.gmMax(),t.gm+gm));
         if(a==t.ab&&g==t.gm)return;
-        shiftTarget=new WhiteBalanceShift.Value(a,g);
+        shiftTarget=new WhiteBalanceShift.Value(a,g);pend(Pending.PREVIEW,Panel.WB_SHIFT);
         host.changed();host.selectionMoved();
     }
     /** Writes the highlighted point; a refused one puts it back on the
@@ -252,6 +327,11 @@ final class ViewfinderControls {
         catch(Exception e){shiftTarget=shift.value();host.failed("preview_WB_SHIFT",e);}
         finally{host.whiteBalanceChanged();}
     }
+    /** A grid closed with centre: the point it showed; a refusal throws. */
+    private void writeShift(WhiteBalanceShift.Value target)throws Exception{
+        if(target.equals(shift.value()))return;
+        try{shift.set(target);}finally{host.whiteBalanceChanged();}
+    }
     private boolean shiftEditor(int action)throws Exception{
         // Sony's own screen: right +1 light balance (A), up -1 colour
         // compensation (G).
@@ -260,16 +340,22 @@ final class ViewfinderControls {
         if(action==UiKeyActions.UP){moveShift(0,-1);return true;}
         if(action==UiKeyActions.DOWN){moveShift(0,1);return true;}
         if(action==UiKeyActions.OK){
-            // The highlight may be ahead of a preview write still pending.
-            panel=Panel.NONE;applyShift();
-            host.changed();return true;
+            // The highlight may be ahead of a preview write still pending:
+            // the grid closes now, the point follows the frame.
+            panel=Panel.NONE;dropPending();
+            boolean write=!shiftTarget.equals(shift.value());
+            if(write){pend(Pending.COMMIT,Panel.WB_SHIFT);pendingShift=shiftTarget;}
+            host.changed();if(write)host.writeSoon();
+            return true;
         }
         if(action==UiKeyActions.BACK){
-            // Back to the list, with the pair the grid opened with.
-            panel=Panel.WB;shift.restore(editorShift);whiteBalanceMoved();
-            shiftTarget=shift.value();
-            selected=Math.max(0,exposure.whiteBalanceValues().indexOf(exposure.whiteBalance()));
-            host.changed();return true;
+            // Back to the list now; the pair the grid opened with follows
+            // the frame (it always rewrites: the preset's pair may have moved).
+            panel=Panel.WB;dropPending();
+            selected=effectiveIndex(Panel.WB);
+            pend(Pending.CANCEL,Panel.WB_SHIFT);
+            host.changed();host.writeSoon();
+            return true;
         }
         return true;
     }
@@ -353,6 +439,8 @@ final class ViewfinderControls {
      * @param position Sony ISV_KEY_MODE_* code, or -1 when unreadable (then
      * the camera's own scene-mode readback is followed) */
     void dialChanged(int position){
+        // The user's list choice came first; the dial follows it.
+        flush();
         try{
             boolean changed=position<0?exposure.sync()
                 :exposure.follow(ControlLayout.dialMode(position),ControlLayout.dialName(position));
@@ -363,9 +451,12 @@ final class ViewfinderControls {
         }catch(Exception e){whiteBalanceMoved();host.failed("dial_sync",e);}
         host.changed();
     }
-    /** Full press or half press: lists never cover a shot. An ISO/WB value
-     * already previewed stays in effect. */
-    void shutter(){
+    /** Full press or half press: lists never cover a shot. The highlighted
+     * ISO/WB/shift value stays in effect: a pending write runs before the
+     * list closes when the camera may be written, else it is dropped.
+     * @param writable controls may write the camera right now */
+    void shutter(boolean writable){
+        if(writable)flush();else dropPending();
         if(panel==Panel.POINT){
             // A shot never waits behind the editor: a refused point is dropped.
             try{focus.confirmPoint();}catch(Exception e){focus.cancelPoint();host.failed("af_point",e);}
@@ -391,15 +482,39 @@ final class ViewfinderControls {
     String hint(){
         return layout.hint(exposure.mode(),alternate)+" · → ISO · ← 白平衡 · ↓ 设置";
     }
+    /** The ISO the HUD shows: a pending value first (UI ahead of camera). */
+    private int shownIso(){
+        if(pendingPanel==Panel.ISO){
+            if(pending==Pending.PREVIEW&&panel==Panel.ISO)return exposure.isoValues().get(selected).intValue();
+            if(pending==Pending.COMMIT)return exposure.isoValues().get(pendingIndex).intValue();
+            if(pending==Pending.CANCEL&&exposure.isoValues().contains(Integer.valueOf(isoBefore)))return isoBefore;
+        }
+        return exposure.iso();
+    }
+    private String shownWhiteBalance(){
+        if(pendingPanel==Panel.WB){
+            if(pending==Pending.PREVIEW&&panel==Panel.WB)return exposure.whiteBalanceValues().get(selected);
+            if(pending==Pending.COMMIT)return exposure.whiteBalanceValues().get(pendingIndex);
+            if(pending==Pending.CANCEL&&wbBefore!=null&&exposure.whiteBalanceValues().contains(wbBefore))return wbBefore;
+        }
+        return exposure.whiteBalance();
+    }
     String isoText(int measured){
-        int iso=exposure.iso();
+        int iso=shownIso();
         if(iso>0)return "ISO "+iso;
         return measured>0?"AUTO "+measured:"ISO AUTO";
     }
     String compensationText(){return exposure.compensationLabel();}
-    String whiteBalanceText(){return ManualExposure.whiteBalanceLabel(exposure.whiteBalance());}
-    /** Live readout of an active shift ("A2 G1"); empty at 0,0 or without one. */
-    String whiteBalanceShiftText(){return shiftAvailable()?shift.value().label():"";}
+    String whiteBalanceText(){return ManualExposure.whiteBalanceLabel(shownWhiteBalance());}
+    /** Live readout of an active shift ("A2 G1"); empty at 0,0 or without one.
+     * Follows the grid's point and a pending preset at once. */
+    String whiteBalanceShiftText(){
+        if(!shiftAvailable())return "";
+        if(panel==Panel.WB_SHIFT&&pending!=Pending.CANCEL)return shiftTarget.label();
+        if(pending==Pending.COMMIT&&pendingPanel==Panel.WB_SHIFT)return pendingShift.label();
+        if(pendingPanel==Panel.WB&&pending!=Pending.CANCEL)return shift.valueFor(shownWhiteBalance()).label();
+        return shift.value().label();
+    }
     /** The shift grid while it is open: {ab, gm, abMin, abMax, gmMin, gmMax}. */
     int[] shiftGrid(){
         if(panel!=Panel.WB_SHIFT||!shiftAvailable())return null;
