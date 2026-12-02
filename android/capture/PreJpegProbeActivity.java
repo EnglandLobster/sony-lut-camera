@@ -1802,6 +1802,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * already locked the release and stopped DirectShutter; an original-colour
      * session does the same here. Live view keeps running under the history. */
     private void openGallery(){
+        // The lever belongs to the photo from here on; a lens still moving
+        // would never see its 645 release because the browser takes it.
+        stopZoomNow(SystemClock.uptimeMillis());
         try{if(autoPreview==null)holdShutter();}catch(Throwable e){failure("gallery_shutter",e);return;}
         galleryOpenedAt=SystemClock.elapsedRealtime();cataloguedAtOpen=catalogued;ui.removeCallbacks(unfiredPress);
         if(controls!=null&&controls.panelOpen())controls.closePanel();

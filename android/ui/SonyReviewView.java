@@ -18,6 +18,10 @@ class SonyReviewView extends ImageView {
     private boolean displayKnown;
     private SonyGraphicsPrecision graphicsPrecision;
     private final Matrix fitMatrix=new Matrix();
+    /** Playback zoom; 100% is the fitted frame. */
+    final ReviewZoom zoom=new ReviewZoom();
+    /** ReviewZoom.EDGE_* still showing hidden photo beyond the view. */
+    private int panEdges;
 
     SonyReviewView(Context context){super(context);setScaleType(ScaleType.MATRIX);}
 
@@ -99,17 +103,39 @@ class SonyReviewView extends ImageView {
     @Override public void setImageBitmap(Bitmap bitmap){
         // Android 4.1 wraps even null in a BitmapDrawable whose intrinsic
         // dimensions are invalid. Clearing is an empty-view operation, not a fit.
-        if(bitmap==null){super.setImageDrawable(null);fitMatrix.reset();setImageMatrix(fitMatrix);return;}
+        if(bitmap==null){zoom.reset();panEdges=0;super.setImageDrawable(null);fitMatrix.reset();setImageMatrix(fitMatrix);return;}
+        // A new photo always starts at the fitted size, centred.
+        zoom.reset();
         super.setImageBitmap(bitmap);fit();
     }
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);fit();}
+
+    int zoomPercent(){return zoom.percent;}
+    int panEdges(){return panEdges;}
+    /** A sharper copy of the shown photo arrived: keep the current zoom and
+     * pan instead of fitting it again. */
+    void replaceBitmap(Bitmap bitmap){
+        if(bitmap==null)return;
+        super.setImageBitmap(bitmap);fit();
+    }
+    boolean zoomBy(int delta){boolean changed=zoom.zoomBy(delta);if(changed)fit();return changed;}
+    boolean panBy(float dx,float dy){
+        if(!zoom.zoomed())return false;
+        zoom.panX+=dx;zoom.panY+=dy;fit();return true;
+    }
+    void resetZoom(){if(zoom.zoomed()){zoom.reset();fit();}}
 
     private void fit(){
         Drawable image=getDrawable();
         if(!displayKnown||image==null||getWidth()==0||getHeight()==0)return;
         int w=image.getIntrinsicWidth(),h=image.getIntrinsicHeight();
         float[] fit=ReviewGeometry.fit(w,h,getWidth(),getHeight(),pixelAspect);
-        fitMatrix.setScale(fit[0],fit[1]);fitMatrix.postTranslate(fit[2],fit[3]);setImageMatrix(fitMatrix);
-        Log.i("SonyReview","fit image="+w+"x"+h+" view="+getWidth()+"x"+getHeight()+" scale="+fit[0]+","+fit[1]+" offset="+fit[2]+","+fit[3]);
+        float scale=zoom.percent/100f,sx=fit[0]*scale,sy=fit[1]*scale;
+        zoom.clamp(w*sx,h*sy,getWidth(),getHeight());
+        panEdges=ReviewZoom.edges(zoom.panX,zoom.panY,w*sx,h*sy,getWidth(),getHeight());
+        fitMatrix.setScale(sx,sy);
+        fitMatrix.postTranslate((getWidth()-w*sx)/2f+zoom.panX,(getHeight()-h*sy)/2f+zoom.panY);
+        setImageMatrix(fitMatrix);
+        Log.i("SonyReview","fit image="+w+"x"+h+" view="+getWidth()+"x"+getHeight()+" zoom="+zoom.percent+"% pan="+zoom.panX+","+zoom.panY);
     }
 }

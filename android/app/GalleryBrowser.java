@@ -41,6 +41,13 @@ final class GalleryBrowser {
     private final FrameLayout frame;private final SonyReviewView image;private final PhotoHud hud;private List<PhotoCatalog.Pair> photos;
     private SonyPhotoPreview loader;private int index,direction=1;private boolean original,destroyed,reading,active,leaving,leaveCapture,leftNotified,tracking,infoVisible=true;
     private PhotoCatalog catalog;private PhotoDelete remover;private boolean confirming,deleting;private String pendingDelete;
+    private int zoomDirection;private static final long ZOOM_HOLD_MS=500,ZOOM_REPEAT_MS=50;
+    private Bitmap zoomBitmap;private String zoomKey;private boolean zoomLoading;
+    private final Set<String> zoomFailed=new HashSet<String>();
+    private final Runnable zoomRepeat=new Runnable(){public void run(){
+        if(zoomDirection==0||leaving||destroyed||photos==null||photos.isEmpty())return;
+        if(stepZoom(zoomDirection))ui.postDelayed(this,ZOOM_REPEAT_MS);else zoomDirection=0;
+    }};
     private String desiredKey,displayedKey,drawKey;private long requestAt,drawAt;private boolean drawHit;
     private final Set<String> failedPrefetch=new HashSet<String>();
     private final Set<String> attempted=new HashSet<String>();
@@ -135,13 +142,73 @@ final class GalleryBrowser {
     }
     private void show(Bitmap bitmap,boolean hit){
         PhotoCatalog.Pair pair=photos.get(index);cache.pin(desiredKey);displayedKey=desiredKey;
-        drawKey=desiredKey;drawAt=requestAt;drawHit=hit;image.setImageBitmap(bitmap);image.invalidate();
+        drawKey=desiredKey;drawAt=requestAt;drawHit=hit;image.setImageBitmap(bitmap);image.invalidate();releaseZoomPreview();
         // Storage is newest-first; display positions follow capture order, oldest = 1.
         int ordinal=photos.size()-index;
         hud.setVisibility(infoVisible?View.VISIBLE:View.INVISIBLE);hud.mode="review";hud.name=pair.lut;hud.tag=ordinal+" / "+photos.size();hud.original=original;
         hud.hasOriginal=pair.original!=null;
-        hud.detail=selectedFile().getName();hud.footer=pair.original!=null?"←→ / 拨轮翻图  ● 对照  ↑ 信息  ↓ 删除  半按拍摄":"←→ / 拨轮翻图  ↑ 信息  ↓ 删除  半按拍摄 · 未保存原片";hud.update();
+        hud.detail=selectedFile().getName();footer();
         android.util.Log.i("LutUI","gallery_selected file="+selectedFile().getName()+" ordinal="+ordinal+" total="+photos.size()+" cache_hit="+hit+" request_ms="+(SystemClock.elapsedRealtime()-requestAt));
+    }
+    /** Review footer: the normal key hints, or the clean zoom overlay while
+     * enlarged. The HUD also needs the current pan edges for its arrows. */
+    private void footer(){
+        if(photos==null||photos.isEmpty()){hud.footer=exitHint+"  半按拍摄";hud.update();return;}
+        int percent=image.zoomPercent();
+        hud.reviewZoom=percent>ReviewZoom.MIN;
+        hud.panEdges=image.panEdges();
+        if(hud.reviewZoom){
+            hud.zoomLabel=percent+"%";
+            hud.zoomHint="● 恢复";
+        }else{
+            PhotoCatalog.Pair pair=photos.get(index);
+            hud.footer=pair.original!=null?"←→ / 拨轮翻图  ● 对照  ↑ 信息  ↓ 删除  半按拍摄":"←→ / 拨轮翻图  ↑ 信息  ↓ 删除  半按拍摄 · 未保存原片";
+        }
+        hud.update();
+    }
+    /** The lever steps once; a hold starts repeating only after
+     * {@link #ZOOM_HOLD_MS}, so a flick is one step rather than a ramp. At
+     * either limit the repeats stop. */
+    private void startZoom(int direction){
+        ui.removeCallbacks(zoomRepeat);zoomDirection=direction;
+        if(direction>0)requestZoomPreview();
+        if(!stepZoom(direction)){zoomDirection=0;return;}
+        ui.postDelayed(zoomRepeat,ZOOM_HOLD_MS);
+    }
+    private void stopZoom(){zoomDirection=0;ui.removeCallbacks(zoomRepeat);}
+    private boolean stepZoom(int direction){
+        if(!image.zoomBy(direction>0?ReviewZoom.STEP:-ReviewZoom.STEP))return false;
+        hud.setVisibility(View.VISIBLE);
+        footer();
+        if(image.zoomPercent()<=ReviewZoom.MIN)hud.setVisibility(infoVisible?View.VISIBLE:View.INVISIBLE);
+        return direction>0?image.zoomPercent()<ReviewZoom.MAX:image.zoomPercent()>ReviewZoom.MIN;
+    }
+    private void resetZoom(){stopZoom();image.resetZoom();footer();
+        hud.setVisibility(infoVisible?View.VISIBLE:View.INVISIBLE);}
+    /** The magnified view needs the photo's own preview pixels; the navigation
+     * copy is downsampled to keep paging fast. Loaded once per photo, only
+     * when the user zooms in, and dropped when the page changes. */
+    private void requestZoomPreview(){
+        if(displayedKey==null||zoomLoading||destroyed||leaving||loader==null)return;
+        if(displayedKey.equals(zoomKey)||zoomFailed.contains(displayedKey))return;
+        final String key=displayedKey;zoomLoading=true;
+        io.execute(new Runnable(){public void run(){
+            Bitmap result=null;
+            try{result=loader.loadFull(new File(key));}
+            catch(Throwable e){android.util.Log.w("LutUI","gallery_zoom_failed file="+new File(key).getName(),e);}
+            final Bitmap loaded=result;
+            ui.post(new Runnable(){public void run(){zoomLoading=false;
+                if(loaded==null){zoomFailed.add(key);return;}
+                if(destroyed||leaving||!key.equals(displayedKey)||image.zoomPercent()<=ReviewZoom.MIN){loaded.recycle();return;}
+                Bitmap old=zoomBitmap;zoomBitmap=loaded;zoomKey=key;
+                image.replaceBitmap(loaded);footer();
+                if(old!=null&&old!=loaded)old.recycle();
+            }});
+        }});
+    }
+    private void releaseZoomPreview(){
+        if(zoomBitmap!=null){zoomBitmap.recycle();zoomBitmap=null;}
+        zoomKey=null;
     }
     private void addCandidate(List<File> files,int position,boolean source){
         if(position>=0&&position<photos.size()){PhotoCatalog.Pair p=photos.get(position);File f=source?p.original:p.graded;if(f!=null)files.add(f);}
@@ -190,7 +257,7 @@ final class GalleryBrowser {
     }
     /** Leaves for capture (true) or the LUT library (false). */
     void leave(boolean capture){
-        if(leaving)return;leaving=true;active=false;leaveCapture=capture;
+        if(leaving)return;leaving=true;active=false;leaveCapture=capture;stopZoom();
         // Drain the one native preview read before the host changes the camera
         // pipeline. No abandoned prefetch work crosses that boundary.
         if(!reading||(capture&&!drainBeforeCapture))notifyLeft();
@@ -200,13 +267,14 @@ final class GalleryBrowser {
     private void turnPage(int delta){
         if(photos==null||photos.isEmpty())return;
         int next=Math.max(0,Math.min(photos.size()-1,index+delta));
-        if(next!=index){direction=delta>0?1:-1;index=next;original=false;load();}
+        if(next!=index){stopZoom();direction=delta>0?1:-1;index=next;original=false;load();}
     }
     /** False for keys the browser does not use; the host may pass them on. */
     boolean dispatchKey(KeyEvent e){if(UiKeys.modeDial(e))return true; // Sony owns the PASM dial; never let it close the app.
-        int k=UiKeys.key(e),dial=UiKeys.dial(e);
+        int k=UiKeys.key(e),dial=UiKeys.dial(e),lever=UiKeys.zoom(e);
         if(leaving||deleting)return true;
         if(confirming){
+            if(lever!=ZoomControl.NONE)return true;
             if(k==UiKeys.PLAY||UiKeys.shutter(e))closeConfirm();
             else{
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){
@@ -221,10 +289,33 @@ final class GalleryBrowser {
             if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)leave(true);
             return true;
         }
+        // The lever zooms the photo, never the lens: while history is open the
+        // camera is either closed or held, so these keys belong to this view.
+        if(lever!=ZoomControl.NONE){
+            // 645 or the lever key's own release ends a ramp. Repeats of the
+            // same held lever must not restart it and re-arm the hold delay.
+            if(lever==ZoomControl.RELEASE||e.getAction()==KeyEvent.ACTION_UP)stopZoom();
+            else if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
+                    &&lever!=zoomDirection&&photos!=null&&!photos.isEmpty())startZoom(lever);
+            return true;
+        }
+        if(e.getAction()==KeyEvent.ACTION_DOWN)stopZoom(); // any other key ends the ramp
         // Catalogue is newest-first: left means the previous (older) shot.
         if(dial!=0){if(e.getAction()==KeyEvent.ACTION_DOWN)turnPage(-dial);return true;}
-        if(k==UiKeys.NONE)return false;if(e.getAction()!=KeyEvent.ACTION_DOWN||e.getRepeatCount()!=0)return true;
+        if(k==UiKeys.NONE)return false;if(e.getAction()!=KeyEvent.ACTION_DOWN)return true;
         if(k==UiKeys.BACK){leave(false);return true;}if(photos==null||photos.isEmpty())return true;
+        if(image.zoomPercent()>ReviewZoom.MIN){
+            // Enlarged: the arrows move the view (the photo moves the other
+            // way), the centre key fits it again.
+            if(k==UiKeys.OK){if(e.getRepeatCount()==0)resetZoom();}
+            else if(k==UiKeys.UP)image.panBy(0,ReviewZoom.PAN_STEP);
+            else if(k==UiKeys.DOWN)image.panBy(0,-ReviewZoom.PAN_STEP);
+            else if(k==UiKeys.LEFT)image.panBy(ReviewZoom.PAN_STEP,0);
+            else if(k==UiKeys.RIGHT)image.panBy(-ReviewZoom.PAN_STEP,0);
+            footer();
+            return true;
+        }
+        if(e.getRepeatCount()!=0)return true;
         if(k==UiKeys.OK){if(photos.get(index).original==null)return true;original=!original;infoVisible=true;load();}
         else if(k==UiKeys.UP){infoVisible=!infoVisible;if(hud.mode.equals("review"))hud.setVisibility(infoVisible?View.VISIBLE:View.INVISIBLE);
             android.util.Log.i("LutUI","gallery_info visible="+infoVisible);}
@@ -283,7 +374,7 @@ final class GalleryBrowser {
                 else if(loaded!=null)photos=loaded;
                 index=Math.max(0,Math.min(photos.size()-1,index));original=false;
                 // Never leave the deleted photograph on screen while the next one loads.
-                displayedKey=null;image.setImageBitmap(null);load();
+                displayedKey=null;image.setImageBitmap(null);releaseZoomPreview();load();
                 if(error!=null){hud.setVisibility(View.VISIBLE);hud.detail="删除失败："+(error.getMessage()==null?"请重试":error.getMessage());hud.update();}
             }});
         }});
@@ -293,6 +384,6 @@ final class GalleryBrowser {
         active=!leaving;
         try{if(trackDisplay){image.startDisplayTracking();tracking=true;}schedule();}catch(Exception e){error(e);}
     }
-    void pause(){active=false;if(tracking){image.stopDisplayTracking();tracking=false;}}
-    void destroy(){if(destroyed)return;pause();destroyed=true;drawKey=null;io.shutdown();image.setImageBitmap(null);cache.clear();}
+    void pause(){active=false;stopZoom();if(tracking){image.stopDisplayTracking();tracking=false;}}
+    void destroy(){if(destroyed)return;pause();destroyed=true;drawKey=null;io.shutdown();image.setImageBitmap(null);releaseZoomPreview();cache.clear();}
 }
