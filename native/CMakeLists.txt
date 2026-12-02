@@ -12,6 +12,10 @@ if(ANDROID_ABI STREQUAL "armeabi-v7a")
   # On the A6300 Cortex-A5, ARM code beats Thumb for the exact packed LUT loop.
   target_compile_options(sonylut PRIVATE -marm)
 endif()
+if(ANDROID)
+  # Objects keep their flags; the linker only drops unreferenced libjpeg/gnustl sections.
+  set_property(TARGET sonylut APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--gc-sections")
+endif()
 target_link_libraries(sonylut jpeg jnigraphics log dl)
 add_executable(sony-lut core.cpp jpeg_io.cpp cli.cpp)
 target_compile_options(sony-lut PRIVATE -O3 -fno-vectorize -fno-slp-vectorize)
