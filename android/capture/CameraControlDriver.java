@@ -10,7 +10,7 @@ import java.util.Map;
  * thread that owns the preview session, so a full-parameter write can never
  * interleave with a preview matrix write. Exact values are verified by the
  * pure session classes; this driver only chooses Sony's write path. */
-final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver {
+final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver {
     private final Object cameraEx;
     private final Camera camera;
     private final CameraExposureDriver parameters;
@@ -39,6 +39,29 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
         // object and ParametersModifier; some bodies ignore the bare key.
         modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
             m.getClass().getMethod("setISOSensitivity",int.class).invoke(m,Integer.valueOf(iso));
+        }});
+    }
+    /** Full-parameter write first, as for ISO; then Sony's own path, an empty
+     * Parameters object with ParametersModifier.setLightBalanceForWhiteBalance
+     * and setColorCompensationForWhiteBalance (WhiteBalanceController.setValue
+     * writes the preset and both values together this way). The caller
+     * verifies by readback. */
+    public void setWhiteBalanceShift(final String preset,final int ab,final int gm)throws Exception{
+        String lb=Integer.toString(ab),cc=Integer.toString(gm);
+        try{
+            Map<String,String> patch=new LinkedHashMap<String,String>();
+            if(preset!=null)patch.put(WhiteBalanceShift.WB,preset);
+            patch.put(WhiteBalanceShift.LB,lb);patch.put(WhiteBalanceShift.CC,cc);
+            write(patch);
+            Map<String,String> after=read();
+            if((preset==null||preset.equals(after.get(WhiteBalanceShift.WB)))&&lb.equals(after.get(WhiteBalanceShift.LB))&&cc.equals(after.get(WhiteBalanceShift.CC)))return;
+            android.util.Log.w("LutControls","wb_shift_parameters_unapplied preset="+preset+" ab="+ab+" gm="+gm
+                +" actual="+after.get(WhiteBalanceShift.WB)+" "+after.get(WhiteBalanceShift.LB)+"/"+after.get(WhiteBalanceShift.CC));
+        }catch(RuntimeException e){android.util.Log.w("LutControls","wb_shift_parameters_failed preset="+preset+" ab="+ab+" gm="+gm+" "+e);}
+        modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+            if(preset!=null)p.setWhiteBalance(preset);
+            m.getClass().getMethod("setLightBalanceForWhiteBalance",int.class).invoke(m,Integer.valueOf(ab));
+            m.getClass().getMethod("setColorCompensationForWhiteBalance",int.class).invoke(m,Integer.valueOf(gm));
         }});
     }
     /** Tries Sony's write paths in order and keeps the first one whose

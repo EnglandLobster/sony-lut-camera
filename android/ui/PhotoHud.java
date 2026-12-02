@@ -12,6 +12,11 @@ final class PhotoHud extends View {
     CaptureProgress.Stage processingStage=CaptureProgress.Stage.CAPTURE;
     boolean liveInfoVisible=true;
     String liveExposure="",liveCompensation="+0.0 EV",qualityLabel="",liveMode="P",liveIso="",liveWhiteBalance="";
+    /** Active white balance shift ("A2 G1") over the WB readout; empty at 0,0. */
+    String liveWhiteBalanceShift="";
+    /** White balance shift grid {ab, gm, abMin, abMax, gmMin, gmMax} while it
+     * is open, drawn in place of the list; null otherwise. */
+    int[] shiftGrid;
     /** Viewfinder list: ISO/WB choices or focus settings. Null when closed. */
     String panelTitle;String[] panelRows,panelValues;int panelSelected;String panelHint="";
     /** Gallery only: the panel also draws outside live view (delete confirmation). */
@@ -220,6 +225,35 @@ final class PhotoHud extends View {
         if(rows>visible)right(c,(panelSelected+1)+"/"+rows,left+pw-16,top+30,14,CameraPage.MUTED);
         if(panelHint.length()>0)text(c,fit(panelHint,pw-32,14),left+16,top+height-12,14,CameraPage.MUTED);
     }
+    /** Sony's A-B / G-M grid: G at the top, M at the bottom, B left, A right. */
+    private void shiftPanel(Canvas c,float w){
+        int ab=shiftGrid[0],gm=shiftGrid[1],abMin=shiftGrid[2],abMax=shiftGrid[3],gmMin=shiftGrid[4],gmMax=shiftGrid[5];
+        int cols=Math.max(1,abMax-abMin+1),rows=Math.max(1,gmMax-gmMin+1);
+        float pw=Math.min(300,w-40),left=w-pw-20,top=74,cell=Math.min(12,Math.min((pw-80)/cols,180f/rows));
+        float gw=cell*cols,gh=cell*rows,gx=left+(pw-gw)/2,gy=top+64,height=64+gh+30+26+(panelHint.length()>0?30:8);
+        p.setStyle(Paint.Style.FILL);p.setColor(0xe60d1114);c.drawRoundRect(new RectF(left,top,left+pw,top+height),8,8,p);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(CameraPage.LINE);c.drawRoundRect(new RectF(left+.5f,top+.5f,left+pw-.5f,top+height-.5f),8,8,p);
+        p.setStyle(Paint.Style.FILL);
+        text(c,fit(panelTitle==null?"":panelTitle,pw-32,17),left+16,top+30,17,CameraPage.ACCENT);
+        RectF g=new RectF(gx,gy,gx+gw,gy+gh);
+        p.setShader(new LinearGradient(gx,0,gx+gw,0,0x803060ff,0x80ffa020,Shader.TileMode.CLAMP));c.drawRect(g,p);
+        p.setShader(new LinearGradient(0,gy,0,gy+gh,0x6040e060,0x60e040c0,Shader.TileMode.CLAMP));c.drawRect(g,p);
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(0x40ffffff);
+        for(int i=1;i<cols;i++)c.drawLine(gx+i*cell,gy,gx+i*cell,gy+gh,p);
+        for(int i=1;i<rows;i++)c.drawLine(gx,gy+i*cell,gx+gw,gy+i*cell,p);
+        p.setColor(0xb0ffffff);
+        float zx=gx+(0-abMin+.5f)*cell,zy=gy+(0-gmMin+.5f)*cell;
+        c.drawLine(zx,gy,zx,gy+gh,p);c.drawLine(gx,zy,gx+gw,zy,p);
+        p.setColor(CameraPage.LINE);c.drawRect(g,p);
+        float mx=gx+(ab-abMin+.5f)*cell,my=gy+(gm-gmMin+.5f)*cell;
+        p.setStyle(Paint.Style.FILL);p.setColor(0xe0000000);c.drawCircle(mx,my,cell*.55f+2,p);
+        p.setColor(CameraPage.ACCENT);c.drawCircle(mx,my,cell*.55f,p);
+        center(c,"G",gx+gw/2,gy-6,15,CameraPage.TEXT);center(c,"M",gx+gw/2,gy+gh+17,15,CameraPage.TEXT);
+        right(c,"B",gx-8,gy+gh/2+6,15,CameraPage.TEXT);text(c,"A",gx+gw+8,gy+gh/2+6,15,CameraPage.TEXT);
+        center(c,new WhiteBalanceShift.Value(ab,gm).readout(),left+pw/2,gy+gh+46,17,CameraPage.TEXT);
+        if(panelHint.length()>0)text(c,fit(panelHint,pw-32,14),left+16,top+height-12,14,CameraPage.MUTED);
+    }
     @Override protected void onDraw(Canvas c){float scale=getHeight()/480f;if(scale<=0)return;float w=getWidth()*pixelAspect/scale;
         c.save();c.scale(scale/pixelAspect,scale);
         boolean full=mode.equals("processing")||mode.equals("loading")||mode.equals("error");
@@ -262,6 +296,7 @@ final class PhotoHud extends View {
                     liveCompensation,liveWhiteBalance};
                 float cell=w/values.length;
                 for(int i=0;i<values.length;i++)center(c,fit(values[i],cell-16,21),cell*(i+.5f),463,21,CameraPage.TEXT);
+                if(liveWhiteBalanceShift.length()>0)center(c,fit(liveWhiteBalanceShift,cell-16,16),cell*(values.length-.5f),438,16,CameraPage.ACCENT);
             }
             if(settingsNotice.length()>0){
                 p.setTextSize(17);String remaining=settingsNotice;int line=0;
@@ -273,7 +308,8 @@ final class PhotoHud extends View {
                 chip(c,"仅本次拍摄生效，退出后恢复",24,78+line*30,w-48,16,false);
             }
             if(writing.length()>0)chip(c,writing,w-12,64,w/2,16,true);
-            if(panelRows!=null)panel(c,w);
+            if(shiftGrid!=null)shiftPanel(c,w);
+            else if(panelRows!=null)panel(c,w);
             if(liveHint.length()>0)chip(c,liveHint,12,390,w-24,16,false);
         }else{
             boolean hasDetail=detail.length()>0,hasTag=tag.length()>0;
