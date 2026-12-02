@@ -17,16 +17,18 @@ final class CameraPage extends SonyReviewView {
     interface Tap {void select(int row);}
     /** Home screen touch (A5100, NEX-5R/5T): visible-page row indexes are
      * already turned into list positions. */
-    interface HomeTap {void category(int row);void lut(int row);}
+    interface HomeTap {void category(int row);void lut(int row);void preview();void action(int row);}
     /** Scheme C home screen (LibraryHome): category sidebar, LUT list,
      * reference photo with an info card. Null on every other page. */
     static final class Home {
         List<Row> categories=new ArrayList<Row>(),luts=new ArrayList<Row>();
-        int category,selected;boolean categoryFocus;
+        int category,selected,action;boolean categoryFocus,actionsFocus;
         String pill="",status="",hint="",counter="",empty="",emptyDetail="";
         Row info;
+        /** The highlighted LUT's actions (right column, actionsFocus). */
+        List<Row> actions=new ArrayList<Row>();
     }
-    String section="LUT 库",title="选择你的色彩",subtitle="",note="",footer="",empty="",emptyDetail="MENU → 更多 → 导入 LUT";
+    String section="LUT 库",title="选择你的色彩",subtitle="",note="",footer="",empty="",emptyDetail="MENU → 导入 LUT";
     List<Row> rows=new ArrayList<Row>();int selected;boolean busy,previewLoading;Bitmap preview;String previewMessage="效果参考";Tap tap;Home home;HomeTap homeTap;
     private final Paint paint=new Paint(3);private float pixelAspect=1,logicalWidth=640,scale=1;
     CameraPage(Context context){super(context);setBackgroundColor(BG);setFocusable(true);paint.setTypeface(UiFont.get(context));}
@@ -89,18 +91,21 @@ final class CameraPage extends SonyReviewView {
             text(c,fit(busy?"请稍候，正在处理…":h.emptyDetail,l.listRight-l.listX-28,13),l.listX+14,mid+20,13,MUTED);
         }
         int first=LibraryHome.listStart(h.selected,h.luts.size()),last=Math.min(h.luts.size(),first+LibraryHome.LIST_ROWS);
-        for(int i=first;i<last;i++)lutRow(c,h.luts.get(i),i==h.selected,!h.categoryFocus,l.listX,l.rowTop(i-first),l.listRight);
-        // Right column: un-cropped reference photo above the info card.
-        float top=LibraryHome.Layout.CONTENT_TOP,padding=6;
-        round(c,l.previewX,top,l.previewRight,l.previewBottom,PANEL);outline(c,l.previewX,top,l.previewRight,l.previewBottom,false);
-        float iw=l.previewRight-l.previewX-2*padding,ih=l.previewBottom-top-2*padding,ix=l.previewX+padding,iy=top+padding;
+        boolean listFocus=!h.categoryFocus&&!h.actionsFocus;
+        for(int i=first;i<last;i++)lutRow(c,h.luts.get(i),i==h.selected,listFocus,l.listX,l.rowTop(i-first),l.listRight);
+        // Right column: un-cropped reference photo above the info card, or,
+        // with the LUT's actions open, a compact photo above title and actions.
+        float top=LibraryHome.Layout.CONTENT_TOP,padding=6,photoBottom=h.actionsFocus?l.compactBottom:l.previewBottom;
+        round(c,l.previewX,top,l.previewRight,photoBottom,PANEL);outline(c,l.previewX,top,l.previewRight,photoBottom,false);
+        float iw=l.previewRight-l.previewX-2*padding,ih=photoBottom-top-2*padding,ix=l.previewX+padding,iy=top+padding;
         if(preview!=null&&iw>0&&ih>0){
             float factor=Math.min(iw/preview.getWidth(),ih/preview.getHeight()),dw=preview.getWidth()*factor,dh=preview.getHeight()*factor;
             paint.setColor(0xff0a0d0f);c.drawRect(ix,iy,ix+iw,iy+ih,paint);
             c.drawBitmap(preview,null,new RectF(ix+(iw-dw)/2,iy+(ih-dh)/2,ix+(iw+dw)/2,iy+(ih+dh)/2),paint);
         }else if(!h.luts.isEmpty()){text(c,fit(previewLoading?"正在生成效果参考":previewMessage,iw-12,14),ix+8,iy+ih/2,14,MUTED);}
-        round(c,l.previewX,l.cardTop,l.previewRight,l.cardBottom,PANEL);outline(c,l.previewX,l.cardTop,l.previewRight,l.cardBottom,false);
-        if(h.info!=null){float cw=l.previewRight-l.previewX-24;
+        if(h.actionsFocus)drawActions(c,h,l);
+        else{round(c,l.previewX,l.cardTop,l.previewRight,l.cardBottom,PANEL);outline(c,l.previewX,l.cardTop,l.previewRight,l.cardBottom,false);}
+        if(h.info!=null&&!h.actionsFocus){float cw=l.previewRight-l.previewX-24;
             text(c,fit(h.info.title,cw,17),l.previewX+12,l.cardTop+27,17,TEXT);
             text(c,fit(h.info.detail,cw,12),l.previewX+12,l.cardTop+48,12,MUTED);
             text(c,fit(h.info.badge,cw,12),l.previewX+12,l.cardTop+66,12,MUTED);}
@@ -109,6 +114,21 @@ final class CameraPage extends SonyReviewView {
         paint.setTextSize(14);float counterWidth=h.counter.length()==0?0:paint.measureText(h.counter)+16;
         text(c,fit(h.hint,w-2*LibraryHome.Layout.SIDE-counterWidth,15),LibraryHome.Layout.SIDE,467,15,TEXT);
         if(h.counter.length()>0)right(c,h.counter,w-LibraryHome.Layout.SIDE,467,14,ACCENT);
+    }
+    /** LUT actions: title of the LUT being changed, then up to three rows. */
+    private void drawActions(Canvas c,Home h,LibraryHome.Layout l){
+        float cw=l.previewRight-l.previewX-24,tt=l.actionTitleTop;
+        if(h.info!=null){
+            text(c,fit(h.info.title,cw,17),l.previewX+12,tt+19,17,TEXT);
+            text(c,fit(h.info.detail,cw,12),l.previewX+12,tt+38,12,MUTED);
+        }
+        for(int i=0;i<h.actions.size()&&i<LibraryHome.Layout.ACTION_ROWS;i++){
+            Row row=h.actions.get(i);float y=l.actionTop(i),b=y+LibraryHome.Layout.ACTION_HEIGHT;boolean focus=i==h.action;
+            round(c,l.previewX,y,l.previewRight,b,focus?FOCUS:PANEL);outline(c,l.previewX,y,l.previewRight,b,focus);
+            if(focus){paint.setColor(ACCENT);c.drawRoundRect(new RectF(l.previewX,y+10,l.previewX+4,b-10),2,2,paint);}
+            text(c,fit(row.title,cw,16),l.previewX+14,y+20,16,focus?ACCENT:TEXT);
+            text(c,fit(row.detail,cw,11),l.previewX+14,y+36,11,focus?0xffc2c8c7:MUTED);
+        }
     }
     private void lutRow(Canvas c,Row row,boolean selected,boolean listFocus,float x,float y,float right){
         float b=y+LibraryHome.Layout.ROW_HEIGHT;
@@ -126,7 +146,9 @@ final class CameraPage extends SonyReviewView {
         if(home!=null){if(busy||homeTap==null||scale<=0)return true;
             LibraryHome.Layout l=new LibraryHome.Layout(logicalWidth);float x=event.getX()*pixelAspect/scale,y=event.getY()/scale;
             int group=l.categoryRowAt(x,y),lut=l.listRowAt(x,y);
-            if(group>=0){int row=UiList.pageStart(home.category,home.categories.size(),LibraryHome.CATEGORY_ROWS)+group;if(row<home.categories.size())homeTap.category(row);}
+            if(home.actionsFocus&&l.actionRowAt(x,y)>=0){int row=l.actionRowAt(x,y);if(row<home.actions.size())homeTap.action(row);}
+            else if(!home.actionsFocus&&!home.categoryFocus&&l.inPreviewColumn(x,y))homeTap.preview();
+            else if(group>=0){int row=UiList.pageStart(home.category,home.categories.size(),LibraryHome.CATEGORY_ROWS)+group;if(row<home.categories.size())homeTap.category(row);}
             else if(lut>=0){int row=LibraryHome.listStart(home.selected,home.luts.size())+lut;if(row<home.luts.size())homeTap.lut(row);}
             return true;}
         float y=event.getY()/scale;int index=UiList.pageStart(selected,rows.size(),4)+(int)((y-148)/62);
