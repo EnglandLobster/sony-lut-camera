@@ -6,9 +6,10 @@ import org.json.*;
 /** Curated content is data, independent of pages and capture code. */
 final class BuiltinLuts {
     static final class Entry {
-        final String asset,name,source,sha256;final int grid;final boolean selected;
+        final String asset,name,source,sha256,group;final int grid;final boolean selected;
         Entry(JSONObject object)throws JSONException,IOException{
             asset=object.getString("asset");name=object.getString("name");source=object.getString("source");sha256=object.getString("sha256");grid=object.getInt("grid");selected=object.optBoolean("default",false);
+            group=LutCategories.builtinGroup(object.optString("group",""));
             if(!asset.matches("[A-Z0-9_]{1,8}\\.CUB")||!sha256.matches("[0-9a-f]{64}")||name.length()==0||grid<2||grid>65)throw new IOException("内置 LUT 清单无效");
         }
     }
