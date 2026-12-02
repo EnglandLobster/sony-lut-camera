@@ -436,7 +436,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(productHud!=null){status.setVisibility(View.GONE);productHud.setVisibility(View.VISIBLE);productHud.mode="error";productHud.detail=startupFailure!=null?friendly.title:"拍摄未完成";
                 String[] outcome=startupFailure!=null?null:shotOutcome();
                 productHud.progress=startupFailure!=null?friendly.message():outcome[0];
-                productHud.footer=startupFailure!=null?"MENU 返回 → 更多 → 导出诊断日志":"MENU 返回 LUT 库后重试";
+                productHud.footer=startupFailure!=null?"MENU 返回 → MENU 设置 → 导出诊断日志":"MENU 返回 LUT 库后重试";
                 if(startupFailure!=null)setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("startup_failure",friendly.message()).putExtra("startup_title",friendly.title).putExtra("startup_diagnostic",true));
                 // Without a result the library showed 拍摄会话意外结束 with P-mode/HDR advice,
                 // which does not fit a shot that failed after develop (A6300 2026-11-29).

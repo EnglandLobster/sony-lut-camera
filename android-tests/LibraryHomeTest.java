@@ -34,6 +34,8 @@ public final class LibraryHomeTest {
         emptyFallback();
         afterImportAndCapture();
         touch();
+        actions();
+        settings();
         emptyLibrary();
         layout();
         System.out.println("PASS_LIBRARY_HOME");
@@ -56,7 +58,8 @@ public final class LibraryHomeTest {
     /** ← list → sidebar (no-op on sidebar), → sidebar → list (no-op on list), ● sidebar → list. */
     private static void panes(){
         LibraryHome home=opened(GOLD.id);
-        require(home.key(RIGHT)==LibraryHome.NONE&&home.pane()==LibraryHome.Pane.LIST,"→ on list is a no-op (no import jump)");
+        require(home.key(RIGHT)==LibraryHome.MOVED&&home.pane()==LibraryHome.Pane.ACTIONS,"→ on list opens the LUT actions (no import jump)");
+        require(home.key(LEFT)==LibraryHome.MOVED&&home.pane()==LibraryHome.Pane.LIST,"← from the actions back to the list");
         require(home.key(LEFT)==LibraryHome.MOVED&&home.pane()==LibraryHome.Pane.CATEGORIES,"← list → categories");
         require(home.key(LEFT)==LibraryHome.NONE&&home.pane()==LibraryHome.Pane.CATEGORIES,"← on categories is a no-op (no gallery jump)");
         require(home.key(RIGHT)==LibraryHome.MOVED&&home.pane()==LibraryHome.Pane.LIST,"→ categories → list");
@@ -196,6 +199,64 @@ public final class LibraryHomeTest {
         require(home.tapLut(1)==LibraryHome.MOVED&&home.pane()==LibraryHome.Pane.LIST,"tap on the highlighted LUT from the sidebar focuses the list first");
     }
 
+    /** → on the list: the highlighted LUT's actions in the right column. */
+    private static void actions(){
+        LutCategories c=categories(LIBRARY,list(GRNEG.id),new ArrayList<String>());
+        LibraryHome home=new LibraryHome(c);home.fixed(Arrays.asList(C200.id,PORTRA.id,GOLD.id,GRNEG.id,GRPOS.id));home.open(c,GRNEG.id);
+        require(home.highlighted()==GRNEG,"GR NEG current");
+        require(home.actions().isEmpty()==false&&home.key(RIGHT)==LibraryHome.MOVED&&home.pane()==LibraryHome.Pane.ACTIONS&&home.action()==0,"LIST → ACTIONS on the first action");
+        require(home.actions().equals(Arrays.asList(LibraryHome.FAVORITE,LibraryHome.PREVIEW)),"built-in: 收藏 + 取景方式, no 删除");
+        require(home.key(RIGHT)==LibraryHome.NONE&&home.pane()==LibraryHome.Pane.ACTIONS,"→ in the actions stays");
+        require(home.key(UP)==LibraryHome.NONE&&home.key(DOWN)==LibraryHome.MOVED&&home.action()==1&&home.key(DOWN)==LibraryHome.NONE,"↑↓ clamp over two actions");
+        require(home.dial(-1)==LibraryHome.MOVED&&home.action()==0&&home.dial(1)==LibraryHome.MOVED&&home.action()==1,"dial moves the action");
+        require(home.highlighted()==GRNEG&&home.group().equals("全部"),"moving actions keeps the LUT and group");
+        require(home.key(OK)==LibraryHome.PREVIEW,"● on 取景方式");
+        home.key(UP);require(home.key(OK)==LibraryHome.FAVORITE,"● on 收藏");
+        require(home.key(UiKeyActions.BACK)==LibraryHome.MOVED&&home.pane()==LibraryHome.Pane.LIST&&home.highlighted()==GRNEG,"MENU (BACK) → list");
+        require(home.key(UiKeyActions.BACK)==LibraryHome.NONE,"MENU on the list is the activity's (settings)");
+        // Imported LUT: 删除 appears, three rows.
+        home.key(DOWN);home.key(DOWN);require(home.highlighted()==MINEA,"Mine A");
+        home.key(RIGHT);require(home.actions().equals(Arrays.asList(LibraryHome.FAVORITE,LibraryHome.PREVIEW,LibraryHome.DELETE)),"imported: 收藏, 取景方式, 删除");
+        home.key(DOWN);home.key(DOWN);require(home.action()==2&&home.key(OK)==LibraryHome.DELETE,"● on 删除");
+        // Favourite from the actions: stays on the LUT and in the actions; 收藏 count follows.
+        home.update(categories(LIBRARY,list(GRNEG.id,MINEA.id),new ArrayList<String>()),GRNEG.id,MINEA.id);
+        require(home.pane()==LibraryHome.Pane.ACTIONS&&home.highlighted()==MINEA&&home.favorite(MINEA.id)&&home.count("收藏")==2&&home.action()==2,"favourite keeps the actions open");
+        // Delete the LUT: actions close, the next LUT takes the row.
+        List<LutLibrary.Entry> fewer=new ArrayList<LutLibrary.Entry>(LIBRARY);fewer.remove(MINEA);
+        home.update(categories(fewer,list(GRNEG.id),new ArrayList<String>()),GRNEG.id,null);
+        require(home.pane()==LibraryHome.Pane.LIST&&home.highlighted()==MINEB,"deleted LUT: back to the list on the next one");
+        // Unfavourite the only 收藏 LUT from inside 收藏: group empties → 全部, same LUT, actions stay.
+        home.key(LEFT);home.key(DOWN);require(home.group().equals("收藏")&&home.highlighted()==GRNEG,"in 收藏");
+        home.key(RIGHT);home.key(RIGHT);require(home.pane()==LibraryHome.Pane.ACTIONS&&home.key(OK)==LibraryHome.FAVORITE,"● 取消收藏");
+        home.update(categories(fewer,new ArrayList<String>(),new ArrayList<String>()),GRNEG.id,GRNEG.id);
+        require(home.group().equals("全部")&&home.highlighted()==GRNEG&&home.pane()==LibraryHome.Pane.ACTIONS&&!home.groups().contains("收藏"),"emptied 收藏 → 全部 on the same LUT");
+        // Unfavourite inside a 收藏 group that keeps others: the LUT leaves the list → actions close.
+        home.update(categories(fewer,list(GRNEG.id,GRPOS.id),new ArrayList<String>()),GRNEG.id,GRNEG.id);
+        home.key(LEFT);home.key(LEFT);home.key(DOWN);home.key(RIGHT);home.key(RIGHT);
+        require(home.group().equals("收藏")&&home.highlighted()==GRNEG&&home.pane()==LibraryHome.Pane.ACTIONS,"收藏 with two");
+        home.update(categories(fewer,list(GRPOS.id),new ArrayList<String>()),GRNEG.id,GRNEG.id);
+        require(home.group().equals("收藏")&&home.highlighted()==GRPOS&&home.pane()==LibraryHome.Pane.LIST,"unfavourited LUT left 收藏: list on the remaining one");
+        // Touch: card tap opens the actions from the list only; action tap runs it.
+        require(home.tapAction(0)==LibraryHome.NONE,"action tap needs the actions open");
+        require(home.tapPreview()==LibraryHome.MOVED&&home.pane()==LibraryHome.Pane.ACTIONS,"card tap → actions");
+        require(home.tapPreview()==LibraryHome.NONE&&home.tapAction(2)==LibraryHome.NONE,"no 删除 row for a built-in");
+        require(home.tapAction(1)==LibraryHome.PREVIEW&&home.action()==1&&home.tapAction(0)==LibraryHome.FAVORITE,"action tap runs it");
+        require(home.tapLut(0)==LibraryHome.MOVED&&home.pane()==LibraryHome.Pane.LIST,"LUT tap from the actions → list");
+        home.key(LEFT);require(home.tapPreview()==LibraryHome.NONE,"card tap from the sidebar does nothing");
+        // reveal() / open() always land on the list.
+        home.key(RIGHT);home.key(RIGHT);home.reveal(GRPOS.id);require(home.pane()==LibraryHome.Pane.LIST,"reveal → list");
+        // Empty library: → has nothing to open.
+        LutCategories none=categories(new ArrayList<LutLibrary.Entry>(),new ArrayList<String>(),new ArrayList<String>());
+        LibraryHome empty=new LibraryHome(none);empty.open(none,null);
+        require(empty.key(RIGHT)==LibraryHome.NONE&&empty.actions().isEmpty()&&empty.tapPreview()==LibraryHome.NONE,"empty library: no actions");
+    }
+
+    /** MENU: app settings only, in the documented order. */
+    private static void settings(){
+        require(Arrays.asList(LibraryHome.SETTINGS).equals(list("导入 LUT","应用内相册","保存方式","导出诊断日志","使用说明","退出应用")),"settings order");
+        for(String item:LibraryHome.SETTINGS)for(String perLut:new String[]{"收藏","取景","删除"})require(!item.contains(perLut),"no per-LUT item in MENU: "+item);
+    }
+
     private static void emptyLibrary(){
         LutCategories none=categories(new ArrayList<LutLibrary.Entry>(),new ArrayList<String>(),new ArrayList<String>());
         LibraryHome home=new LibraryHome(none);home.open(none,null);
@@ -223,6 +284,11 @@ public final class LibraryHomeTest {
             require(l.listRowAt(l.listX+10,l.rowTop(0)+1)==0&&l.listRowAt(l.listX+10,l.rowTop(5)+59)==5,"list hit rows");
             require(l.listRowAt(l.listX+10,l.rowTop(1)-2)==-1&&l.listRowAt(l.leftX+5,l.rowTop(1)+5)==-1&&l.listRowAt(l.listX+5,30)==-1,"gaps, other columns and bars miss");
             require(l.categoryRowAt(l.leftX+5,l.categoryTop(3)+20)==3&&l.categoryRowAt(l.listX+5,l.categoryTop(3)+20)==-1&&l.categoryRowAt(l.leftX+5,470)==-1,"category hit rows");
+            // LUT actions: compact photo, title, three rows inside the content area.
+            require(l.compactBottom-LibraryHome.Layout.CONTENT_TOP>=150&&l.compactBottom<l.actionTitleTop&&l.actionTitleTop+LibraryHome.Layout.ACTION_TITLE<l.actionsTop,"photo, title, actions stacked");
+            require(l.actionTop(2)+LibraryHome.Layout.ACTION_HEIGHT==l.cardBottom,"three actions end with the list");
+            require(l.actionRowAt(l.previewX+10,l.actionTop(0)+5)==0&&l.actionRowAt(l.previewX+10,l.actionTop(2)+43)==2&&l.actionRowAt(l.previewX+10,l.actionTop(1)-2)==-1&&l.actionRowAt(l.listX+10,l.actionTop(0)+5)==-1&&l.actionRowAt(l.previewX+10,l.actionTitleTop+5)==-1,"action hit rows");
+            require(l.inPreviewColumn(l.previewX+5,l.cardTop+5)&&l.inPreviewColumn(l.previewX+5,60)&&!l.inPreviewColumn(l.listRight-2,100)&&!l.inPreviewColumn(l.previewX+5,460),"card tap area");
         }
     }
 

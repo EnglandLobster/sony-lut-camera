@@ -41,7 +41,7 @@ final class CaptureStartupError {
         if(text.contains("device memory API missing")||text.contains("libcameraseq unavailable")||cause instanceof NoSuchMethodException||cause instanceof NoSuchFieldException||cause instanceof ClassNotFoundException||cause instanceof LinkageError)
             return new CaptureStartupError("相机接口不兼容","当前固件缺少应用需要的拍摄接口。","请返回 LUT 库，将诊断文件发给开发者。\n文件会记录机型和固件信息。");
         if(text.contains("matrix/gamma")||text.contains("gamma buffer")||text.contains("matrix parameter"))
-            return new CaptureStartupError("近似取景初始化失败","当前相机无法启用这份 LUT 的近似取景。","返回 LUT 库 → 更多 → 当前 LUT 的取景，\n选择“原色取景”后重试。");
+            return new CaptureStartupError("近似取景初始化失败","当前相机无法启用这份 LUT 的近似取景。","返回 LUT 库，选中这个 LUT 按 → → 取景方式，\n选择“原色取景”后重试。");
         if(text.contains("capture setting")||text.contains("capture parameter")||text.contains("EXTRA FINE")||text.contains("zoom capability")||text.contains("RAW requires disabled"))
             return new CaptureStartupError("拍摄参数设置失败","相机未接受应用所需的拍摄设置。","请退出应用，设为单张、JPEG、原生比例和 L 尺寸。\n若仍失败，请提供诊断文件。");
         if(cause instanceof OutOfMemoryError||text.contains("cannot reserve"))
