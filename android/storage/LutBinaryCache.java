@@ -12,8 +12,12 @@ final class LutBinaryCache {
         }}finally{in.close();}
         return LutLibrary.hex(hash.digest());
     }
-    static int inspect(File cube)throws Exception{
-        return Native.compileLut(cube.getPath(),binary(cube).getPath(),digest(cube));
+    static int inspect(File cube)throws Exception{return inspect(cube,null);}
+    /** knownId: the SHA-256 importFile already computed over these exact
+     * staged bytes; reusing it skips a second full read and hash of the
+     * file. Null recomputes the digest, exactly as before. */
+    static int inspect(File cube,String knownId)throws Exception{
+        return Native.compileLut(cube.getPath(),binary(cube).getPath(),knownId!=null?knownId:digest(cube));
     }
     static void verifySource(LutLibrary.Entry entry)throws Exception{
         if(!entry.id.equals(digest(entry.file)))throw new IOException("LUT 内容已变化，请从 LUTS 重新导入");
