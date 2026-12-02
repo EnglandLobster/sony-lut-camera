@@ -14,6 +14,10 @@ package io.github.englandlobster.lutcamera;
  * RectTween are mutable and meant to be fields of the view that draws. */
 final class UiMotion {
     static final int PROGRESS_MAX=1024;
+    /** 界面动效 (应用设置): the preference file and key written by the LUT
+     * library, and the Intent extra that carries the value into the capture
+     * process (as save_original / save_raw are carried). Default: on. */
+    static final String OPTIONS="ui_options",OPTION_ENABLED="motion",EXTRA_ENABLED="ui_motion";
     /** Curves for curve(): linear time, ease-out cubic, ease-in-out cubic, spring. */
     static final int LINEAR=0,EASE_OUT=1,EASE_IN_OUT=2,SPRING=3;
     /** Spring keyframes (ui_glass_motion.c): 870 at half time, a 1072 peak
@@ -109,6 +113,9 @@ final class UiMotion {
         }
         void stop(){active=false;}
         boolean active(){return active;}
+        /** Whether a frame drawn at now would still be in flight (progress()
+         * at now would not settle). Changes nothing. */
+        boolean movingAt(long now){return active&&now-startedAt<duration;}
         /** Linear progress at now. At or past the end: PROGRESS_MAX, and the
          * tween is no longer active. */
         int progress(long now){
@@ -126,6 +133,7 @@ final class UiMotion {
         float value(){return value;}
         float target(){return target;}
         boolean active(){return time.active();}
+        boolean movingAt(long now){return time.movingAt(now);}
         void snap(float next){start=target=value=next;time.stop();}
         /** New target: continues from the value at now (no jump) with the
          * clock restarted. The same target keeps the running flight; a
@@ -152,6 +160,7 @@ final class UiMotion {
         private final Tween time=new Tween();
         private int curve,progress=PROGRESS_MAX;private boolean placed;
         boolean active(){return time.active();}
+        boolean movingAt(long now){return time.movingAt(now);}
         /** Eased progress of the last update(); above PROGRESS_MAX while a spring overshoots. */
         int progress(){return progress;}
         void snap(MorphRect next){start.set(next);target.set(next);current.set(next);time.stop();progress=PROGRESS_MAX;placed=true;}
