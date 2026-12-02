@@ -49,3 +49,10 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 `LutApplication` 在每个进程启动时安装 `SupportDiagnostics`；它只采集应用事件与有限设备属性，不打开相机。纯 Java 的 `DiagnosticStore` 负责容量限制、轮转、导出与 ZIP 校验，`DiagnosticText` 负责字段限长与路径脱敏。库页面负责用户导出入口，拍摄流程通过已有 `event()` 接入，照片数据与诊断存储分离。SD 失效保留机身副本，采集错误不改变拍摄结果。
 
 保存核验在独立 `store-confirmation` HandlerThread，Sony 保存调用保持原工作线程；索引查询另有专用线程。私有 `CaptureRecoveryFence` 在保存前持久化，跨进程阻止未知所有权下的重入，完成整组保存及清理后解除。详见 [双保存回归修复](compatibility/PAIR_STORE_REGRESSION.md)。
+
+## 白平衡偏移
+
+`WhiteBalanceShift`（纯 Java，`android/capture/`）管理 A-B（`light-balance-for-white-balance`，>0 为 A）和 G-M（`color-compensation-for-white-balance`，<0 为 G）。Sony `ParametersModifier.set/getLightBalanceForWhiteBalance`、`…ColorCompensationForWhiteBalance` 只读写这两个键（cameraex smali），A6300、RX100M5 的 libcamera 都有它们和 min/max 键；符号取自 Sony 的 `WhiteBalanceAdjustmentMenuLayout`。另一组 `white-balance-shift-lb/cc/mode`（±32）是别的功能，不写。写入走 `CameraControlDriver.setWhiteBalanceShift`：先完整参数写，读回不对再走 Sony 的空参数＋Modifier 路径。
+
+Sony PMCA 框架（`WhiteBalanceController`）把每个预设的偏移存在应用自己的 SharedPreferences，每次切预设一起写入，说明参数层只有一组当前值；机身是否另外按预设保存不知道。所以会话记录见过的每个预设的首个读数（打开前的读数先记，作为原生预设的值），退出时恢复改过的每个预设，最后恢复退出时选中的预设，两种机身都能回到原状。`ViewfinderControls` 在任何预设或模式变化后调用 `follow()` 重新套用，再让预览基线 `rebaseWhiteBalance()`。原生记录用 `NativeSettings` 编码，键是预设名、值是 `ab/gm`。
+
