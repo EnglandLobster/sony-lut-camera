@@ -26,7 +26,7 @@ final class LibraryHome {
     /** MENU on the home screen: app settings only, in this order (the
      * activity appends 测试连接 when the debug helper is installed). Per-LUT
      * actions (收藏, 取景方式, 删除) are never here; they are behind →. */
-    static final String[] SETTINGS={"导入 LUT","应用内相册","保存方式","导出诊断日志","使用说明","退出应用"};
+    static final String[] SETTINGS={"导入 LUT","应用内相册","保存方式","界面动效","导出诊断日志","使用说明","退出应用"};
     /** Visible rows: six LUTs, eight categories per page. */
     static final int LIST_ROWS=6,CATEGORY_ROWS=8;
 
