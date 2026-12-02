@@ -21,6 +21,14 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 `LutCollections`（纯 Java，`java.io`）把收藏写在库根目录的 `FAVS.DAT`，最近使用写在 `RECENT.DAT`（每次进入拍摄记一次，去重，最多 12 个）。两者都是 Properties：`format=1`、`ids=` 逗号分隔的条目 id（内容 SHA-256）。替换方式同 `IMPORTED.DAT`：写 `.TMP`、删 `.DAT`、改名；删掉 `.DAT` 后只剩完整的 `.TMP` 时从 `.TMP` 读，改名失败也保留 `.TMP`。文件缺失、读不出、格式号不对都按空列表处理，单个不合法的 id 跳过；不会因此打不开 LUT 库。打开 LUT 库和删除 LUT 后按现有条目清掉已不存在的 id（列表没变就不写）。`ENTRY.DAT`、`NAME.DAT`、`Lxxxxxxx/` 和 `LASTA/LASTB.CFG` 不变，旧库升级不需要迁移。测试：`android-tests/LutCategoryTest.java`（主机、API10 模拟器 `/data/local/tmp` 与 vfat `/mnt/sdcard` 各一次）。
 
+## 界面动效
+
+`UiMotion`（`android/ui/`，纯 Java）是所有者 ESP32-C3 项目 ai-passport-liquid-glass-ui（`ui_glass_motion.c`／`liquid_glass_motion.c`）定点动效的移植：进度是 0–1024 的整数（`PROGRESS_MAX`），`clamp`、`easeOutCubic`、`easeInOutCubic`、`spring`（关键帧 0/512/768/896/1024 → 0/870/1072/1012/1024，段内用 `smoothSegment`）、`interpolate`、`color` 全是整数运算，主机、模拟器和相机算出的值相同。API 10 没有 `ValueAnimator`，所以由调用方读时钟：`Tween` 按 `now` 算线性进度，到时即停；`Value`（一个数）和 `RectTween`（一个 `MorphRect`：x、y、宽、高、圆角、不透明度）在 `to()` 时把当前画出来的值记为新起点、时钟归零，实现中途改目标不跳；时长为 0 时直接到位。这些对象都可变、可复用，创建后不再分配。
+
+`HomeMotion`（纯 Java）是 LUT 库的编排：`focus`（高亮框）、`panel`（右栏 0=信息卡，1024=LUT 选项）、`scroll`（LUT 行的像素偏移，滑到 0）、`fade`（新参考照片的不透明度）、`page`（换页面时的偏移和遮罩）。`CameraPage.onDraw` 每次绘制把当前布局交给 `home()` 或 `rows()`（单栏页面），它与上一次比较后决定滑动、变形还是直接到位，然后 `advance(now)` 算出这一帧的值；`LibraryActivity` 仍然只改字段再 `invalidate()`，只多三处调用：换页面时 `pageTransition()`，参考照片用 `showPreview()`／`clearPreview()`，按键时 `keyPressed()`。有东西在动时 `CameraPage` 用自己的 `Handler` 在每帧画完后排下一帧（`postDelayed`，间隔 20 ms 减去绘制耗时，至少 4 ms），并只让在动的栏失效重画（`invalidateMoving`：顶栏与底栏之间的整栏，边界取栏间空隙的中线，这样裁剪边不会切到抗锯齿的圆角；API10 模拟器 640×480、720×480 上各比对 12 个状态，动效开和关停下后的画面逐像素相同）；`finishMotion()` 在 `onPause`、`onDestroy`、`startCapture`／`launchCapture` 里把所有动画直接落到目标并取消定时器。「界面动效」关时 `HomeMotion.enabled(false)`，所有时长按 0 处理。
+
+参考照片的淡入不复制位图：`CameraPage` 只多留一个上一张的引用，淡入结束、暂停或关闭时放开；这两张位图都属于 `LutPreview` 的缓存，缓存可能在淡入途中回收上一张，绘制前先查 `isRecycled()`。右栏的操作行现在对每个高亮的 LUT 都准备好（`CameraPage.Home.actions`），关闭时才有内容可以淡出。测试 `android-tests/UiMotionTest.java`（主机与 API10；在 API10 上还用 `Debug.getThreadAllocCount` 核对 200 帧动画零分配）。
+
 ## 直方图
 
 `LumaHistogram`（`android/ui/`，纯 Java）把 Sony 的 128 档 short[] 或回看位图的 BT.601 亮度归入 128 档，按总数归一成 64 列（一列占全部样本 6% 即满格，同 Sony `GraphView`），并判断两端是否溢出；`HistogramGate`（纯 Java）管 200 ms 节流和监听登记条件。`CameraHistogram` 用反射登记 `CameraEx.setPreviewAnalizeListener`：A6300 固件的 sony.cameraex 中该方法调 `native_setCallback(13)`，传 null 调 `native_unsetCallback(13)`；回调 `onAnalizedData(AnalizedData, CameraEx)` 的 `hist` 是 `com.sony.scalar.meta.Histogram`（Y/R/G/B 均为 short[]），libcameraex_jni 要求 Y 为 128 个元素（A6300、RX100M5 固件字符串）；回调投递到打开相机的线程的 Looper，即 UI 线程。是否支持只看参数 `preview-analize-supported`（`ParametersModifier.isSupportedPreviewAnalize` 的实现即读这个键）。取景直方图反映相机原生取景信号（LUT 之前；近似预览写入的 rgb-matrix／gamma 是否在分析之前未验证）；回看直方图由 `HistogramGraphics.sample` 对屏幕上的成片或原片位图隔点取样，在 UI 线程完成。`PhotoHud` 只重画直方图框所在的区域。
