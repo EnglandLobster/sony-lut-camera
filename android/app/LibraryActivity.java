@@ -19,7 +19,7 @@ public final class LibraryActivity extends Activity {
     private List<LutLibrary.Entry> luts=new ArrayList<LutLibrary.Entry>();
     private List<PhotoCatalog.Pair> photos=new ArrayList<PhotoCatalog.Pair>();
     private List<File> imports=new ArrayList<File>();private List<String> importResults=new ArrayList<String>();
-    private final LutLibrary.Verifier verifier=new LutLibrary.Verifier(){public int inspect(File file)throws Exception{return LutBinaryCache.inspect(file);}};
+    private final LutLibrary.Verifier verifier=new LutLibrary.Verifier(){public int inspect(File file,String contentId)throws Exception{return LutBinaryCache.inspect(file,contentId);}};
     private final PreviewRequest previewRequests=new PreviewRequest();
     private String mode="loading",previous="library",notice="",previewId="",importFocusId;private int selection,lastSelection;private boolean busy,destroyed,importDone;
     private String diagnosticExport="";
@@ -203,19 +203,26 @@ public final class LibraryActivity extends Activity {
         }});
     }
     private void scan(){mode="files";selection=0;runTask("正在扫描 SD 卡",new Task(){public void run()throws Exception{
-        imports=LutLibrary.scanImports(Environment.getExternalStorageDirectory());importResults=new ArrayList<String>();for(File f:imports)importResults.add("等待导入");importDone=false;importFocusId=null;
+        imports=LutLibrary.scanImports(Environment.getExternalStorageDirectory());
+        try{library.pruneScanIndex(imports);}catch(Exception e){android.util.Log.w("LutLibrary","scan_index_prune_failed",e);}
+        importResults=new ArrayList<String>();for(File f:imports)importResults.add("等待导入");importDone=false;importFocusId=null;
     }},new Runnable(){public void run(){notice=imports.isEmpty()?"未找到文件：请将 .cube / .cub 直接放入根目录 LUTS 或 LUT 文件夹":"支持 .cube / .cub；TITLE 将作为显示名称";render();}});}
     private void importFiles(final int index){runTask("正在校验并导入 LUT",new Task(){public void run()throws Exception{
         int added=0,existing=0,failed=0;importFocusId=null;
         for(int i=0;i<imports.size();i++){if(index>=0&&i!=index)continue;
             final String fileName=imports.get(i).getName();final String position=(i+1)+" / "+imports.size();
             ui.post(new Runnable(){public void run(){if(!destroyed&&busy){page.subtitle=position;page.empty=fileName;page.footer="正在导入，请勿取出 SD 卡";page.invalidate();}}});
+            // Importing all skips files the scan index has seen unchanged
+            // (name, length, mtime). Choosing one file always reads it in full,
+            // so a replaced file that kept all three can still be imported.
+            LutLibrary.Entry known=index<0?library.findImported(imports.get(i)):null;
+            if(known!=null){if(importFocusId==null)importFocusId=known.id;importResults.set(i,"已存在 · "+known.name);existing++;continue;}
             try{LutLibrary.Imported result=library.importFile(imports.get(i),null,"自定义 LUT",verifier);
+                try{library.noteImported(imports.get(i),result.entry.id);}catch(Exception noteError){android.util.Log.w("LutLibrary","scan_index_note_failed",noteError);}
                 if(importFocusId==null)importFocusId=result.entry.id;
-                ui.post(new Runnable(){public void run(){if(!destroyed&&busy){page.footer="正在生成近似预览 · 仅首次需要";page.invalidate();}}});
-                String previewResult=" · 预览已生成";
-                try{PreviewFitting.ensure(result.entry);}catch(Exception error){previewResult=" · 预览待重试";android.util.Log.w("SonyPreviewFit","import_fit_failed",error);}
-                importResults.set(i,(result.added?"已导入 · ":"已存在 · ")+result.entry.name+previewResult);if(result.added)added++;else existing++;
+                // Preview fitting runs when capture is first prepared for this
+                // LUT (startCapture → PreviewFitting.ensure), not here.
+                importResults.set(i,(result.added?"已导入 · ":"已存在 · ")+result.entry.name);if(result.added)added++;else existing++;
             }catch(Exception e){failed++;importResults.set(i,"失败 · "+explain(e));android.util.Log.w("LutLibrary","import_failed "+imports.get(i).getName(),e);}
         }
         luts=library.entries();notice="新增 "+added+" · 已存在 "+existing+" · 失败 "+failed;importDone=index<0;
