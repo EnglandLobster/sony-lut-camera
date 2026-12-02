@@ -212,14 +212,16 @@ public final class LibraryActivity extends Activity {
         for(int i=0;i<imports.size();i++){if(index>=0&&i!=index)continue;
             final String fileName=imports.get(i).getName();final String position=(i+1)+" / "+imports.size();
             ui.post(new Runnable(){public void run(){if(!destroyed&&busy){page.subtitle=position;page.empty=fileName;page.footer="正在导入，请勿取出 SD 卡";page.invalidate();}}});
-            LutLibrary.Entry known=library.findImported(imports.get(i));
-            if(known!=null){if(importFocusId==null)importFocusId=known.id;importResults.set(i,"已安装 · "+known.name+" · 已跳过");existing++;continue;}
+            // Importing all skips files the scan index has seen unchanged
+            // (name, length, mtime). Choosing one file always reads it in full,
+            // so a replaced file that kept all three can still be imported.
+            LutLibrary.Entry known=index<0?library.findImported(imports.get(i)):null;
+            if(known!=null){if(importFocusId==null)importFocusId=known.id;importResults.set(i,"已存在 · "+known.name);existing++;continue;}
             try{LutLibrary.Imported result=library.importFile(imports.get(i),null,"自定义 LUT",verifier);
                 try{library.noteImported(imports.get(i),result.entry.id);}catch(Exception noteError){android.util.Log.w("LutLibrary","scan_index_note_failed",noteError);}
                 if(importFocusId==null)importFocusId=result.entry.id;
-                // No preview fitting at import: it runs on first real use
-                // (capture preparation ensures it), so importing stays a
-                // pure library write and finishes as fast as the card does.
+                // Preview fitting runs when capture is first prepared for this
+                // LUT (startCapture → PreviewFitting.ensure), not here.
                 importResults.set(i,(result.added?"已导入 · ":"已存在 · ")+result.entry.name);if(result.added)added++;else existing++;
             }catch(Exception e){failed++;importResults.set(i,"失败 · "+explain(e));android.util.Log.w("LutLibrary","import_failed "+imports.get(i).getName(),e);}
         }
