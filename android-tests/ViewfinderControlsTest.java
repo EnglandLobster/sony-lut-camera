@@ -49,9 +49,14 @@ public final class ViewfinderControlsTest {
         ControlLayout one=new ControlLayout(Arrays.asList(D2));
         check(one.action(A,D2,false)==AP&&one.action(A,D2,true)==EV&&one.action(M,D2,true)==SH&&one.action(P,D2,false)==EV,"single input");
         check(one.shared(M)&&!one.shared(P)&&!two.shared(M),"shared only with one input");
-        // RX100: ring first, wheel second.
+        // RX100: ring first, wheel second. A power-zoom body keeps the ring:
+        // its ring function is a camera setting (zoom), not an app dial.
         ControlLayout ring=new ControlLayout(Arrays.asList(D2,RING));
         check(ring.action(A,RING,false)==AP&&ring.action(A,D2,false)==EV,"ring is primary");
+        ControlLayout zoomRing=new ControlLayout(Arrays.asList(D2,RING),true);
+        check(zoomRing.action(A,RING,false)==ControlLayout.Action.NONE,"power zoom leaves the ring with the camera");
+        check(zoomRing.action(A,D2,false)==AP&&zoomRing.cameraOwns(RING)&&!zoomRing.cameraOwns(D2),"wheel is the exposure input");
+        check(zoomRing.hint(A,false).equals("拨轮 光圈 · 中键切换"),zoomRing.hint(A,false));
 
         // Key routing over the host camera model.
         ManualExposureTest.Camera cam=new ManualExposureTest.Camera("manual-exposure");cam.values.put("iso-sensitivity","200");

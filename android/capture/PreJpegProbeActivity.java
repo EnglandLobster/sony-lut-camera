@@ -39,10 +39,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private ManualExposure exposure;
     private FocusControls focus;
     private ViewfinderControls controls;
+    private ZoomControl zoomControl;
+    private final Runnable zoomStop=new Runnable(){public void run(){stopZoomNow(SystemClock.uptimeMillis());}};
     private boolean physicalDial,consumeBackRelease;
     private android.content.BroadcastReceiver modeDialReceiver;
     private int dialSyncRetries;
-    private final class ControlLog implements ManualExposure.Log,FocusControls.Log {
+    private final class ControlLog implements ManualExposure.Log,FocusControls.Log,ZoomControl.Log {
         public void log(String name,String detail){event(name,detail);}
     }
     private final ViewfinderControls.Host controlHost=new ViewfinderControls.Host(){
@@ -1606,9 +1608,23 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         try{focus.open(FocusControls.Memory.decode(memory.getString("focus",null)),nativeFocus);}
         catch(Exception error){event("focus_unavailable",cause(error).toString());try{focus.close();}catch(Exception ignored){}focus=null;}
         controlDriver=driver;saveNativeSettings();
-        controls=new ViewfinderControls(exposure,focus,new ControlLayout(CameraInputs.rotary()),physicalDial,controlHost);
+        // A power-zoom body owns its lens ring (the ring setting is a camera
+        // menu function, not an app dial) and its zoom lever drives the lens
+        // through CameraEx. Both are probed here, after the camera opened.
+        Boolean zoomLever=CameraInputs.zoomLever();
+        int maxZoomSpeed=driver.maxZoomSpeed();
+        final int zoomSpeed=maxZoomSpeed;
+        final CameraControlDriver zoomDriver=driver;
+        boolean powerZoom=Boolean.TRUE.equals(zoomLever)||maxZoomSpeed>0;
+        zoomControl=maxZoomSpeed>0?new ZoomControl(new ZoomControl.Drive(){
+            public int maxSpeed(){return zoomSpeed;}
+            public void start(int direction,int speed)throws Exception{zoomDriver.startZoom(direction,speed);}
+            public void stop()throws Exception{zoomDriver.stopZoom();}
+        },log):null;
+        controls=new ViewfinderControls(exposure,focus,new ControlLayout(CameraInputs.rotary(),powerZoom),physicalDial,controlHost);
         controls.grid(CompositionGrid.decode(memory.getString(GRID,null)));
-        event("controls_ready","inputs="+CameraInputs.describe()+" physical_dial="+dial+" grid="+controls.grid().key+" "+exposure.state()+(focus==null?"":" "+focus.state()));
+        event("controls_ready","inputs="+CameraInputs.describe()+" power_zoom="+powerZoom+" max_zoom_speed="+maxZoomSpeed
+            +" physical_dial="+dial+" grid="+controls.grid().key+" "+exposure.state()+(focus==null?"":" "+focus.state()));
         registerModeDial();
         if(physicalDial){
             int position=CameraInputs.dialPosition();
@@ -1661,6 +1677,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(autoPreview==null)return true;
         AutoPreviewGate.State state=autoPreview.state();
         return state==AutoPreviewGate.State.PREVIEW||(held&&state==AutoPreviewGate.State.READY);
+    }
+    /** Lever released, or a flick shorter than the drive's minimum run. */
+    private void scheduleZoomStop(long delay,long now){
+        ui.removeCallbacks(zoomStop);
+        if(delay<=0)stopZoomNow(now);else ui.postDelayed(zoomStop,delay);
+    }
+    private void stopZoomNow(long now){
+        ui.removeCallbacks(zoomStop);
+        if(zoomControl==null)return;
+        try{zoomControl.stopNow(now);}catch(Exception error){event("zoom_stop_error",cause(error).toString());}
     }
     private void fillControls(){
         if(productHud==null||controls==null)return;
@@ -1945,7 +1971,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private static String zoomValues(Camera.Parameters p){StringBuilder s=new StringBuilder();
         for(String key:ZOOM_KEYS)s.append(key).append('=').append(p.get(key)).append(' ');
         return s.append("zoom=").append(p.get("zoom")).toString();}
-    private void close(){if(closed||workerActive||storeRpcActive||gate.busy()||(storeCompletion!=null&&storeCompletion.pending()))return;
+    private void close(){
+        stopZoomNow(SystemClock.uptimeMillis());
+        if(closed||workerActive||storeRpcActive||gate.busy()||(storeCompletion!=null&&storeCompletion.pending()))return;
         if(productUi()){recordPair();recordQueued(queued,true);}
         closed=true;ui.removeCallbacks(storeWatchdog);
         if(storeObserverThread!=null)storeObserverThread.quit();
@@ -1966,7 +1994,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         for(Object value:new Object[]{sequence,cameraEx})if(value!=null){
             if(value==cameraEx&&exposure!=null){
                 ui.removeCallbacks(syncDial);ui.removeCallbacks(applySelection);ui.removeCallbacks(unfiredPress);ui.removeCallbacks(saveLeftSettings);
-                unregisterModeDial();saveControlMemory();controls=null;
+                unregisterModeDial();saveControlMemory();controls=null;zoomControl=null;
                 Map<String,String> nativeFocus=focus==null?null:focus.original(),leftExposure=null;
                 boolean focusRestored=true,exposureRestored=true;
                 if(focus!=null)try{focus.close();event("focus_restored","original settings readback matched");}
@@ -2093,6 +2121,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         close();
     }}
     @Override public boolean dispatchKeyEvent(KeyEvent e){int key=e.getKeyCode(),scan=e.getScanCode();
+        // A lever still driving the lens stops on the next unrelated press:
+        // the lever's own 645 release can be lost when a key follows quickly.
+        if(productUi()&&zoomControl!=null&&zoomControl.running()&&e.getAction()==KeyEvent.ACTION_DOWN
+                &&ZoomControl.key(scan)==ZoomControl.NONE&&ZoomControl.key(key)==ZoomControl.NONE)
+            stopZoomNow(SystemClock.uptimeMillis());
         if(productUi()&&UiKeys.modeDial(e)){
             // Sony applies the PASM dial itself. Leaving the key to the
             // framework can close a third-party app; follow the readback.
@@ -2123,6 +2156,26 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)event("exit_key","key="+key+" scan="+scan+" state="+gate.state());
             else if(e.getAction()==KeyEvent.ACTION_UP)requestAppExit("trash_key");
             return true;
+        }
+        if(productUi()&&zoomControl!=null){
+            int lever=ZoomControl.key(scan);if(lever==ZoomControl.NONE)lever=ZoomControl.key(key);
+            if(lever!=ZoomControl.NONE){
+                // 645 normally arrives on the lever's release, but firmware also
+                // pairs the centre code with ACTION_UP; accept it either way.
+                if(lever==ZoomControl.RELEASE){
+                    long now=SystemClock.uptimeMillis();scheduleZoomStop(zoomControl.release(now),now);
+                }else if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){
+                    long now=SystemClock.uptimeMillis();
+                    if((controls==null||!controls.panelOpen())&&controlsAdjustable(false)){
+                        ui.removeCallbacks(zoomStop);
+                        try{zoomControl.press(lever,now);ui.postDelayed(zoomStop,ZoomControl.MAX_RUN_MS);}
+                        catch(Exception error){event("zoom_error","press "+cause(error));}
+                    }else event("zoom_ignored","gate="+gate.state()+" panel="+(controls!=null&&controls.panelOpen()));
+                }else if(e.getAction()==KeyEvent.ACTION_UP){
+                    long now=SystemClock.uptimeMillis();scheduleZoomStop(zoomControl.release(now),now);
+                }
+                return true;
+            }
         }
         if(productUi()&&controls!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
                 &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&controls.panelOpen())controls.shutter();
@@ -2179,6 +2232,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
             ControlLayout.Input rotary=UiKeys.rotary(e);
             if(rotary!=null&&controls!=null){
+                if(controls.cameraOwns(rotary))return true;
                 if(e.getAction()==KeyEvent.ACTION_DOWN){
                     if(controlsAdjustable(!controls.panelOpen()))controls.rotate(rotary,UiKeys.rotaryDirection(e));
                     else event("control_ignored","rotary="+rotary+" gate="+gate.state()+" preview="+(autoPreview==null?"none":autoPreview.state()));
