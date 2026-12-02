@@ -2,6 +2,7 @@
   {
     "asset": "FJC200.CUB",
     "name": "Fuji C200",
+    "group": "胶片",
     "source": "用户指定 · 预装",
     "grid": 25,
     "default": true,
@@ -10,6 +11,7 @@
   {
     "asset": "FJ400H.CUB",
     "name": "Fuji Pro 400H",
+    "group": "胶片",
     "source": "用户指定 · 预装",
     "grid": 25,
     "default": false,
@@ -18,6 +20,7 @@
   {
     "asset": "FJPROV.CUB",
     "name": "Fuji Provia 100F",
+    "group": "胶片",
     "source": "用户指定 · 预装",
     "grid": 25,
     "default": false,
@@ -26,6 +29,7 @@
   {
     "asset": "ILDEL400.CUB",
     "name": "Ilford Delta 400",
+    "group": "胶片",
     "source": "用户指定 · 预装",
     "grid": 25,
     "default": false,
@@ -34,6 +38,7 @@
   {
     "asset": "KDPOR400.CUB",
     "name": "Kodak Portra400",
+    "group": "胶片",
     "source": "用户指定 · 预装",
     "grid": 25,
     "default": false,
@@ -42,6 +47,7 @@
   {
     "asset": "KDULT400.CUB",
     "name": "Kodak Ultramax400",
+    "group": "胶片",
     "source": "用户指定 · 预装",
     "grid": 25,
     "default": false,
@@ -50,6 +56,7 @@
   {
     "asset": "KD5207.CUB",
     "name": "Kodak5207",
+    "group": "胶片",
     "source": "用户指定 · 预装",
     "grid": 25,
     "default": false,
@@ -58,6 +65,7 @@
   {
     "asset": "GR3XNEG.CUB",
     "name": "Ricoh GR3X NEG",
+    "group": "仿机型",
     "source": "用户指定 · 预装",
     "grid": 33,
     "default": false,
@@ -66,6 +74,7 @@
   {
     "asset": "GR3XPOS.CUB",
     "name": "Ricoh GR3X POSI",
+    "group": "仿机型",
     "source": "用户指定 · 预装",
     "grid": 33,
     "default": false,
@@ -74,6 +83,7 @@
   {
     "asset": "GR4CINE.CUB",
     "name": "Ricoh GR4 CinemaGreen",
+    "group": "仿机型",
     "source": "用户指定 · 预装",
     "grid": 33,
     "default": false,
