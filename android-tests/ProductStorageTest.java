@@ -11,7 +11,7 @@ public final class ProductStorageTest {
         try{
             File input=new File(root,"测试 LUT.cube");String source="TITLE \"暖色 测试\"\nLUT_3D_SIZE 33\n";write(input,source);
             final int[] inspected={0};
-            LutLibrary.Verifier valid=new LutLibrary.Verifier(){public int inspect(File file)throws Exception{inspected[0]++;require(file.getName().equals("TABLE.CUB"),"verify staged bytes");return 33;}};
+            LutLibrary.Verifier valid=new LutLibrary.Verifier(){public int inspect(File file,String contentId)throws Exception{inspected[0]++;require(file.getName().equals("TABLE.CUB"),"verify staged bytes");return 33;}};
             File libraryRoot=new File(root,"library");LutLibrary library=new LutLibrary(libraryRoot);
             LutLibrary.Imported first=library.importFile(input,null,"自定义",valid);
             require(first.added&&first.entry.size==33&&first.entry.name.equals("暖色 测试"),"preserve title and grid");
@@ -21,7 +21,7 @@ public final class ProductStorageTest {
             require(!library.importFile(same,null,"custom",valid).added&&inspected[0]==1,"content dedup independent of filename");
             input.delete();require(library.find(first.entry.id)!=null,"managed import survives removal of source");
             write(same,"broken");boolean rejected=false;
-            try{library.importFile(same,null,"custom",new LutLibrary.Verifier(){public int inspect(File f)throws Exception{throw new IOException("invalid grid");}});}catch(IOException e){rejected=true;}
+            try{library.importFile(same,null,"custom",new LutLibrary.Verifier(){public int inspect(File f,String contentId)throws Exception{throw new IOException("invalid grid");}});}catch(IOException e){rejected=true;}
             require(rejected&&library.entries().size()==1&&libraryRoot.list().length==3,"failed import leaves no partial entry/stage");
             require(new String(Files.readAllBytes(same.toPath()),"UTF-8").equals("broken"),"invalid source preserved");
             require(library.find("../escape")==null,"entry id path boundary");
