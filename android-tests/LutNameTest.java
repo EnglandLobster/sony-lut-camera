@@ -6,7 +6,7 @@ import java.util.*;
 
 public final class LutNameTest {
     private static void require(boolean value,String why){if(!value)throw new AssertionError(why);}
-    private static final LutLibrary.Verifier VALID=new LutLibrary.Verifier(){public int inspect(File file){return 33;}};
+    private static final LutLibrary.Verifier VALID=new LutLibrary.Verifier(){public int inspect(File file,String contentId){return 33;}};
     private static File cube(File dir,String name,String title,String body)throws Exception{
         File f=new File(dir,name);String head=title==null?"":"TITLE \""+title+"\"\r\n";
         Files.write(f.toPath(),(head+"LUT_3D_SIZE 33\r\n# "+body+"\r\n").getBytes("UTF-8"));return f;
