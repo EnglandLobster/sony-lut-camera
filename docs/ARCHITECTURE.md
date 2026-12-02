@@ -66,3 +66,18 @@ LUT 库列表第 0 行是分组行，下面是当前分组里的 LUT。`LutCateg
 
 Sony PMCA 框架（`WhiteBalanceController`）把每个预设的偏移存在应用自己的 SharedPreferences，每次切预设一起写入，说明参数层只有一组当前值；机身是否另外按预设保存不知道。所以会话记录见过的每个预设的首个读数（打开前的读数先记，作为原生预设的值），退出时恢复改过的每个预设，最后恢复退出时选中的预设，两种机身都能回到原状。`ViewfinderControls` 在任何预设或模式变化后调用 `follow()` 重新套用，再让预览基线 `rebaseWhiteBalance()`。原生记录用 `NativeSettings` 编码，键是预设名、值是 `ab/gm`。
 
+## 测光模式与 ISO AUTO
+
+`ExposureOptions`（纯 Java，`android/capture/`）管理测光模式、ISO AUTO 下限／上限和 ISO AUTO 最低快门。键名和方法取自固件自带的 sony.cameraex（A6300 2.01、RX100M5 2.00 的 odex，按字符串表和方法体核对，2026-12-02）：`ParametersModifier.setMeteringMode(String)` 写 `metering-mode`，`getSupportedMeteringModes` 拆 `metering-mode-values`；`setISOAutoMin(int)`／`setISOAutoMax(int)` 写 `iso-auto-min`／`iso-auto-max`，两者共用 `getSupportedISOAutoMaxMin`＝`iso-auto-max-min-values`；`setIsoAutoMinShutterSpeedMode(String)` 写 `iso-auto-min-shut-speed-mode`（fast2、fast1、auto、slow1、slow2、manual），`setIsoAutoMinShutterSpeedValue(Pair)` 写 `iso-auto-min-shut-speed-nume`（first）和 `-deno`（second），两个 `-values` 列表按序号配对。写入走 `CameraControlDriver`：先完整参数写并读回，不对再走空参数＋Modifier（Sony `MeteringController` 的写法）。
+
+机身差异（固件 libcamera／sony.cameraex 静态核对，加 NAS 用户日志）：
+
+| 机身（固件） | Android | 测光 `metering-mode-values` | ISO AUTO 上下限 | ISO AUTO 最低快门 |
+| --- | --- | --- | --- | --- |
+| NEX-5R/5T/6、A5000、A5100、A6000、A7、A7R、A7S、RX100M3、HX60V、HX400V | 2.3.7 | 有（multi／center-weighted／center-spot，A7、A7R 日志确认） | 无键、无方法 | 无键、无方法 |
+| A7 II 4.01 | 4.1.2 | 有（日志确认三项） | 无键、无方法 | 无键、无方法 |
+| A6300 2.01、A7R II 4.01、A7S II 3.01、RX100M4 2.00、RX10M2 1.30、RX1R II | 4.1.2 | 有（A6300、A7R II、RX1R II 日志确认三项） | 有（A6300 100–51200，A7R II／RX1R II 到 102400） | 有（A6300、RX1R II 1/4000 起 18 档，A7R II 1/8000 起 19 档；RX1R II 原生是 manual） |
+| A6500 1.06、RX100M5 2.00 | 4.1.2 | libcamera 另有 entire-screen-average、highlight-weighted（实际列出哪些未见日志） | 有 | 有 |
+
+每一部分只看 values 键：没有键、只有一个值或值列表配不上时该行不显示、不写，原生记录里也没有它；整机都没有时 `open` 返回 false，拍摄页把它当作不存在。原生值在 `ManualExposure.open` 之后读取（智能自动档下读到的测光可能是被强制的值），退出时在曝光恢复之前恢复（曝光恢复可能回到不接受这些写入的智能自动档）。原生记录用 `NativeSettings`，认领按三组联合键：`metering-mode`、`iso-auto-min+iso-auto-max`、`iso-auto-min-shut-speed-mode+nume+deno`。ISO AUTO 上下限总是一起写，保证下限不高于上限。
+
