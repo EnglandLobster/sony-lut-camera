@@ -39,6 +39,10 @@ with zipfile.ZipFile(apk) as z:
     assert len({item['asset'] for item in catalog})==len(catalog)
     font=json.loads((root/'android-assets/FONTINFO.json').read_text())
     assert hashlib.sha256(z.read('assets/UIFONT.TTF')).hexdigest()==font['sha256']
+    # API10 AssetManager inflates compressed assets of any size; storing the font raw cost ~0.8 MB.
+    font_entry=z.getinfo('assets/UIFONT.TTF')
+    assert font_entry.compress_type==zipfile.ZIP_DEFLATED,'UIFONT.TTF must be deflated'
+    report['font']={'bytes':font_entry.file_size,'deflated_bytes':font_entry.compress_size}
     assert 'assets/FONT-OFL.txt' in z.namelist()
     assert z.read('assets/PREVIEW.JPG') == (root/'android-assets/PREVIEW.JPG').read_bytes()
 
