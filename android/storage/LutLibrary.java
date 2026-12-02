@@ -155,8 +155,10 @@ final class LutLibrary {
     // the index merely lets a rescan skip files whose name, length and
     // modification time all match a previous successful import, so adding
     // one new LUT no longer re-reads and re-hashes every file in LUTS.
-    // A missing/corrupt index is treated as empty; it can only ever cost
-    // a full import, never a wrong one.
+    // A missing/corrupt index is treated as empty and only costs a full
+    // import. A file replaced under the same name with the same length and
+    // mtime (FAT keeps 2 s) would be skipped; importing that one file on
+    // its own bypasses the index (LibraryActivity.importFiles).
     private Properties scanIndex;
     static String sourceKey(File f){
         File parent=f.getParentFile();
@@ -165,7 +167,8 @@ final class LutLibrary {
     private Properties scanIndex(){
         if(scanIndex!=null)return scanIndex;
         Properties loaded=new Properties();
-        File file=new File(root,"IMPORTED.DAT");
+        // A save interrupted between delete and rename leaves only IMPORTED.TMP.
+        File file=new File(root,"IMPORTED.DAT");if(!file.isFile())file=new File(root,"IMPORTED.TMP");
         if(file.isFile())try{loaded=readProperties(file);}catch(Exception e){loaded=new Properties();}
         scanIndex=loaded;return loaded;
     }
