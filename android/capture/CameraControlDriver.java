@@ -10,7 +10,7 @@ import java.util.Map;
  * thread that owns the preview session, so a full-parameter write can never
  * interleave with a preview matrix write. Exact values are verified by the
  * pure session classes; this driver only chooses Sony's write path. */
-final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver {
+final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver,ExposureOptions.Driver {
     private final Object cameraEx;
     private final Camera camera;
     private final CameraExposureDriver parameters;
@@ -63,6 +63,55 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
             m.getClass().getMethod("setLightBalanceForWhiteBalance",int.class).invoke(m,Integer.valueOf(ab));
             m.getClass().getMethod("setColorCompensationForWhiteBalance",int.class).invoke(m,Integer.valueOf(gm));
         }});
+    }
+    /** Metering mode, ISO AUTO limits and minimum shutter: the full-parameter
+     * write first, as for ISO; then Sony's own path, an empty Parameters
+     * object with ParametersModifier.setMeteringMode / setISOAutoMin /
+     * setISOAutoMax / setIsoAutoMinShutterSpeedMode /
+     * setIsoAutoMinShutterSpeedValue(Pair(nume, deno)) (Sony's
+     * MeteringController writes metering this way). Those methods exist only
+     * on bodies that advertise the keys (A6300-generation sony.cameraex);
+     * ExposureOptions never asks for a part the camera does not advertise.
+     * The caller verifies by readback. */
+    public void setMeteringMode(final String mode)throws Exception{
+        if(writeKeys(one(ExposureOptions.METERING,mode)))return;
+        modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+            m.getClass().getMethod("setMeteringMode",String.class).invoke(m,mode);
+        }});
+    }
+    public void setIsoAutoRange(final int min,final int max)throws Exception{
+        Map<String,String> patch=new LinkedHashMap<String,String>();
+        patch.put(ExposureOptions.ISO_MIN,Integer.toString(min));patch.put(ExposureOptions.ISO_MAX,Integer.toString(max));
+        if(writeKeys(patch))return;
+        modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+            m.getClass().getMethod("setISOAutoMin",int.class).invoke(m,Integer.valueOf(min));
+            m.getClass().getMethod("setISOAutoMax",int.class).invoke(m,Integer.valueOf(max));
+        }});
+    }
+    public void setIsoAutoMinShutter(final String mode,final int nume,final int deno)throws Exception{
+        final boolean speed=nume>0&&deno>0;
+        Map<String,String> patch=new LinkedHashMap<String,String>();
+        patch.put(ExposureOptions.SHUTTER_MODE,mode);
+        if(speed){patch.put(ExposureOptions.SHUTTER_NUME,Integer.toString(nume));patch.put(ExposureOptions.SHUTTER_DENO,Integer.toString(deno));}
+        if(writeKeys(patch))return;
+        modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+            m.getClass().getMethod("setIsoAutoMinShutterSpeedMode",String.class).invoke(m,mode);
+            if(speed)m.getClass().getMethod("setIsoAutoMinShutterSpeedValue",android.util.Pair.class)
+                .invoke(m,new android.util.Pair<Integer,Integer>(Integer.valueOf(nume),Integer.valueOf(deno)));
+        }});
+    }
+    /** Full-parameter write; true when every key reads back as written. */
+    private boolean writeKeys(Map<String,String> patch){
+        try{
+            write(patch);
+            Map<String,String> after=read();
+            for(Map.Entry<String,String> e:patch.entrySet())
+                if(!e.getValue().equals(after.get(e.getKey()))){
+                    android.util.Log.w("LutControls","option_parameters_unapplied "+patch+" actual "+e.getKey()+"="+after.get(e.getKey()));
+                    return false;
+                }
+            return true;
+        }catch(RuntimeException e){android.util.Log.w("LutControls","option_parameters_failed "+patch+" "+e);return false;}
     }
     /** Tries Sony's write paths in order and keeps the first one whose
      * readback shows the area (and flexible-spot point) applied.
