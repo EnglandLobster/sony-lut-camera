@@ -218,7 +218,7 @@ final class FocusControls {
         try{commit(FLEX,rx,ry);}
         catch(Exception e){
             log("af_point_failed","requested="+rx+","+ry+" "+root(e));
-            throw new IOException("对焦点未保存，请移动后再按中键");
+            throw new IOException("对焦点未保存，请移动后再按 ●");
         }
         editing=false;
         log("af_point","requested="+rx+","+ry+" x="+x+" y="+y+" area="+area);

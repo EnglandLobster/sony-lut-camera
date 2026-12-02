@@ -99,7 +99,7 @@ public final class WhiteBalanceShiftTest {
             ViewfinderControls vc=new ViewfinderControls(e,null,new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL1,ControlLayout.Input.DIAL2)),true,host);
             host.controls=vc;vc.whiteBalanceShift(s);
             vc.press(UiKeyActions.LEFT);check(vc.panel()==ViewfinderControls.Panel.WB,"WB list");
-            check(vc.panelHint().equals("↑↓ 实时预览 · 中键确定 · MENU 取消"),"plain hint "+vc.panelHint());
+            check(vc.panelHint().equals("↑↓ 实时预览 · ● 确认 · MENU 取消"),"plain hint "+vc.panelHint());
             vc.press(UiKeyActions.RIGHT);
             check(vc.panel()==ViewfinderControls.Panel.WB&&c.values.get("whitebalance").equals("daylight"),"→ still moves the list");
             check(vc.shiftGrid()==null&&vc.whiteBalanceShiftText().equals("")&&vc.rowLabels()[0].equals("AWB"),"no shift UI");
@@ -229,7 +229,7 @@ public final class WhiteBalanceShiftTest {
             vc.press(UiKeyActions.RIGHT);
             check(vc.panel()==ViewfinderControls.Panel.WB_SHIFT&&vc.title().equals("白平衡偏移 · AWB"),"→ opens the grid for AWB: "+vc.title());
             check(Arrays.equals(vc.shiftGrid(),new int[]{0,0,-7,7,-7,7}),"grid model");
-            check(vc.panelHint().equals("←→ B-A · ↑↓ G-M · 中键确定 · MENU 取消"),vc.panelHint());
+            check(vc.panelHint().equals("方向键／拨轮调整 · ● 确认 · MENU 取消"),vc.panelHint());
             int wb=host.wb;
             vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.UP);
             check(c.pair().equals("2/-1")&&vc.whiteBalanceShiftText().equals("A2 G1"),"→ amber, ↑ green, previewed live: "+c.pair());

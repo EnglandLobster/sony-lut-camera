@@ -20,8 +20,6 @@ import java.util.*;
  * something moves, and onDraw allocates nothing per frame. */
 final class CameraPage extends SonyReviewView {
     static final int BG=0xff0d1114,PANEL=0xff181e22,FOCUS=0xff282a28,LINE=0xff30383d,TEXT=0xfff2f3ef,MUTED=0xff9ba6ab,ACCENT=0xffeac28c,ERROR=0xfff0a092;
-    /** One-pixel bright edge inside the top of the focus highlight. */
-    static final int SPECULAR=0x34ffffff;
     static final class Row {
         final String title,detail,badge;final boolean good;
         Row(String title,String detail,String badge){this(title,detail,badge,true);}
@@ -97,24 +95,12 @@ final class CameraPage extends SonyReviewView {
     /** No photo (loading, failed, closing): nothing is kept. */
     void clearPreview(){preview=null;previewFrom=null;motion.finishFade();invalidate();}
 
-    private static int alpha(int color,int alpha){return alpha>=255?color:(color&0x00ffffff)|((color>>>24)*Math.max(0,alpha)/255)<<24;}
+    private static int alpha(int color,int alpha){return UiDraw.alpha(color,alpha);}
     private void text(Canvas c,String text,float x,float y,float size,int color){paint.setTextAlign(Paint.Align.LEFT);paint.setColor(color);paint.setTextSize(size);c.drawText(text,x,y,paint);}
     private void right(Canvas c,String text,float x,float y,float size,int color){paint.setTextAlign(Paint.Align.RIGHT);paint.setColor(color);paint.setTextSize(size);c.drawText(text,x,y,paint);}
-    /** Shortened strings by source, width and size: a cut costs two
-     * allocations, so it is made once and reused while the text stays. */
-    private static final int FIT_SLOTS=32;
-    private final String[] fitSource=new String[FIT_SLOTS],fitResult=new String[FIT_SLOTS];
-    private final float[] fitWidth=new float[FIT_SLOTS],fitSize=new float[FIT_SLOTS];private int fitNext;
-    /** One line each: a newline would draw as a box glyph (☒) in the camera font. */
-    private String fit(String s,float width,float size){
-        paint.setTextSize(size);
-        if(s.indexOf('\n')<0&&paint.measureText(s)<=width)return s;
-        for(int i=0;i<FIT_SLOTS;i++){String source=fitSource[i];if(source!=null&&fitWidth[i]==width&&fitSize[i]==size&&(source==s||source.equals(s)))return fitResult[i];}
-        String line=s.replace('\n',' '),result=line;
-        if(paint.measureText(line)>width){int n=paint.breakText(line,true,Math.max(0,width-paint.measureText("…")),null);result=line.substring(0,n)+"…";}
-        fitSource[fitNext]=s;fitResult[fitNext]=result;fitWidth[fitNext]=width;fitSize[fitNext]=size;fitNext=(fitNext+1)%FIT_SLOTS;
-        return result;
-    }
+    private final UiDraw.Fit fits=new UiDraw.Fit();
+    /** One line each, shortened once and reused (UiDraw.Fit). */
+    private String fit(String s,float width,float size){return fits.fit(paint,s,width,size);}
     private void round(Canvas c,float x,float y,float r,float b,int color){paint.setStyle(Paint.Style.FILL);paint.setColor(color);rect.set(x,y,r,b);c.drawRoundRect(rect,10,10,paint);}
     private void stroke(Canvas c,float x,float y,float r,float b,float radius,int color){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1);paint.setColor(color);rect.set(x+.5f,y+.5f,r-.5f,b-.5f);c.drawRoundRect(rect,radius,radius,paint);paint.setStyle(Paint.Style.FILL);}
     private void outline(Canvas c,float x,float y,float r,float b,boolean focus){stroke(c,x,y,r,b,10,focus?ACCENT:LINE);}
@@ -180,18 +166,13 @@ final class CameraPage extends SonyReviewView {
         float sx=scale/pixelAspect;
         invalidate((int)Math.floor(left*sx),(int)Math.floor(BAND_TOP*scale),(int)Math.ceil(right*sx),(int)Math.ceil(BAND_BOTTOM*scale));
     }
-    /** The focus highlight where the animation has it now: fill, a bright
-     * top edge, amber outline and (LUT list, actions, menus) the amber bar. */
+    /** The focus highlight where the animation has it now (UiDraw.focus:
+     * fill, a bright top edge, amber outline and, on LUT list, actions and
+     * menus, the amber bar). */
     private void drawFocus(Canvas c){
         if(!motion.focusVisible())return;
-        UiMotion.MorphRect f=motion.focus.current;float x=f.x,y=f.y,r=f.right(),b=f.bottom(),radius=f.radius;
-        if(f.width<2*radius||f.height<2*radius)return;
-        paint.setStyle(Paint.Style.FILL);paint.setColor(UiMotion.color(CATEGORY_FILL,FOCUS,f.opacity*UiMotion.PROGRESS_MAX/255));
-        rect.set(x,y,r,b);c.drawRoundRect(rect,radius,radius,paint);
-        paint.setColor(SPECULAR);c.drawRect(x+radius,y+1,r-radius,y+2,paint);
-        stroke(c,x,y,r,b,radius,ACCENT);
-        if(f.opacity>0){float inset=Math.min(12,10+(f.height-44)/6); // 10 on a 44 px action row, 12 on LUT and menu rows
-            paint.setColor(alpha(ACCENT,f.opacity));rect.set(x,y+inset,x+4,b-inset);c.drawRoundRect(rect,2,2,paint);}
+        UiMotion.MorphRect f=motion.focus.current;
+        UiDraw.focus(c,paint,rect,f.x,f.y,f.width,f.height,f.radius,f.opacity,255);
     }
     /** Single-column pages: settings, import, help, notices. */
     private void drawRows(Canvas c,float w){

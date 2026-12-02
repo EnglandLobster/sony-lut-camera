@@ -162,11 +162,10 @@ public final class LibraryActivity extends Activity {
         render();
     }
     /** 界面动效 (应用设置): on by default; off draws every change at once. */
-    private static final String UI_OPTIONS="ui_options",UI_MOTION="motion";
-    private boolean motionEnabled(){return getSharedPreferences(UI_OPTIONS,0).getBoolean(UI_MOTION,true);}
+    private boolean motionEnabled(){return getSharedPreferences(UiMotion.OPTIONS,0).getBoolean(UiMotion.OPTION_ENABLED,true);}
     private void toggleMotion(){
         boolean next=!motionEnabled();
-        if(!getSharedPreferences(UI_OPTIONS,0).edit().putBoolean(UI_MOTION,next).commit()){showNotice("设置未保存","请检查后重试。");return;}
+        if(!getSharedPreferences(UiMotion.OPTIONS,0).edit().putBoolean(UiMotion.OPTION_ENABLED,next).commit()){showNotice("设置未保存","请检查后重试。");return;}
         SupportDiagnostics.event("ui_motion","value="+next);
         page.motion(next);render();
     }
@@ -400,6 +399,9 @@ public final class LibraryActivity extends Activity {
                     .putExtra("develop_animation_alternate",getIntent().getBooleanExtra("develop_animation_alternate",false))
                     .putExtra("save_original",saveOriginal())
                     .putExtra("save_raw",saveRaw())
+                    // 界面动效 for the capture process: it never reads the preference file.
+                    .putExtra(UiMotion.EXTRA_ENABLED,motionEnabled())
+                    .putExtra("motion_probe",getIntent().getBooleanExtra("motion_probe",false))
                     .putExtra("store_test",getIntent().getStringExtra("store_test")),CAPTURE_REQUEST);
     }
     private int captureRestarts;

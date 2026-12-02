@@ -75,7 +75,7 @@ public final class ViewfinderControlsTest {
         // ISO list: ▶ opens at the current value, ▼ previews each row on the
         // camera, centre keeps it.
         check(v.press(UiKeyActions.RIGHT)&&v.panel()==ViewfinderControls.Panel.ISO&&v.rowLabels()[v.selected()].equals("200"),"ISO list");
-        check(v.panelHint().contains("实时预览")&&v.panelHint().contains("MENU 取消"),"ISO list hint "+v.panelHint());
+        check(v.panelHint().contains("实时预览")&&v.panelHint().contains("● 确认")&&v.panelHint().contains("MENU 取消")&&!v.panelHint().contains("中键"),"ISO list hint "+v.panelHint());
         v.press(UiKeyActions.DOWN);
         check(cam.values.get("iso-sensitivity").equals("400")&&v.panelOpen()&&v.isoText(0).equals("ISO 400"),"ISO previewed while moving");
         v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
@@ -151,14 +151,14 @@ public final class ViewfinderControlsTest {
         v.press(UiKeyActions.OK);
         check(v.panel()==ViewfinderControls.Panel.CHOICE&&"对焦区域".equals(v.title())
             &&Arrays.asList(v.rowLabels()).equals(Arrays.asList("广域","中间","自由点"))&&v.selected()==1,"area options open at current "+Arrays.asList(v.rowLabels()));
-        v.press(UiKeyActions.DOWN);check(v.panelHint().contains("中键确定并移动对焦点")&&cam.values.get("focus-area-type").equals("center"),"moving in the list changes nothing yet");
+        v.press(UiKeyActions.DOWN);check(v.panelHint().contains("● 确认并移动对焦点")&&cam.values.get("focus-area-type").equals("center"),"moving in the list changes nothing yet");
         v.press(UiKeyActions.BACK);check(v.panel()==ViewfinderControls.Panel.SETTINGS&&cam.values.get("focus-area-type").equals("center")&&v.selected()==1,"MENU leaves the list unchanged");
         v.press(UiKeyActions.OK);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
         check(cam.values.get("focus-area-type").equals("flex-spot")&&v.panel()==ViewfinderControls.Panel.POINT&&v.afEditing(),"choosing flex-spot goes to the point");
         v.press(UiKeyActions.BACK);check(v.panel()==ViewfinderControls.Panel.SETTINGS&&v.selected()==1,"MENU from the point returns to settings");
         v.press(UiKeyActions.OK);v.press(UiKeyActions.UP);v.press(UiKeyActions.OK);
         check(cam.values.get("focus-area-type").equals("center")&&v.panel()==ViewfinderControls.Panel.SETTINGS,"centre chosen, back in settings");
-        check(v.panelHint().contains("中键选择")&&v.panelHint().contains("快速切换"),"settings hint "+v.panelHint());
+        check(v.panelHint().contains("● 选择")&&v.panelHint().contains("快速切换"),"settings hint "+v.panelHint());
         // Face priority through its list.
         v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
         check(Arrays.asList(v.rowLabels()).equals(Arrays.asList("关","开"))&&v.selected()==1,"face options");
@@ -332,6 +332,35 @@ public final class ViewfinderControlsTest {
         check(Math.abs((sq[1][0]-sq[0][0])*3-(sq[6][1]-sq[5][1])*2)<1e-5,"square cells are square on 3:2");
         check(UiKeyActions.exit(595,0)&&UiKeyActions.exit(0,595),"trash key by key or scan code");
         check(!UiKeyActions.exit(514,514)&&!UiKeyActions.exit(207,207)&&!UiKeyActions.exit(232,232),"MENU, PLAY and centre do not exit");
-        System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, dial follow, memory, composition grid, trash-key exit");
+        // ---- List window: the home screen's rule (two rows above the highlight, a full window at the end) ----
+        {
+            // A6300-like ISO list: AUTO and 28 values.
+            StringBuilder values=new StringBuilder("0");
+            for(int step:new int[]{100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000,20000,25600,32000,40000,51200})values.append(',').append(step);
+            ManualExposureTest.Camera c=new ManualExposureTest.Camera("manual-exposure");
+            c.values.put("iso-sensitivity-values",values.toString());c.values.put("iso-sensitivity","0");
+            ManualExposure e=new ManualExposure(c,null);e.open(new ManualExposure.Memory(),true);
+            Host h=new Host();ViewfinderControls w=new ViewfinderControls(e,null,two,true,h);h.controls=w;
+            check(w.firstVisible()==0&&w.rowCount()==0,"no list: no window");
+            w.press(UiKeyActions.RIGHT);
+            check(w.panel()==ViewfinderControls.Panel.ISO&&w.rowCount()==29&&w.selected()==0&&w.firstVisible()==0,"ISO list opens on AUTO at the top");
+            // The first two moves move the highlight; after that the rows scroll under it.
+            int[] expectedFirst={0,0,1,2,3};
+            for(int i=0;i<expectedFirst.length;i++){w.press(UiKeyActions.DOWN);
+                check(w.selected()==i+1&&w.firstVisible()==expectedFirst[i],"row "+(i+1)+": window starts at "+w.firstVisible());}
+            check(w.selected()-w.firstVisible()==2,"two rows of context above the highlight");
+            w.rotate(D2,30);
+            check(w.selected()==28&&w.firstVisible()==22&&w.selected()-w.firstVisible()==6,"end of the list: a full window, highlight on its last row");
+            w.press(UiKeyActions.UP);w.press(UiKeyActions.UP);w.press(UiKeyActions.UP);w.press(UiKeyActions.UP);
+            check(w.selected()==24&&w.firstVisible()==22,"moving up over the last rows moves the highlight only");
+            w.press(UiKeyActions.UP);check(w.selected()==23&&w.firstVisible()==21,"then the rows scroll again");
+            for(int row=0;row<29;row++)check(PanelMotion.windowStart(row,29)==UiList.windowStart(row,29,7,2),"shared rule at "+row);
+            w.press(UiKeyActions.BACK);check(!w.panelOpen()&&w.firstVisible()==0&&w.rowCount()==0,"closed: no window");
+            // Short lists (settings, options) never scroll.
+            w.press(UiKeyActions.DOWN);
+            check(w.panel()==ViewfinderControls.Panel.SETTINGS&&w.rowCount()<=PanelMotion.VISIBLE_ROWS&&w.firstVisible()==0,"settings fit the card");
+            w.closePanel();e.close();
+        }
+        System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, dial follow, memory, composition grid, trash-key exit, list window rule");
     }
 }

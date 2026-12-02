@@ -127,7 +127,9 @@ public final class UiMotionTest {
         require(t.active()&&t.progress(1000)==0&&t.progress(1050)==256&&t.progress(1100)==512&&t.active(),"linear progress from the clock");
         require(t.progress(900)==0&&t.active(),"a clock before the start reads 0");
         require(t.progress(1199)==1018&&t.active(),"one millisecond before the end is still active");
-        require(t.progress(1200)==MAX&&!t.active(),"the end settles and stops");
+        // movingAt asks without advancing: PhotoHud uses it to draw the settling frame in full.
+        require(t.movingAt(1000)&&t.movingAt(1199)&&!t.movingAt(1200)&&!t.movingAt(5000)&&t.active(),"movingAt reads the clock and changes nothing");
+        require(t.progress(1200)==MAX&&!t.active()&&!t.movingAt(1100),"the end settles and stops");
         t.start(0,150);require(t.progress(1000000)==MAX&&!t.active(),"a very late frame settles and stops");
         t.start(50,0);require(!t.active()&&t.progress(50)==MAX,"a zero duration never starts");
         t.start(50,-5);require(!t.active(),"a negative duration never starts");
@@ -147,6 +149,7 @@ public final class UiMotionTest {
         require(v.value()==before&&v.target()==-30&&v.active(),"retarget: no jump");
         require(v.update(60)&&v.value()==before,"retarget: elapsed time restarts at 0");
         require(v.update(110)&&Math.abs(v.value()-(before+(-30-before)/2))<.2f,"retarget: half way after half the new duration");
+        require(v.movingAt(159)&&!v.movingAt(160),"a value's movingAt follows its clock");
         require(!v.update(160)&&v.value()==-30&&!v.active(),"retarget settles on the new target");
         require(!v.update(170)&&v.value()==-30,"a settled value stays");
     }
@@ -173,6 +176,7 @@ public final class UiMotionTest {
             require(Math.abs(focus.current.x-lastX)<=3&&Math.abs(focus.current.y-lastY)<=3,"no jump between milliseconds at "+now);
             lastX=focus.current.x;lastY=focus.current.y;
         }
+        require(focus.movingAt(1060+189)&&!focus.movingAt(1060+190)&&focus.active(),"a rect's movingAt follows its clock");
         require(!focus.update(1060+190)&&focus.current.same(category)&&!focus.active()&&focus.progress()==MAX,"lands exactly on the new target");
         // Retargeting back to the same target is not a restart.
         focus.to(rowA,2000,150,UiMotion.SPRING);focus.update(2050);UiMotion.MorphRect flying=new UiMotion.MorphRect().set(focus.current);

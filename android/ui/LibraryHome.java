@@ -29,6 +29,8 @@ final class LibraryHome {
     static final String[] SETTINGS={"导入 LUT","应用内相册","保存方式","界面动效","导出诊断日志","使用说明","退出应用"};
     /** Visible rows: six LUTs, eight categories per page. */
     static final int LIST_ROWS=6,CATEGORY_ROWS=8;
+    /** Rows of context kept above the highlighted LUT while the list scrolls. */
+    static final int LIST_LEAD=2;
 
     private LutCategories categories;
     private String group=LutCategories.ALL,currentId;
@@ -134,7 +136,7 @@ final class LibraryHome {
      * context above the highlight and stays full at the end of the list
      * (a seven-LUT group opened on its last LUT still shows six rows). */
     static int listStart(int selected,int count){
-        return Math.max(0,Math.min(UiList.clamp(selected,count)-2,count-LIST_ROWS));
+        return UiList.windowStart(selected,count,LIST_ROWS,LIST_LEAD);
     }
     private int preferred(){int at=indexOf(currentId);return at>=0?at:0;}
     private int indexOf(String id){if(id==null)return -1;for(int i=0;i<shown.size();i++)if(shown.get(i).id.equals(id))return i;return -1;}

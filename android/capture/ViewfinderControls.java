@@ -695,22 +695,33 @@ final class ViewfinderControls {
         return out;
     }
     int selected(){return selected;}
+    /** First row the open list shows: the home screen's window rule
+     * (PanelMotion.windowStart). Two rows stay above the highlight while the
+     * list scrolls; over the first and the last rows the highlight itself
+     * moves. 0 without a list. */
+    int firstVisible(){
+        int count=size();
+        return count==0?0:PanelMotion.windowStart(selected,count);
+    }
+    /** Rows of the open list (0 without one). */
+    int rowCount(){return size();}
     String panelHint(){
         switch(panel){
-            case ISO:return "↑↓ 实时预览 · 中键确定 · MENU 取消";
-            case WB:return shiftAvailable()?"↑↓ 预览 · → 偏移 · ← 归零 · MENU 取消":"↑↓ 实时预览 · 中键确定 · MENU 取消";
-            case WB_SHIFT:return "←→ B-A · ↑↓ G-M · 中键确定 · MENU 取消";
+            case ISO:return "↑↓ 实时预览 · ● 确认 · MENU 取消";
+            case WB:return shiftAvailable()?"↑↓ 预览 · → 偏移 · ← 归零 · MENU 取消":"↑↓ 实时预览 · ● 确认 · MENU 取消";
+            // The axes are labelled on the grid itself; the longer "←→ B-A · ↑↓ G-M · …" was cut at the card's edge.
+            case WB_SHIFT:return "方向键／拨轮调整 · ● 确认 · MENU 取消";
             case SETTINGS:{
                 if(rows.isEmpty())return "";
                 Row row=rows.get(selected);
-                if(row==Row.POINT)return "中键移动对焦点 · MENU 返回";
-                return "中键选择 · ←→ 快速切换 · MENU 返回";
+                if(row==Row.POINT)return "● 移动对焦点 · MENU 返回";
+                return "● 选择 · ←→ 快速切换 · MENU 返回";
             }
             case CHOICE:{
                 boolean flex=choiceRow==Row.AREA&&FocusControls.FLEX.equals(choices.get(selected))&&focus.pointAvailable();
-                return flex?"↑↓ 选择 · 中键确定并移动对焦点 · MENU 返回":"↑↓ 选择 · 中键确定 · MENU 返回";
+                return flex?"↑↓ 选择 · ● 确认并移动对焦点 · MENU 返回":"↑↓ 选择 · ● 确认 · MENU 返回";
             }
-            case POINT:return "方向键／拨轮移动 · 中键确定 · MENU 取消";
+            case POINT:return "方向键／拨轮移动 · ● 确认 · MENU 取消";
             default:return "";
         }
     }

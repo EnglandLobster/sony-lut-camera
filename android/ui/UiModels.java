@@ -7,6 +7,14 @@ final class UiList {
         if(pageSize<1)throw new IllegalArgumentException("page size");
         return clamp(selected,count)/pageSize*pageSize;
     }
+    /** First visible row of a scrolling window (LUT library list, viewfinder
+     * lists): lead rows of context stay above the highlight and the window
+     * stays full at the end of the list, so the highlight itself moves over
+     * the first and last rows and the rows scroll in between. */
+    static int windowStart(int selected,int count,int visible,int lead){
+        if(visible<1)throw new IllegalArgumentException("visible rows");
+        return Math.max(0,Math.min(clamp(selected,count)-lead,count-visible));
+    }
 }
 final class PreviewRequest {
     private long generation;

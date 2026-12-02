@@ -49,10 +49,16 @@ final class GalleryBrowser {
      * Sony's screen-nail decoder, and returning to capture does not wait for
      * a read. exitHint names where MENU goes, e.g. "MENU 返回". */
     GalleryBrowser(Context context,Host host,long cacheBytes,boolean drainBeforeCapture,String exitHint){
+        this(context,host,cacheBytes,drainBeforeCapture,exitHint,context.getSharedPreferences(UiMotion.OPTIONS,0).getBoolean(UiMotion.OPTION_ENABLED,true));
+    }
+    /** motion: 界面动效. The capture screen passes the value it was started
+     * with; the standalone screen (main process) reads the preference above. */
+    GalleryBrowser(Context context,Host host,long cacheBytes,boolean drainBeforeCapture,String exitHint,boolean motion){
         this.context=context;this.host=host;this.drainBeforeCapture=drainBeforeCapture;this.exitHint=exitHint;
         cache=new PreviewCache<Bitmap>(cacheBytes,new PreviewCache.Disposal<Bitmap>(){public void release(Bitmap bitmap){bitmap.recycle();}});
         frame=new FrameLayout(context);frame.setBackgroundColor(Color.BLACK);
-        hud=new PhotoHud(context);hud.reviewPanel=true;
+        hud=new PhotoHud(context);hud.reviewPanel=true;hud.screen="gallery";hud.motion(motion);
+        hud.steady=new PhotoHud.Steady(){public boolean steady(){return active&&!leaving&&!deleting&&!destroyed;}};
         // The viewfinder setting (↓ 设置 → 直方图) also covers the history.
         hud.histogramEnabled=HistogramGate.decode(context.getSharedPreferences("viewfinder_controls",0).getString(HistogramGate.PREFERENCE,null));image=new SonyReviewView(context){@Override protected void pixelAspectChanged(float value){hud.pixelAspect=value;hud.update();}
             @Override protected void onDraw(Canvas c){super.onDraw(c);if(drawKey!=null&&drawKey.equals(displayedKey)){android.util.Log.i("LutUI","gallery_frame file="+new File(drawKey).getName()+" request_to_draw_ms="+(SystemClock.elapsedRealtime()-drawAt)+" cache_hit="+drawHit+" cache_bytes="+cache.bytes());drawKey=null;}}};
@@ -198,7 +204,7 @@ final class GalleryBrowser {
     }
     /** Leaves for capture (true) or the LUT library (false). */
     void leave(boolean capture){
-        if(leaving)return;leaving=true;active=false;leaveCapture=capture;
+        if(leaving)return;leaving=true;active=false;leaveCapture=capture;hud.finishMotion();
         // Drain the one native preview read before the host changes the camera
         // pipeline. No abandoned prefetch work crosses that boundary.
         if(!reading||(capture&&!drainBeforeCapture))notifyLeft();
@@ -213,6 +219,7 @@ final class GalleryBrowser {
     /** False for keys the browser does not use; the host may pass them on. */
     boolean dispatchKey(KeyEvent e){if(UiKeys.modeDial(e))return true; // Sony owns the PASM dial; never let it close the app.
         int k=UiKeys.key(e),dial=UiKeys.dial(e);
+        if(UiKeys.shutter(e)||e.getKeyCode()==KeyEvent.KEYCODE_FOCUS)hud.finishMotion(); // a press never waits for an animation
         if(leaving||deleting)return true;
         if(confirming){
             if(k==UiKeys.PLAY||UiKeys.shutter(e))closeConfirm();
@@ -301,6 +308,8 @@ final class GalleryBrowser {
         active=!leaving;
         try{if(trackDisplay){image.startDisplayTracking();tracking=true;}schedule();}catch(Exception e){error(e);}
     }
-    void pause(){active=false;if(tracking){image.stopDisplayTracking();tracking=false;}}
-    void destroy(){if(destroyed)return;pause();destroyed=true;drawKey=null;io.shutdown();image.setImageBitmap(null);cache.clear();}
+    void pause(){active=false;hud.finishMotion();if(tracking){image.stopDisplayTracking();tracking=false;}}
+    /** Shutter keys: the overlay's animations land before the key is handled. */
+    void finishMotion(){hud.finishMotion();}
+    void destroy(){if(destroyed)return;pause();hud.logMotion();destroyed=true;drawKey=null;io.shutdown();image.setImageBitmap(null);cache.clear();}
 }

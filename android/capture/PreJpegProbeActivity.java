@@ -545,7 +545,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         status=new StatusView();status.setTextSize(17);status.setMaxLines(3);status.setTextColor(Color.WHITE);
         status.setBackgroundColor(0xb0000000);status.setPadding(8,3,8,3);status.setText("检测相机拍摄接口…");
         frame.addView(status,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
-        if(productUi()){productHud=new PhotoHud(this);frame.addView(productHud,new FrameLayout.LayoutParams(-1,-1));status.setVisibility(View.GONE);}
+        if(productUi()){productHud=new PhotoHud(this);frame.addView(productHud,new FrameLayout.LayoutParams(-1,-1));status.setVisibility(View.GONE);
+            // 界面动效 comes with the Intent (LibraryActivity.launchCapture); this process reads no preference file for it.
+            productHud.motion(uiMotion());productHud.steady=hudSteady;
+            if(getIntent().getBooleanExtra("motion_probe",false))productHud.probeAllocations();}
         page=frame;setContentView(frame);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         thread=new HandlerThread("prejpeg-probe");thread.start();work=new Handler(thread.getLooper());
@@ -761,7 +764,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     public void changed(CaptureReadout values){
                         if(closed||destroyed||productHud==null)return;
                         productHud.readout=values;
-                        if(productHud.mode.equals("live")&&productHud.liveInfoVisible)refreshControls();
+                        if(productHud.mode.equals("live")&&productHud.liveInfoVisible)refreshReadouts();
                     }
                 });
                 telemetry.open(cameraEx,camera.getParameters());
@@ -1725,18 +1728,39 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         AutoPreviewGate.State state=autoPreview.state();
         return state==AutoPreviewGate.State.PREVIEW||(held&&state==AutoPreviewGate.State.READY);
     }
+    private boolean uiMotion(){return getIntent().getBooleanExtra(UiMotion.EXTRA_ENABLED,true);}
+    /** The HUD may animate only while nothing captures or changes the
+     * preview: a list in live view, or the review's 原片 / LUT 成片 switch. */
+    private final PhotoHud.Steady hudSteady=new PhotoHud.Steady(){public boolean steady(){
+        if(!active||closed||gallery!=null||workerActive||gate.state()!=PreJpegGate.State.READY)return false;
+        return reviewing||controlsAdjustable(false);
+    }};
     private void fillControls(){
         if(productHud==null||controls==null)return;
-        productHud.liveMode=controls.modeLabel();
-        productHud.liveIso=controls.isoText(productHud.readout.autoIso);
-        productHud.liveCompensation=controls.compensationText();
-        productHud.liveWhiteBalance=controls.whiteBalanceText();
-        productHud.liveWhiteBalanceShift=controls.whiteBalanceShiftText();productHud.shiftGrid=controls.shiftGrid();
+        fillReadouts();
+        productHud.shiftGrid=controls.shiftGrid();
         productHud.panelTitle=controls.title();productHud.panelRows=controls.rowLabels();productHud.panelValues=controls.rowValues();
         productHud.panelSelected=controls.selected();productHud.panelHint=controls.panelHint();
         productHud.afVisible=controls.afVisible();productHud.afEditing=controls.afEditing();
         productHud.afX=controls.afX();productHud.afY=controls.afY();
         productHud.grid=controls.grid();
+    }
+    /** The edge readouts only. A camera readout (shutter, aperture, auto
+     * ISO) changes nothing in an open list, so its rows are not rebuilt. */
+    private void fillReadouts(){
+        if(productHud==null||controls==null)return;
+        productHud.liveMode=controls.modeLabel();
+        productHud.liveIso=controls.isoText(productHud.readout.autoIso);
+        productHud.liveCompensation=controls.compensationText();
+        productHud.liveWhiteBalance=controls.whiteBalanceText();
+        productHud.liveWhiteBalanceShift=controls.whiteBalanceShiftText();
+    }
+    /** A camera readout changed: the edge readouts, nothing else. */
+    private void refreshReadouts(){
+        if(productHud==null||closed)return;
+        fillReadouts();
+        if(productHud.mode.equals("live")){productHud.liveExposure=controls==null?"自动曝光":controls.modeName();productHud.detail=productHud.liveExposure;}
+        productHud.update();
     }
     /** After a user change only: show the verified aperture/shutter before
      * telemetry reports it. Never on telemetry refreshes, which would put a
@@ -1908,7 +1932,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(controls!=null)controls.closePanel(); // also drops a pending list write
         reviewing=false;clearOriginalReview();review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);
         if(productHud!=null){productHud.hideLiveHint();productHud.setVisibility(View.INVISIBLE);}
-        gallery=new GalleryBrowser(this,galleryHost,GALLERY_CACHE_BYTES,false,"MENU 返回 LUT 库");
+        if(productHud!=null)productHud.finishMotion();
+        gallery=new GalleryBrowser(this,galleryHost,GALLERY_CACHE_BYTES,false,"MENU 返回 LUT 库",uiMotion());
         page.addView(gallery.view(),new FrameLayout.LayoutParams(-1,-1));
         if(productHud!=null)gallery.pixelAspect(productHud.pixelAspect);
         GalleryBrowser.Seed seed=null;
@@ -2094,7 +2119,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(isolationBarrier!=null)isolationBarrier.fail();
         if(isolationPreview!=null)try{isolationPreview.close();event("isolation_closed","baseline_restored=true");}
             catch(Exception e){event("isolation_restore_error",cause(e).toString());}
-        if(productHud!=null)productHud.endDeveloping();
+        if(productHud!=null){productHud.endDeveloping();productHud.finishMotion();productHud.logMotion();}
         ui.removeCallbacks(histogramSync);
         if(liveHistogram!=null){liveHistogram.close();liveHistogram=null;}
         if(telemetry!=null){telemetry.close();telemetry=null;}
@@ -2204,6 +2229,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             storeCompletion.requestStop();stopAfterStore=true;recoveryDetached=true;
         }
         if(gallery!=null)gallery.pause();
+        if(productHud!=null)productHud.finishMotion(); // no frame timer survives a pause
         active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);if(controls!=null)controls.cancelPending();ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
     @Override protected void onDestroy(){if(productUi())lifecycle("destroy");destroyed=true;closeGallery();close();if(closed&&thread!=null&&pendingReceipts==0)thread.quit();
         if(Thread.getDefaultUncaughtExceptionHandler()==exceptionHandler)Thread.setDefaultUncaughtExceptionHandler(previousExceptionHandler);
@@ -2251,6 +2277,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         close();
     }}
     @Override public boolean dispatchKeyEvent(KeyEvent e){int key=e.getKeyCode(),scan=e.getScanCode();
+        // The shutter comes first: a half or full press lands every overlay
+        // animation and removes its frame timer before anything else runs.
+        if(productHud!=null&&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)){productHud.finishMotion();if(gallery!=null)gallery.finishMotion();}
         if(productUi()&&UiKeys.modeDial(e)){
             // Sony applies the PASM dial itself. Leaving the key to the
             // framework can close a third-party app; follow the readback.
