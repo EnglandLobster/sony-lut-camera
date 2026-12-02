@@ -27,6 +27,14 @@ final class PhotoHud extends View {
     static final int FOCUS_NONE=0,FOCUS_LOCKED=1,FOCUS_FAILED=2;
     static final int GREEN=0xff4cd964;
     int focusState;java.util.List<int[]> focusFrames=new java.util.ArrayList<int[]>();
+    /** Luminance histograms: Sony's live analysis (before the LUT) and the
+     * review image on screen (graded or original). Drawn at the lower left,
+     * above the hint row, while the setting is on and information is shown. */
+    boolean histogramEnabled;
+    final LumaHistogram liveHistogram=new LumaHistogram(),reviewHistogram=new LumaHistogram();
+    private final RectF histogramBox=new RectF();private final Rect histogramDirty=new Rect();
+    /** Redraws only the histogram box once it has been drawn. */
+    void histogramChanged(){if(histogramDirty.isEmpty())invalidate();else invalidate(histogramDirty);}
     CaptureReadout readout=new CaptureReadout();
     private String liveHint="",settingsNotice="";
     private final Runnable clearSettingsNotice=new Runnable(){public void run(){settingsNotice="";invalidate();}};
@@ -184,6 +192,15 @@ final class PhotoHud extends View {
             chip(c,"对焦失败",12,412,112,16,false);
         }
     }
+    /** Lower left, clear of the hint chip (y 390) and focus marks (y 412+). */
+    private void histogram(Canvas c,LumaHistogram h,float left,float bottom,float scale){
+        if(!histogramEnabled||!h.valid())return;
+        float top=bottom-HistogramGraphics.HEIGHT;
+        HistogramGraphics.draw(c,p,histogramBox,h,left,top);
+        float sx=scale/pixelAspect;
+        histogramDirty.set((int)Math.floor(left*sx)-2,(int)Math.floor(top*scale)-2,
+            (int)Math.ceil((left+HistogramGraphics.WIDTH)*sx)+2,(int)Math.ceil(bottom*scale)+2);
+    }
     private void panel(Canvas c,float w){
         int rows=panelRows.length,visible=Math.min(rows,7);
         int first=Math.max(0,Math.min(rows-visible,panelSelected-visible/2));
@@ -206,6 +223,7 @@ final class PhotoHud extends View {
     @Override protected void onDraw(Canvas c){float scale=getHeight()/480f;if(scale<=0)return;float w=getWidth()*pixelAspect/scale;
         c.save();c.scale(scale/pixelAspect,scale);
         boolean full=mode.equals("processing")||mode.equals("loading")||mode.equals("error");
+        histogramDirty.setEmpty();
         if(full){
             p.setColor(CameraPage.BG);c.drawRect(0,0,w,480,p);
             text(c,"LUT CAMERA",28,36,15,CameraPage.ACCENT);right(c,fit(name,w/2-50,16),w-28,36,16,CameraPage.MUTED);
@@ -235,6 +253,7 @@ final class PhotoHud extends View {
             if(afVisible)afPoint(c,w);
             focusConfirmation(c,w);
             if(liveInfoVisible){
+                histogram(c,liveHistogram,12,382,scale);
                 text(c,liveMode,14,34,24,CameraPage.ACCENT);
                 text(c,fit(name,w-180,18),48,31,18,CameraPage.TEXT);
                 text(c,fit(qualityLabel,w-180,16),48,55,16,CameraPage.MUTED);
@@ -262,6 +281,7 @@ final class PhotoHud extends View {
             if(hasDetail||footer.length()>0)c.drawRect(0,hasDetail?392:436,w,480,p);
             text(c,"LUT",24,25,13,CameraPage.ACCENT);text(c,fit(name,w-(hasTag?230:48),21),24,51,21,CameraPage.TEXT);
             if(hasTag)right(c,fit(tag,180,18),w-24,41,18,CameraPage.ACCENT);
+            if(mode.equals("review"))histogram(c,reviewHistogram,24,(hasDetail?392:footer.length()>0?436:480)-12,scale);
             if(hasDetail)text(c,fit(detail,w-48,18),24,424,18,CameraPage.TEXT);
             text(c,fit(footer,w-48,15),24,hasDetail?456:463,15,CameraPage.MUTED);
             if(mode.equals("review")&&hasOriginal){

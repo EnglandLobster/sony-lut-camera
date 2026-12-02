@@ -67,6 +67,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("viewfinder_grid","value="+grid.key);
             getSharedPreferences("viewfinder_controls",0).edit().putString(GRID,grid.key).apply();
         }
+        public void histogramChanged(boolean enabled){
+            event("viewfinder_histogram","value="+HistogramGate.encode(enabled));
+            getSharedPreferences("viewfinder_controls",0).edit().putString(HistogramGate.PREFERENCE,HistogramGate.encode(enabled)).apply();
+            histogramEnabled=enabled;
+            if(productHud!=null){productHud.histogramEnabled=enabled;if(!enabled)productHud.liveHistogram.clear();}
+            syncHistogram();
+        }
     };
     private static final long SELECTION_PREVIEW_INTERVAL_MS=150;
     private long selectionAppliedAt;
@@ -136,6 +143,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private CaptureTelemetry telemetry;
     private final FocusFeedback focusFeedback=new FocusFeedback();
     private FocusNotifications focusNotifications;
+    /** Sony's live luminance analysis; see {@link HistogramGate} for when it is registered. */
+    private CameraHistogram liveHistogram;
+    private boolean histogramEnabled=HistogramGate.DEFAULT_ENABLED;
+    private final Runnable histogramSync=new Runnable(){public void run(){applyHistogram();}};
     private int pendingReceipts;
     private long recordedPairShot=-1;
     private boolean showingOriginal;
@@ -736,6 +747,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     public void changed(){showFocus();}
                 });
                 focusNotifications.open(cameraEx);
+                liveHistogram=new CameraHistogram(ui,productHud.liveHistogram,histogramHost);
+                // A capability key: the parameters read at open are current for it.
+                liveHistogram.open(cameraEx,p.get("preview-analize-supported"));
             }
             event("preview_request_begin","");camera.setPreviewDisplay(holder);camera.startPreview();event("preview_request_done","");
             ui.postDelayed(new Runnable(){public void run(){if(!closed&&gate.state()==PreJpegGate.State.NEW){
@@ -1142,7 +1156,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.post(new Runnable(){public void run(){if(shot==gate.shot()){clearOriginalReview();reviewing=false;review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);}}});
         developEnabledThisShot=productUi()&&getIntent().getBooleanExtra("develop_animation",true)
                 &&(!getIntent().getBooleanExtra("develop_animation_alternate",false)||shot%2==1);
-        if(productHud!=null){productHud.hideLiveHint();productHud.beginDeveloping(shot,developEnabledThisShot);}
+        if(productHud!=null){productHud.hideLiveHint();productHud.liveHistogram.clear();productHud.beginDeveloping(shot,developEnabledThisShot);}
         event("develop_animation_mode","enabled="+developEnabledThisShot);
         processing(CaptureProgress.Stage.CAPTURE,"正在拍摄");
         ui.postDelayed(new Runnable(){public void run(){if(gate.busyShot(shot)){
@@ -1305,7 +1319,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             writingChanged();
             if(!active||destroyed){close();return;}
             try{endProcessing();long start=SystemClock.elapsedRealtime();camera.stopPreview();long stopped=SystemClock.elapsedRealtime();
-                review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();
+                review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
                 android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped)+" queued=true");
             }catch(Throwable e){failure("show_review",e);}
         }});
@@ -1410,7 +1424,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(stopAfterStore){recordPair();setDoneResult();finish();return;}
                 if(!active||destroyed){close();return;}
                 try{endProcessing();long start=SystemClock.elapsedRealtime();camera.stopPreview();long stopped=SystemClock.elapsedRealtime();
-                    review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();
+                    review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
                     android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped));
                 }
                 catch(Throwable e){failure("show_review",e);}
@@ -1588,6 +1602,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("settings_notice",settingsNotice);
         }
         productHud.update();
+        syncHistogram();
     }
     private void openControls()throws Exception{
         CameraControlDriver driver=new CameraControlDriver(cameraEx,camera);ControlLog log=new ControlLog();
@@ -1608,7 +1623,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         controlDriver=driver;saveNativeSettings();
         controls=new ViewfinderControls(exposure,focus,new ControlLayout(CameraInputs.rotary()),physicalDial,controlHost);
         controls.grid(CompositionGrid.decode(memory.getString(GRID,null)));
-        event("controls_ready","inputs="+CameraInputs.describe()+" physical_dial="+dial+" grid="+controls.grid().key+" "+exposure.state()+(focus==null?"":" "+focus.state()));
+        histogramEnabled=HistogramGate.decode(memory.getString(HistogramGate.PREFERENCE,null));controls.histogram(histogramEnabled);
+        if(productHud!=null)productHud.histogramEnabled=histogramEnabled;
+        event("controls_ready","inputs="+CameraInputs.describe()+" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state()));
         registerModeDial();
         if(physicalDial){
             int position=CameraInputs.dialPosition();
@@ -1695,6 +1712,47 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productHud.mode.equals("live")){productHud.liveExposure=controls==null?"自动曝光":controls.modeName();productHud.detail=productHud.liveExposure;}
         productHud.update();
     }
+    private final CameraHistogram.Host histogramHost=new CameraHistogram.Host(){
+        public boolean wants(){return HistogramGate.drawn(histogramEnabled,productHud!=null&&productHud.liveInfoVisible,idleLive());}
+        public void updated(){if(productHud!=null&&!closed)productHud.histogramChanged();}
+        public void event(String name,String detail){PreJpegProbeActivity.this.event(name,detail);}
+    };
+    /** Live view on screen with nothing in progress. */
+    private boolean idleLive(){
+        return productHud!=null&&!closed&&active&&!reviewing&&gallery==null&&"live".equals(productHud.mode)&&gate.state()==PreJpegGate.State.READY;
+    }
+    /** Coalesced: state changes in one pass of the UI loop settle first, so
+     * a half-press out of review never registers and clears in a row. */
+    private void syncHistogram(){ui.removeCallbacks(histogramSync);ui.post(histogramSync);}
+    /** UI thread: register or clear the listener as {@link HistogramGate} says. */
+    private void applyHistogram(){
+        ui.removeCallbacks(histogramSync);
+        CameraHistogram h=liveHistogram;if(h==null||productHud==null)return;
+        boolean colored=autoPreview!=null;
+        boolean want=HistogramGate.wanted(histogramEnabled,h.supported(),!closed&&active&&cameraEx!=null&&gate.state()!=PreJpegGate.State.FAILED,
+            productHud.liveInfoVisible,gallery!=null,idleLive(),colored,
+            colored&&autoPreview.state()==AutoPreviewGate.State.PREVIEW&&!autoPreview.held(),h.registered());
+        if(want)h.register();
+        else if(h.registered()){h.unregister();productHud.liveHistogram.clear();productHud.histogramChanged();}
+        else if(!idleLive()&&productHud.liveHistogram.valid()){productHud.liveHistogram.clear();productHud.histogramChanged();}
+    }
+    /** UI thread, before the camera leaves the composing state: clear now. */
+    private void suspendHistogram(){
+        ui.removeCallbacks(histogramSync);
+        if(liveHistogram!=null&&liveHistogram.registered())liveHistogram.unregister();
+        if(productHud!=null&&productHud.liveHistogram.valid()){productHud.liveHistogram.clear();productHud.histogramChanged();}
+    }
+    /** The review image on screen (graded or original) sets the review histogram. */
+    private void reviewHistogram(Bitmap shown){
+        if(productHud==null)return;
+        if(!histogramEnabled){productHud.reviewHistogram.clear();return;}
+        long begin=SystemClock.elapsedRealtime();
+        boolean ok=HistogramGraphics.sample(shown,productHud.reviewHistogram);
+        if(!reviewHistogramLogged){reviewHistogramLogged=true;
+            event("review_histogram","valid="+ok+" size="+(shown==null||shown.isRecycled()?"none":shown.getWidth()+"x"+shown.getHeight())+" ms="+(SystemClock.elapsedRealtime()-begin));}
+        productHud.update();
+    }
+    private boolean reviewHistogramLogged;
     private void showFocus(){
         if(closed||destroyed||productHud==null)return;
         FocusFeedback.State state=focusFeedback.state();
@@ -1767,6 +1825,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * already locked the release and stopped DirectShutter; an original-colour
      * session does the same here. Live view keeps running under the history. */
     private void openGallery(){
+        suspendHistogram();
         try{if(autoPreview==null)holdShutter();}catch(Throwable e){failure("gallery_shutter",e);return;}
         galleryOpenedAt=SystemClock.elapsedRealtime();cataloguedAtOpen=catalogued;ui.removeCallbacks(unfiredPress);
         if(controls!=null&&controls.panelOpen())controls.closePanel();
@@ -1861,7 +1920,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         long begin=SystemClock.elapsedRealtime();
         if(closed||sourceReference==null||sourceReference.isRecycled()||lutReview==null||lutReview.isRecycled()){
             event("review_compare_skipped","closed="+closed+" reference="+(sourceReference!=null));return;}
-        showingOriginal=original;review.setImageBitmap(original?sourceReference:lutReview);
+        showingOriginal=original;review.setImageBitmap(original?sourceReference:lutReview);reviewHistogram(original?sourceReference:lutReview);
         productHud.setVisibility(View.VISIBLE);productHud.original=original;productHud.detail="";productHud.update();
         event("review_compare","role="+(original?"original":"graded")+" switch_ms="+(SystemClock.elapsedRealtime()-begin)+" jpeg_decode=false");
     }
@@ -1959,6 +2018,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(isolationPreview!=null)try{isolationPreview.close();event("isolation_closed","baseline_restored=true");}
             catch(Exception e){event("isolation_restore_error",cause(e).toString());}
         if(productHud!=null)productHud.endDeveloping();
+        ui.removeCallbacks(histogramSync);
+        if(liveHistogram!=null){liveHistogram.close();liveHistogram=null;}
         if(telemetry!=null){telemetry.close();telemetry=null;}
         if(focusNotifications!=null){focusNotifications.close();focusNotifications=null;}
         release(retainedImage);retainedImage=null;
@@ -2142,7 +2203,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(releaseHalf){autoPreview.release();return true;}
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&(half||key==518||scan==518||key==KeyEvent.KEYCODE_CAMERA)){
                     if(gate.state()==PreJpegGate.State.READY){
-                        showViewfinder();autoPreview.press();productLive();
+                        // The release is locked in the coloured preview: clear
+                        // the histogram listener before restore and restart.
+                        showViewfinder();suspendHistogram();autoPreview.press();productLive();
                     }
                 }
                 if(!autoPreview.ready())return true;
@@ -2198,6 +2261,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&gate.state()==PreJpegGate.State.READY){
                     productHud.liveInfoVisible=!productHud.liveInfoVisible;productHud.hideLiveHint();productHud.update();
                     event("viewfinder_info","visible="+productHud.liveInfoVisible);
+                    applyHistogram();
                 }
                 return true;
             }
