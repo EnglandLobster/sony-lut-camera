@@ -36,6 +36,7 @@ with zipfile.ZipFile(apk) as z:
         assert re.fullmatch(r'[A-Z0-9_]{1,8}\.CUB',item['asset'])
         assert hashlib.sha256(z.read('assets/'+item['asset'])).hexdigest()==item['sha256']
         assert 2<=item['grid']<=65
+        assert isinstance(item.get('group'),str) and 1<=len(item['group'].strip())<=12 and item['group'] not in ('全部','常用','收藏','自定义')
     assert len({item['asset'] for item in catalog})==len(catalog)
     font=json.loads((root/'android-assets/FONTINFO.json').read_text())
     assert hashlib.sha256(z.read('assets/UIFONT.TTF')).hexdigest()==font['sha256']
