@@ -38,11 +38,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private volatile boolean developEnabledThisShot;
     private ManualExposure exposure;
     private FocusControls focus;
+    private WhiteBalanceShift wbShift;
     private ViewfinderControls controls;
     private boolean physicalDial,consumeBackRelease;
     private android.content.BroadcastReceiver modeDialReceiver;
     private int dialSyncRetries;
-    private final class ControlLog implements ManualExposure.Log,FocusControls.Log {
+    private final class ControlLog implements ManualExposure.Log,FocusControls.Log,WhiteBalanceShift.Log {
         public void log(String name,String detail){event(name,detail);}
     }
     private final ViewfinderControls.Host controlHost=new ViewfinderControls.Host(){
@@ -1610,22 +1611,36 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         Boolean dial=CameraInputs.modeDial();
         // Unknown means the app offers mode selection; a dial event turns it off.
         physicalDial=Boolean.TRUE.equals(dial);
-        event("control_parameters",controlParameters(driver.read()));
+        // Read before any session write: the white balance shift records the
+        // native preset's pair from it.
+        Map<String,String> before=driver.read();
+        event("control_parameters",controlParameters(before));
         NativeSettings.Pending nativeExposure=NativeSettings.Pending.decode(memory.getString(NATIVE_EXPOSURE,null),memory.getString(LEFT_EXPOSURE,null));
         NativeSettings.Pending nativeFocus=NativeSettings.Pending.decode(memory.getString(NATIVE_FOCUS,null),memory.getString(LEFT_FOCUS,null));
-        if(nativeExposure!=null||nativeFocus!=null)event("native_settings_pending","exposure="+(nativeExposure!=null)+" focus="+(nativeFocus!=null));
+        NativeSettings.Pending nativeShift=NativeSettings.Pending.decode(memory.getString(NATIVE_WB_SHIFT,null),memory.getString(LEFT_WB_SHIFT,null));
+        if(nativeExposure!=null||nativeFocus!=null||nativeShift!=null)
+            event("native_settings_pending","exposure="+(nativeExposure!=null)+" focus="+(nativeFocus!=null)+" wb_shift="+(nativeShift!=null));
         exposure=new ManualExposure(driver,log);
         try{exposure.open(ManualExposure.Memory.decode(memory.getString("exposure",null)),physicalDial,nativeExposure);}
         catch(Exception error){throw new IOException("exposure setting failed",error);}
         focus=new FocusControls(driver,log);
         try{focus.open(FocusControls.Memory.decode(memory.getString("focus",null)),nativeFocus);}
         catch(Exception error){event("focus_unavailable",cause(error).toString());try{focus.close();}catch(Exception ignored){}focus=null;}
+        // The shift is optional: a body without it, or a refused write, never
+        // blocks the camera or the white balance list.
+        wbShift=new WhiteBalanceShift(driver,log);
+        try{
+            if(wbShift.open(before,WhiteBalanceShift.Memory.decode(memory.getString(WB_SHIFT,null)),nativeShift))
+                try{wbShift.follow();}catch(Exception error){event("wb_shift_error","open "+cause(error));}
+        }catch(RuntimeException error){event("wb_shift_unavailable",cause(error).toString());wbShift=null;}
         controlDriver=driver;saveNativeSettings();
         controls=new ViewfinderControls(exposure,focus,new ControlLayout(CameraInputs.rotary()),physicalDial,controlHost);
+        controls.whiteBalanceShift(wbShift);
         controls.grid(CompositionGrid.decode(memory.getString(GRID,null)));
         histogramEnabled=HistogramGate.decode(memory.getString(HistogramGate.PREFERENCE,null));controls.histogram(histogramEnabled);
         if(productHud!=null)productHud.histogramEnabled=histogramEnabled;
-        event("controls_ready","inputs="+CameraInputs.describe()+" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state()));
+        event("controls_ready","inputs="+CameraInputs.describe()+" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state())
+            +(wbShift==null||!wbShift.available()?" wb_shift=none":" wb_shift="+wbShift.value()));
         registerModeDial();
         if(physicalDial){
             int position=CameraInputs.dialPosition();
@@ -1639,7 +1654,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         for(Map.Entry<String,String> e:p.entrySet()){
             String k=e.getKey();
             if(k.contains("scene-mode")||k.contains("iso")||k.contains("aperture")||k.contains("shutter")||k.contains("exposure")
-                    ||k.contains("whitebalance")||k.contains("focus")||k.contains("face")||k.contains("af-")||k.contains("ae-")
+                    ||k.contains("whitebalance")||k.contains("balance")||k.contains("color-temperture")||k.contains("focus")||k.contains("face")||k.contains("af-")||k.contains("ae-")
                     ||k.contains("metering")||k.contains("shooting-preview")||k.contains("drive"))
                 s.append(k).append('=').append(e.getValue()).append(';');
         }
@@ -1685,6 +1700,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         productHud.liveIso=controls.isoText(productHud.readout.autoIso);
         productHud.liveCompensation=controls.compensationText();
         productHud.liveWhiteBalance=controls.whiteBalanceText();
+        productHud.liveWhiteBalanceShift=controls.whiteBalanceShiftText();productHud.shiftGrid=controls.shiftGrid();
         productHud.panelTitle=controls.title();productHud.panelRows=controls.rowLabels();productHud.panelValues=controls.rowValues();
         productHud.panelSelected=controls.selected();productHud.panelHint=controls.panelHint();
         productHud.afVisible=controls.afVisible();productHud.afEditing=controls.afEditing();
@@ -1766,6 +1782,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * then what the app leaves in the camera follows every change. */
     private static final String GRID="grid";
     private static final String NATIVE_EXPOSURE="native_exposure",LEFT_EXPOSURE="left_exposure",NATIVE_FOCUS="native_focus",LEFT_FOCUS="left_focus";
+    /** White balance shift: native pair per preset, what the app left, and
+     * the app's own per-preset pairs. */
+    private static final String NATIVE_WB_SHIFT="native_wb_shift",LEFT_WB_SHIFT="left_wb_shift",WB_SHIFT="wb_shift";
     private static final long LEFT_SAVE_DELAY_MS=1000;
     private CameraControlDriver controlDriver;
     private final Runnable saveLeftSettings=new Runnable(){public void run(){saveLeftSettings(true);}};
@@ -1774,6 +1793,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         Map<String,String> e=exposure==null?null:exposure.original(),f=focus==null?null:focus.original();
         if(e!=null)edit.putString(NATIVE_EXPOSURE,NativeSettings.encode(e));else edit.remove(NATIVE_EXPOSURE).remove(LEFT_EXPOSURE);
         if(f!=null)edit.putString(NATIVE_FOCUS,NativeSettings.encode(f));else edit.remove(NATIVE_FOCUS).remove(LEFT_FOCUS);
+        Map<String,String> w=wbShift==null?null:wbShift.original();
+        if(w!=null)edit.putString(NATIVE_WB_SHIFT,NativeSettings.encode(w));
         if(!edit.commit())event("native_settings_error","commit failed");
         saveLeftSettings(false);
     }
@@ -1789,11 +1810,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         android.content.SharedPreferences.Editor edit=getSharedPreferences("viewfinder_controls",0).edit();
         if(e!=null)edit.putString(NATIVE_EXPOSURE,NativeSettings.encode(e)).putString(LEFT_EXPOSURE,NativeSettings.encode(leftExposure));
         if(f!=null)edit.putString(LEFT_FOCUS,NativeSettings.encode(NativeSettings.project(now,f.keySet())));
+        Map<String,String> w=wbShift==null?null:wbShift.original();
+        if(w!=null)edit.putString(NATIVE_WB_SHIFT,NativeSettings.encode(w)).putString(LEFT_WB_SHIFT,NativeSettings.encode(wbShift.left()));
         if(async)edit.apply();else if(!edit.commit())event("native_settings_error","commit failed");
     }
     /** After an exit restore: a part that matched is done; a part that did
      * not keeps its native values and records what stayed in the camera. */
-    private void finishNativeSettings(Map<String,String> nativeExposure,Map<String,String> leftExposure,boolean exposureRestored,Map<String,String> nativeFocus,boolean focusRestored){
+    private void finishNativeSettings(Map<String,String> nativeExposure,Map<String,String> leftExposure,boolean exposureRestored,Map<String,String> nativeFocus,boolean focusRestored,
+            Map<String,String> nativeShift,Map<String,String> leftShift,boolean shiftRestored){
         Map<String,String> now=null;
         if(!focusRestored&&nativeFocus!=null)
             try{now=controlDriver.read();}catch(Exception error){event("native_settings_error","read "+cause(error));}
@@ -1802,8 +1826,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         else if(leftExposure!=null)edit.putString(NATIVE_EXPOSURE,NativeSettings.encode(nativeExposure)).putString(LEFT_EXPOSURE,NativeSettings.encode(leftExposure));
         if(focusRestored||nativeFocus==null)edit.remove(NATIVE_FOCUS).remove(LEFT_FOCUS);
         else if(now!=null)edit.putString(LEFT_FOCUS,NativeSettings.encode(NativeSettings.project(now,nativeFocus.keySet())));
+        // An unsupported shift never stored anything; an earlier session's
+        // record stays for a session that can restore it.
+        if(nativeShift!=null){
+            if(shiftRestored)edit.remove(NATIVE_WB_SHIFT).remove(LEFT_WB_SHIFT);
+            else if(leftShift!=null)edit.putString(NATIVE_WB_SHIFT,NativeSettings.encode(nativeShift)).putString(LEFT_WB_SHIFT,NativeSettings.encode(leftShift));
+        }
         if(!edit.commit())event("native_settings_error","commit failed");
-        if(!exposureRestored||!focusRestored)event("native_settings_kept","exposure="+!exposureRestored+" focus="+!focusRestored);
+        if(!exposureRestored||!focusRestored||!shiftRestored)event("native_settings_kept","exposure="+!exposureRestored+" focus="+!focusRestored+" wb_shift="+!shiftRestored);
     }
     private void saveControlMemory(){
         if(exposure==null||!exposure.ready())return;
@@ -1811,6 +1841,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         android.content.SharedPreferences.Editor edit=getSharedPreferences("viewfinder_controls",0).edit();
         edit.putString("exposure",exposure.memory().encode());
         if(focus!=null)edit.putString("focus",focus.memory().encode());
+        if(wbShift!=null&&wbShift.available())edit.putString(WB_SHIFT,wbShift.memory().encode());
         if(!edit.commit())event("control_memory_error","commit failed");
     }
     private void clearOriginalReview(){showingOriginal=false;}
@@ -2039,7 +2070,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 // After close: a native value first seen while restoring counts.
                 Map<String,String> nativeExposure=exposure.original();
                 exposure=null;
-                if(controlDriver!=null)finishNativeSettings(nativeExposure,leftExposure,exposureRestored,nativeFocus,focusRestored);
+                // After the exposure restore put the native preset back: the
+                // shift restores each preset it changed, that preset last.
+                boolean shiftRestored=true;Map<String,String> nativeShift=null,leftShift=null;
+                if(wbShift!=null&&wbShift.available()){
+                    try{wbShift.close();event("wb_shift_restored","original settings readback matched");}
+                    catch(Exception e){shiftRestored=false;event("wb_shift_restore_error",cause(e).toString());}
+                    nativeShift=wbShift.original();leftShift=wbShift.left();
+                }
+                wbShift=null;
+                if(controlDriver!=null)finishNativeSettings(nativeExposure,leftExposure,exposureRestored,nativeFocus,focusRestored,nativeShift,leftShift,shiftRestored);
                 controlDriver=null;
             }
             if(value==cameraEx&&originalQuality!=null){try{
