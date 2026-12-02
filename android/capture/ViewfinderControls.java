@@ -2,6 +2,7 @@ package io.github.englandlobster.lutcamera;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** Viewfinder key routing and list state for the manual controls. Pure: the
  * Activity decides when controls may run (capture gate, preview state) and
@@ -12,8 +13,12 @@ import java.util.List;
  * shared function on one-dial bodies). Lists: ↑↓/dials move, ←→ change a
  * setting row, centre applies, MENU closes. The ISO and white balance lists
  * preview the highlighted value on the camera while moving: centre keeps it,
- * MENU returns to the value the list opened with. Every function is reachable
- * with keys all supported bodies have (wheel, four-way, centre, MENU). */
+ * MENU returns to the value the list opened with. On a body with a white
+ * balance shift, → in the white balance list opens the A-B / G-M grid for the
+ * highlighted preset (←→ B↔A, ↑↓ G↔M as on Sony's own screen, centre keeps,
+ * MENU returns to the list with the pair it opened with) and ← sets that
+ * preset's shift to 0,0. Every function is reachable with keys all supported
+ * bodies have (wheel, four-way, centre, MENU). */
 final class ViewfinderControls {
     interface Host {
         void changed();
@@ -28,7 +33,7 @@ final class ViewfinderControls {
         void gridChanged(CompositionGrid grid);
     }
     /** CHOICE is the option list of one settings row (area, face, mode). */
-    enum Panel { NONE, ISO, WB, SETTINGS, CHOICE, POINT }
+    enum Panel { NONE, ISO, WB, WB_SHIFT, SETTINGS, CHOICE, POINT }
     private enum Row { POINT, AREA, FACE, MODE, GRID }
 
     private final ManualExposure exposure;
@@ -45,6 +50,11 @@ final class ViewfinderControls {
     private Row choiceRow;private int settingsSelected;
     private final List<String> choices=new ArrayList<String>();
     private CompositionGrid grid=CompositionGrid.OFF;
+    private WhiteBalanceShift shift;
+    /** Wanted shifts when the WB list / the shift grid opened; MENU returns to them. */
+    private Map<String,WhiteBalanceShift.Value> listShift,editorShift;
+    /** Highlighted point of the shift grid, written when input pauses. */
+    private WhiteBalanceShift.Value shiftTarget=WhiteBalanceShift.Value.ZERO;
 
     ViewfinderControls(ManualExposure exposure,FocusControls focus,ControlLayout layout,boolean physicalDial,Host host){
         this.exposure=exposure;this.focus=focus;this.layout=layout;this.physicalDial=physicalDial;this.host=host;
@@ -52,6 +62,16 @@ final class ViewfinderControls {
 
     /** A PASM dial event arrived on a body whose probe did not report one. */
     void physicalDial(boolean value){physicalDial=value;}
+    /** The session's white balance shift; null or unavailable hides it. */
+    void whiteBalanceShift(WhiteBalanceShift value){shift=value;}
+    private boolean shiftAvailable(){return shift!=null&&shift.available();}
+    /** Every WB preset or mode change ends here: the shift follows the
+     * preset (Sony may also reset it with the mode), then the preview
+     * baseline follows the camera. A refused shift only reports. */
+    private void whiteBalanceMoved(){
+        if(shiftAvailable())try{shift.follow();}catch(Exception e){host.failed("wb_shift_follow",e);}
+        host.whiteBalanceChanged();
+    }
     /** Remembered grid; set once after construction. */
     void grid(CompositionGrid value){grid=value==null?CompositionGrid.OFF:value;}
     CompositionGrid grid(){return grid;}
@@ -80,6 +100,11 @@ final class ViewfinderControls {
                     if(focus.movePoint(horizontal?steps:0,horizontal?0:steps))host.changed();
                     return;
                 }
+                case WB_SHIFT:{
+                    boolean horizontal=layout.role(input)==0;
+                    moveShift(horizontal?steps:0,horizontal?0:steps);
+                    return;
+                }
                 default:move(steps);
             }
         }catch(Exception e){host.failed("rotate_"+input,e);host.changed();}
@@ -90,6 +115,7 @@ final class ViewfinderControls {
             switch(panel){
                 case NONE:return live(action);
                 case POINT:return point(action);
+                case WB_SHIFT:return shiftEditor(action);
                 case SETTINGS:return settings(action);
                 case CHOICE:return choice(action);
                 default:return list(action);
@@ -97,7 +123,7 @@ final class ViewfinderControls {
         }catch(Exception e){
             // A failed mode/WB write may still have moved Sony's white
             // balance; the preview baseline must match the camera.
-            host.whiteBalanceChanged();host.failed("key_"+panel,e);host.changed();return true;
+            whiteBalanceMoved();host.failed("key_"+panel,e);host.changed();return true;
         }
     }
     private boolean live(int action)throws Exception{
@@ -115,7 +141,10 @@ final class ViewfinderControls {
         if(next==Panel.SETTINGS)buildRows();
         panel=next;isoBefore=exposure.iso();wbBefore=exposure.whiteBalance();
         if(next==Panel.ISO)selected=Math.max(0,exposure.isoValues().indexOf(Integer.valueOf(exposure.iso())));
-        else if(next==Panel.WB)selected=Math.max(0,exposure.whiteBalanceValues().indexOf(exposure.whiteBalance()));
+        else if(next==Panel.WB){
+            selected=Math.max(0,exposure.whiteBalanceValues().indexOf(exposure.whiteBalance()));
+            listShift=shiftAvailable()?shift.snapshot():null;
+        }
         else selected=0;
         host.changed();
     }
@@ -147,11 +176,12 @@ final class ViewfinderControls {
     /** Live preview: write the highlighted ISO/WB value. A value the camera
      * refuses puts the highlight back on the one in effect. */
     void applySelection(){
+        if(panel==Panel.WB_SHIFT){applyShift();host.changed();return;}
         if(panel!=Panel.ISO&&panel!=Panel.WB)return;
         try{apply(panel,selected);}
         catch(Exception e){
             // A failed WB write may still have moved Sony's white balance.
-            if(panel==Panel.WB)host.whiteBalanceChanged();
+            if(panel==Panel.WB)whiteBalanceMoved();
             selected=Math.max(0,panel==Panel.ISO?exposure.isoValues().indexOf(Integer.valueOf(exposure.iso()))
                 :exposure.whiteBalanceValues().indexOf(exposure.whiteBalance()));
             host.failed("preview_"+panel,e);
@@ -164,21 +194,73 @@ final class ViewfinderControls {
     }
     private void setWhiteBalance(String value)throws Exception{
         if(value.equals(exposure.whiteBalance()))return;
-        exposure.setWhiteBalance(value);host.whiteBalanceChanged();
+        exposure.setWhiteBalance(value);whiteBalanceMoved();
     }
     private boolean list(int action)throws Exception{
+        if(panel==Panel.WB&&shiftAvailable()&&(action==UiKeyActions.LEFT||action==UiKeyActions.RIGHT)){
+            // The highlighted preset first: the preview write may be pending.
+            apply(Panel.WB,selected);
+            if(action==UiKeyActions.RIGHT){
+                editorShift=shift.snapshot();shiftTarget=shift.value();panel=Panel.WB_SHIFT;
+            }else if(!shift.value().zero()){
+                try{shift.set(WhiteBalanceShift.Value.ZERO);}finally{host.whiteBalanceChanged();}
+                host.hint(ManualExposure.whiteBalanceLabel(shift.preset())+" 偏移已归零");
+            }
+            host.changed();return true;
+        }
         if(action==UiKeyActions.UP||action==UiKeyActions.LEFT){move(-1);return true;}
         if(action==UiKeyActions.DOWN||action==UiKeyActions.RIGHT){move(1);return true;}
         if(action==UiKeyActions.BACK){
             // Cancel: undo whatever the live preview wrote.
             Panel was=panel;panel=Panel.NONE;
             if(was==Panel.ISO){if(exposure.isoValues().contains(Integer.valueOf(isoBefore)))exposure.setIso(isoBefore);}
-            else if(wbBefore!=null&&exposure.whiteBalanceValues().contains(wbBefore))setWhiteBalance(wbBefore);
+            else{
+                if(shiftAvailable())shift.restore(listShift);
+                if(wbBefore!=null&&exposure.whiteBalanceValues().contains(wbBefore)&&!wbBefore.equals(exposure.whiteBalance()))setWhiteBalance(wbBefore);
+                else if(shiftAvailable())whiteBalanceMoved();
+            }
             host.changed();return true;
         }
         if(action==UiKeyActions.OK){
             // The highlight may be ahead of a preview write still pending.
             Panel was=panel;panel=Panel.NONE;apply(was,selected);
+            host.changed();return true;
+        }
+        return true;
+    }
+    // ---- white balance shift grid -------------------------------------------------
+    private void moveShift(int ab,int gm){
+        WhiteBalanceShift.Value t=shiftTarget;
+        int a=Math.max(shift.abMin(),Math.min(shift.abMax(),t.ab+ab)),g=Math.max(shift.gmMin(),Math.min(shift.gmMax(),t.gm+gm));
+        if(a==t.ab&&g==t.gm)return;
+        shiftTarget=new WhiteBalanceShift.Value(a,g);
+        host.changed();host.selectionMoved();
+    }
+    /** Writes the highlighted point; a refused one puts it back on the
+     * camera's pair. A failed write may still have moved the shift. */
+    private void applyShift(){
+        if(shiftTarget.equals(shift.value()))return;
+        try{shift.set(shiftTarget);}
+        catch(Exception e){shiftTarget=shift.value();host.failed("preview_WB_SHIFT",e);}
+        finally{host.whiteBalanceChanged();}
+    }
+    private boolean shiftEditor(int action)throws Exception{
+        // Sony's own screen: right +1 light balance (A), up -1 colour
+        // compensation (G).
+        if(action==UiKeyActions.LEFT){moveShift(-1,0);return true;}
+        if(action==UiKeyActions.RIGHT){moveShift(1,0);return true;}
+        if(action==UiKeyActions.UP){moveShift(0,-1);return true;}
+        if(action==UiKeyActions.DOWN){moveShift(0,1);return true;}
+        if(action==UiKeyActions.OK){
+            // The highlight may be ahead of a preview write still pending.
+            panel=Panel.NONE;applyShift();
+            host.changed();return true;
+        }
+        if(action==UiKeyActions.BACK){
+            // Back to the list, with the pair the grid opened with.
+            panel=Panel.WB;shift.restore(editorShift);whiteBalanceMoved();
+            shiftTarget=shift.value();
+            selected=Math.max(0,exposure.whiteBalanceValues().indexOf(exposure.whiteBalance()));
             host.changed();return true;
         }
         return true;
@@ -208,7 +290,7 @@ final class ViewfinderControls {
                 i=(i+direction+modes.length)%modes.length;
                 if(exposure.supports(modes[i])){exposure.selectMode(modes[i]);break;}
             }
-            alternate=false;host.whiteBalanceChanged();
+            alternate=false;whiteBalanceMoved();
         }
         host.changed();return true;
     }
@@ -242,7 +324,7 @@ final class ViewfinderControls {
         else if(row==Row.GRID)setGrid(CompositionGrid.decode(value));
         else{
             exposure.selectMode(ManualExposure.Mode.valueOf(value));
-            alternate=false;host.whiteBalanceChanged();
+            alternate=false;whiteBalanceMoved();
         }
         host.changed();return true;
     }
@@ -263,11 +345,11 @@ final class ViewfinderControls {
         try{
             boolean changed=position<0?exposure.sync()
                 :exposure.follow(ControlLayout.dialMode(position),ControlLayout.dialName(position));
-            alternate=false;host.whiteBalanceChanged();
+            alternate=false;whiteBalanceMoved();
             String fallback=exposure.fallbackFrom();
             if(fallback!=null)host.hint("转盘档位 "+fallback+" 不可用 · 按 P 档拍摄");
             else if(changed)host.hint(modeName()+" · "+layout.hint(exposure.mode(),false));
-        }catch(Exception e){host.whiteBalanceChanged();host.failed("dial_sync",e);}
+        }catch(Exception e){whiteBalanceMoved();host.failed("dial_sync",e);}
         host.changed();
     }
     /** Full press or half press: lists never cover a shot. An ISO/WB value
@@ -305,10 +387,19 @@ final class ViewfinderControls {
     }
     String compensationText(){return exposure.compensationLabel();}
     String whiteBalanceText(){return ManualExposure.whiteBalanceLabel(exposure.whiteBalance());}
+    /** Live readout of an active shift ("A2 G1"); empty at 0,0 or without one. */
+    String whiteBalanceShiftText(){return shiftAvailable()?shift.value().label():"";}
+    /** The shift grid while it is open: {ab, gm, abMin, abMax, gmMin, gmMax}. */
+    int[] shiftGrid(){
+        if(panel!=Panel.WB_SHIFT||!shiftAvailable())return null;
+        return new int[]{shiftTarget.ab,shiftTarget.gm,shift.abMin(),shift.abMax(),shift.gmMin(),shift.gmMax()};
+    }
+
     String title(){
         switch(panel){
             case ISO:return "ISO";
             case WB:return "白平衡";
+            case WB_SHIFT:return "白平衡偏移 · "+ManualExposure.whiteBalanceLabel(shift.preset());
             case SETTINGS:return "对焦与取景设置";
             case CHOICE:return rowName(choiceRow);
             default:return null;
@@ -323,7 +414,11 @@ final class ViewfinderControls {
             }
             case WB:{
                 List<String> v=exposure.whiteBalanceValues();String[] out=new String[v.size()];
-                for(int i=0;i<out.length;i++)out[i]=ManualExposure.whiteBalanceLabel(v.get(i));
+                for(int i=0;i<out.length;i++){
+                    out[i]=ManualExposure.whiteBalanceLabel(v.get(i));
+                    String shifted=shiftAvailable()?shift.valueFor(v.get(i)).label():"";
+                    if(shifted.length()>0)out[i]+="  "+shifted;
+                }
                 return out;
             }
             case SETTINGS:{
@@ -359,7 +454,9 @@ final class ViewfinderControls {
     int selected(){return selected;}
     String panelHint(){
         switch(panel){
-            case ISO:case WB:return "↑↓ 实时预览 · 中键确定 · MENU 取消";
+            case ISO:return "↑↓ 实时预览 · 中键确定 · MENU 取消";
+            case WB:return shiftAvailable()?"↑↓ 预览 · → 偏移 · ← 归零 · MENU 取消":"↑↓ 实时预览 · 中键确定 · MENU 取消";
+            case WB_SHIFT:return "←→ B-A · ↑↓ G-M · 中键确定 · MENU 取消";
             case SETTINGS:{
                 if(rows.isEmpty())return "";
                 Row row=rows.get(selected);
