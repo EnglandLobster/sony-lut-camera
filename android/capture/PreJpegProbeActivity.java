@@ -40,6 +40,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private FocusControls focus;
     private ViewfinderControls controls;
     private ZoomControl zoomControl;
+    private ZoomTelemetry zoomTelemetry;
+    private boolean powerZoom;
     private final Runnable zoomStop=new Runnable(){public void run(){stopZoomNow(SystemClock.uptimeMillis());}};
     private boolean physicalDial,consumeBackRelease;
     private android.content.BroadcastReceiver modeDialReceiver;
@@ -733,6 +735,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     }
                 });
                 telemetry.open(cameraEx,camera.getParameters());
+                if(powerZoom){
+                    zoomTelemetry=new ZoomTelemetry(ui,productHud.zoom,new ZoomTelemetry.Observer(){
+                        public void changed(){if(!closed&&!destroyed&&productHud!=null)productHud.update();}
+                    },new ZoomTelemetry.Log(){public void log(String name,String detail){event(name,detail);}});
+                    zoomTelemetry.open(cameraEx);
+                }
                 focusFeedback.clear();
                 focusNotifications=new FocusNotifications(ui,focusFeedback,new FocusNotifications.Observer(){
                     public void changed(){showFocus();}
@@ -1616,6 +1624,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         final int zoomSpeed=maxZoomSpeed;
         final CameraControlDriver zoomDriver=driver;
         boolean powerZoom=Boolean.TRUE.equals(zoomLever)||maxZoomSpeed>0;
+        this.powerZoom=powerZoom;
         zoomControl=maxZoomSpeed>0?new ZoomControl(new ZoomControl.Drive(){
             public int maxSpeed(){return zoomSpeed;}
             public void start(int direction,int speed)throws Exception{zoomDriver.startZoom(direction,speed);}
@@ -1988,6 +1997,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             catch(Exception e){event("isolation_restore_error",cause(e).toString());}
         if(productHud!=null)productHud.endDeveloping();
         if(telemetry!=null){telemetry.close();telemetry=null;}
+        if(zoomTelemetry!=null){zoomTelemetry.close();zoomTelemetry=null;}
         if(focusNotifications!=null){focusNotifications.close();focusNotifications=null;}
         release(retainedImage);retainedImage=null;
         if(filter!=null)try{filter.getClass().getMethod("release").invoke(filter);}catch(Throwable e){cleanupFailed=true;event("filter_release_error",cause(e).toString());}filter=null;
