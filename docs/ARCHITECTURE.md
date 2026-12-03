@@ -15,6 +15,28 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 | `native/` | core/LUT、UYVY、JPEG、JNI、缓存与拟合；测试保持现有 CMake／脚本路径 |
 | `dev-connect/` | 独立测试连接 APK，自身源码、资源、测试与构建脚本 |
 
+## LUT 分组与收藏
+
+首页（方案 C）是三栏：左栏分组、中栏当前分组的 LUT、右栏参考照片和信息卡。焦点规则在 `LibraryHome`（`android/ui/`，纯 Java）：三个焦点栏 `CATEGORIES`／`LIST`／`ACTIONS`（右栏，高亮 LUT 的操作，`actions()` 给出 收藏、取景方式，非内置再加删除；内置 id 由 `fixed()` 传入），`key()`／`dial()`／`tapCategory()`／`tapLut()`／`tapPreview()`／`tapAction()` 返回 `NONE`／`MOVED`／`CAPTURE`／`FAVORITE`／`PREVIEW`／`DELETE`，`LibraryActivity.homeResult` 据此重绘、请求参考图、进入拍摄或执行该 LUT 的操作；BACK（MENU）在 `ACTIONS` 时回到列表，否则由活动打开应用设置（`LibraryHome.SETTINGS`，只含全局项）；`open()` 打开时回到「全部」并高亮当前 LUT，`update()` 在收藏／删除后保留分组（空了回「全部」），`reveal()` 在导入、拍摄返回、相册半按时把目标 LUT 显示出来。列宽、行位置和触屏命中都在 `LibraryHome.Layout`，绘制在 `CameraPage.drawHome`（`CameraPage.Home` 是一次绘制所需的数据，其他页面为 null，仍用原来的单栏布局）。测试 `android-tests/LibraryHomeTest.java`（主机与 API10）。`LutCategories`（`android/storage/`，纯 Java）由三份数据算出分组：`CATALOG.JSN` 里内置 LUT 的 `group`（`BuiltinLuts` 读取，`LutCategories.builtinGroup` 校验：空值归「预装」，「全部／常用／收藏／自定义」保留）、收藏和最近使用。顺序是 全部、常用、收藏、内置分组（按清单出现顺序，目前是 胶片、仿机型）、自定义（不在清单里的条目，即用户导入）；没有 LUT 的分组不出现，全部总在。常用按最近使用排在前，其余保持 LUT 库的名称顺序。
+
+`LutCollections`（纯 Java，`java.io`）把收藏写在库根目录的 `FAVS.DAT`，最近使用写在 `RECENT.DAT`（每次进入拍摄记一次，去重，最多 12 个）。两者都是 Properties：`format=1`、`ids=` 逗号分隔的条目 id（内容 SHA-256）。替换方式同 `IMPORTED.DAT`：写 `.TMP`、删 `.DAT`、改名；删掉 `.DAT` 后只剩完整的 `.TMP` 时从 `.TMP` 读，改名失败也保留 `.TMP`。文件缺失、读不出、格式号不对都按空列表处理，单个不合法的 id 跳过；不会因此打不开 LUT 库。打开 LUT 库和删除 LUT 后按现有条目清掉已不存在的 id（列表没变就不写）。`ENTRY.DAT`、`NAME.DAT`、`Lxxxxxxx/` 和 `LASTA/LASTB.CFG` 不变，旧库升级不需要迁移。测试：`android-tests/LutCategoryTest.java`（主机、API10 模拟器 `/data/local/tmp` 与 vfat `/mnt/sdcard` 各一次）。
+
+## 界面动效
+
+`UiMotion`（`android/ui/`，纯 Java）是所有者 ESP32-C3 项目 ai-passport-liquid-glass-ui（`ui_glass_motion.c`／`liquid_glass_motion.c`）定点动效的移植：进度是 0–1024 的整数（`PROGRESS_MAX`），`clamp`、`easeOutCubic`、`easeInOutCubic`、`spring`（关键帧 0/512/768/896/1024 → 0/870/1072/1012/1024，段内用 `smoothSegment`）、`interpolate`、`color` 全是整数运算，主机、模拟器和相机算出的值相同。API 10 没有 `ValueAnimator`，所以由调用方读时钟：`Tween` 按 `now` 算线性进度，到时即停；`Value`（一个数）和 `RectTween`（一个 `MorphRect`：x、y、宽、高、圆角、不透明度）在 `to()` 时把当前画出来的值记为新起点、时钟归零，实现中途改目标不跳；时长为 0 时直接到位。这些对象都可变、可复用，创建后不再分配。
+
+`HomeMotion`（纯 Java）是 LUT 库的编排：`focus`（高亮框）、`panel`（右栏 0=信息卡，1024=LUT 选项）、`scroll`（LUT 行的像素偏移，滑到 0）、`fade`（新参考照片的不透明度）、`page`（换页面时的偏移和遮罩）。`CameraPage.onDraw` 每次绘制把当前布局交给 `home()` 或 `rows()`（单栏页面），它与上一次比较后决定滑动、变形还是直接到位，然后 `advance(now)` 算出这一帧的值；`LibraryActivity` 仍然只改字段再 `invalidate()`，只多三处调用：换页面时 `pageTransition()`，参考照片用 `showPreview()`／`clearPreview()`，按键时 `keyPressed()`。有东西在动时 `CameraPage` 用自己的 `Handler` 在每帧画完后排下一帧（`postDelayed`，间隔 20 ms 减去绘制耗时，至少 4 ms），并只让在动的栏失效重画（`invalidateMoving`：顶栏与底栏之间的整栏，边界取栏间空隙的中线，这样裁剪边不会切到抗锯齿的圆角；API10 模拟器 640×480、720×480 上各比对 12 个状态，动效开和关停下后的画面逐像素相同）；`finishMotion()` 在 `onPause`、`onDestroy`、`startCapture`／`launchCapture` 里把所有动画直接落到目标并取消定时器。「界面动效」关时 `HomeMotion.enabled(false)`，所有时长按 0 处理。
+
+参考照片的淡入不复制位图：`CameraPage` 只多留一个上一张的引用，淡入结束、暂停或关闭时放开；这两张位图都属于 `LutPreview` 的缓存，缓存可能在淡入途中回收上一张，绘制前先查 `isRecycled()`。右栏的操作行现在对每个高亮的 LUT 都准备好（`CameraPage.Home.actions`），关闭时才有内容可以淡出。测试 `android-tests/UiMotionTest.java`（主机与 API10；在 API10 上还用 `Debug.getThreadAllocCount` 核对 200 帧动画零分配）。
+
+拍摄页的动效用同一套算法：`PanelMotion`（纯 Java）管右侧卡片的进场、高亮滑动、行滑动、白平衡偏移格的圆点和回看切换块，并给出卡片几何（`PanelMotion.Layout`）和每帧要重画的范围（`dirty()`）。`PhotoHud` 的调用方式不变（改字段再 `update()`），`onDraw` 把这次要画的内容交给 `PanelMotion`，由它与上一次比较后决定滑动还是直接到位。动画帧用 `PhotoHud` 自己的 `Handler` 排；`motionFrame()` 在画之前先问这一帧是否还在途中，停下的那一帧整屏重画，这样静止画面不受局部重画裁剪抗锯齿图形的影响。`PhotoHud.Steady` 是宿主的回调（拍摄页：没有在拍、没有取景切换、没有相册；相册：没有在离开或删除），每帧询问，为否时落到位且不开始新动画。`finishMotion()` 的调用点：`dispatchKeyEvent` 最前面的快门键、模式切换（`update()`）、可见性变化、脱离窗口、`onPause`、`close()`、打开相册、相册离开／暂停。`UiDraw`（`android/ui/`）放首页和拍摄页共用的高亮框绘制和文字截断缓存；`UiList.windowStart` 是两处列表共用的窗口规则。开关经 `UiMotion.EXTRA_ENABLED` 随 Intent 进入拍摄进程。统计和自动关闭在 `PanelMotion.frame()`，诊断事件 `ui_motion`、`ui_motion_degraded` 由 `PhotoHud` 写入。
+
+`PhotoHud` 为了动画帧零分配做的改动：读数文字、电量、序号、偏移读数只在数值变化时重建；卡片的行文字在内容或宽度变化时截断一次（`preparePanel`）；设置变更说明按文字和宽度分行一次；网格线、对焦框不再每次新建数组和 `RectF`。相机读数回调（快门、光圈、自动 ISO）只刷新边缘读数（`refreshReadouts`），不再重建打开着的列表。错误页的分行仍然每次绘制时做（那一页没有动画）。
+
+## 直方图
+
+`LumaHistogram`（`android/ui/`，纯 Java）把 Sony 的 128 档 short[] 或回看位图的 BT.601 亮度归入 128 档，按总数归一成 64 列（一列占全部样本 6% 即满格，同 Sony `GraphView`），并判断两端是否溢出；`HistogramGate`（纯 Java）管 200 ms 节流和监听登记条件。`CameraHistogram` 用反射登记 `CameraEx.setPreviewAnalizeListener`：A6300 固件的 sony.cameraex 中该方法调 `native_setCallback(13)`，传 null 调 `native_unsetCallback(13)`；回调 `onAnalizedData(AnalizedData, CameraEx)` 的 `hist` 是 `com.sony.scalar.meta.Histogram`（Y/R/G/B 均为 short[]），libcameraex_jni 要求 Y 为 128 个元素（A6300、RX100M5 固件字符串）；回调投递到打开相机的线程的 Looper，即 UI 线程。是否支持只看参数 `preview-analize-supported`（`ParametersModifier.isSupportedPreviewAnalize` 的实现即读这个键）。取景直方图反映相机原生取景信号（LUT 之前；近似预览写入的 rgb-matrix／gamma 是否在分析之前未验证）；回看直方图由 `HistogramGraphics.sample` 对屏幕上的成片或原片位图隔点取样，在 UI 线程完成。`PhotoHud` 只重画直方图框所在的区域。
+
 `PhotoActivity` 继承 `capture/PreJpegProbeActivity`，生产与诊断逻辑尚共享该基类。目录分类没有把旧探针从 APK 删除，也不代表已经完成模块拆分。
 
 ## 依赖与数据
@@ -49,3 +71,25 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 `LutApplication` 在每个进程启动时安装 `SupportDiagnostics`；它只采集应用事件与有限设备属性，不打开相机。纯 Java 的 `DiagnosticStore` 负责容量限制、轮转、导出与 ZIP 校验，`DiagnosticText` 负责字段限长与路径脱敏。库页面负责用户导出入口，拍摄流程通过已有 `event()` 接入，照片数据与诊断存储分离。SD 失效保留机身副本，采集错误不改变拍摄结果。
 
 保存核验在独立 `store-confirmation` HandlerThread，Sony 保存调用保持原工作线程；索引查询另有专用线程。私有 `CaptureRecoveryFence` 在保存前持久化，跨进程阻止未知所有权下的重入，完成整组保存及清理后解除。详见 [双保存回归修复](compatibility/PAIR_STORE_REGRESSION.md)。
+
+## 白平衡偏移
+
+`WhiteBalanceShift`（纯 Java，`android/capture/`）管理 A-B（`light-balance-for-white-balance`，>0 为 A）和 G-M（`color-compensation-for-white-balance`，<0 为 G）。Sony `ParametersModifier.set/getLightBalanceForWhiteBalance`、`…ColorCompensationForWhiteBalance` 只读写这两个键（cameraex smali），A6300、RX100M5 的 libcamera 都有它们和 min/max 键；符号取自 Sony 的 `WhiteBalanceAdjustmentMenuLayout`。另一组 `white-balance-shift-lb/cc/mode`（±32）是别的功能，不写。写入走 `CameraControlDriver.setWhiteBalanceShift`：先完整参数写，读回不对再走 Sony 的空参数＋Modifier 路径。
+
+Sony PMCA 框架（`WhiteBalanceController`）把每个预设的偏移存在应用自己的 SharedPreferences，每次切预设一起写入，说明参数层只有一组当前值；机身是否另外按预设保存不知道。所以会话记录见过的每个预设的首个读数（打开前的读数先记，作为原生预设的值），退出时恢复改过的每个预设，最后恢复退出时选中的预设，两种机身都能回到原状。`ViewfinderControls` 在任何预设或模式变化后调用 `follow()` 重新套用，再让预览基线 `rebaseWhiteBalance()`。原生记录用 `NativeSettings` 编码，键是预设名、值是 `ab/gm`。
+
+## 测光模式与 ISO AUTO
+
+`ExposureOptions`（纯 Java，`android/capture/`）管理测光模式、ISO AUTO 下限／上限和 ISO AUTO 最低快门。键名和方法取自固件自带的 sony.cameraex（A6300 2.01、RX100M5 2.00 的 odex，按字符串表和方法体核对，2026-12-02）：`ParametersModifier.setMeteringMode(String)` 写 `metering-mode`，`getSupportedMeteringModes` 拆 `metering-mode-values`；`setISOAutoMin(int)`／`setISOAutoMax(int)` 写 `iso-auto-min`／`iso-auto-max`，两者共用 `getSupportedISOAutoMaxMin`＝`iso-auto-max-min-values`；`setIsoAutoMinShutterSpeedMode(String)` 写 `iso-auto-min-shut-speed-mode`（fast2、fast1、auto、slow1、slow2、manual），`setIsoAutoMinShutterSpeedValue(Pair)` 写 `iso-auto-min-shut-speed-nume`（first）和 `-deno`（second），两个 `-values` 列表按序号配对。写入走 `CameraControlDriver`：先完整参数写并读回，不对再走空参数＋Modifier（Sony `MeteringController` 的写法）。
+
+机身差异（固件 libcamera／sony.cameraex 静态核对，加 NAS 用户日志）：
+
+| 机身（固件） | Android | 测光 `metering-mode-values` | ISO AUTO 上下限 | ISO AUTO 最低快门 |
+| --- | --- | --- | --- | --- |
+| NEX-5R/5T/6、A5000、A5100、A6000、A7、A7R、A7S、RX100M3、HX60V、HX400V | 2.3.7 | 有（multi／center-weighted／center-spot，A7、A7R 日志确认） | 无键、无方法 | 无键、无方法 |
+| A7 II 4.01 | 4.1.2 | 有（日志确认三项） | 无键、无方法 | 无键、无方法 |
+| A6300 2.01、A7R II 4.01、A7S II 3.01、RX100M4 2.00、RX10M2 1.30、RX1R II | 4.1.2 | 有（A6300、A7R II、RX1R II 日志确认三项） | 有（A6300 100–51200，A7R II／RX1R II 到 102400） | 有（A6300、RX1R II 1/4000 起 18 档，A7R II 1/8000 起 19 档；RX1R II 原生是 manual） |
+| A6500 1.06、RX100M5 2.00 | 4.1.2 | libcamera 另有 entire-screen-average、highlight-weighted（实际列出哪些未见日志） | 有 | 有 |
+
+每一部分只看 values 键：没有键、只有一个值或值列表配不上时该行不显示、不写，原生记录里也没有它；整机都没有时 `open` 返回 false，拍摄页把它当作不存在。原生值在 `ManualExposure.open` 之后读取（智能自动档下读到的测光可能是被强制的值），退出时在曝光恢复之前恢复（曝光恢复可能回到不接受这些写入的智能自动档）。原生记录用 `NativeSettings`，认领按三组联合键：`metering-mode`、`iso-auto-min+iso-auto-max`、`iso-auto-min-shut-speed-mode+nume+deno`。ISO AUTO 上下限总是一起写，保证下限不高于上限。
+
