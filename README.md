@@ -12,7 +12,7 @@
 
 **[⬇ 下载 v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.1-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.1)：全新三栏 LUT 库首页与分组收藏、白平衡偏移、直方图、测光与 ISO AUTO、按键即时响应、LUT 导入提速、界面动效，安装包小约 0.85 MB；LUT 库的 ←/→ 和 MENU 用法有变化，[说明](docs/RELEASE.md)
+测试版 [v0.12.1-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.2)：在 beta.1（三栏 LUT 库首页与分组收藏、白平衡偏移、直方图、测光与 ISO AUTO、界面动效）上加入电动变焦机身支持与相册放大（PR #16，按全部 27 款机型分层），并修复格式化存储卡或换卡后报「操作未完成 / CHOICE.TMP」。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -127,6 +127,12 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.1-beta.2**（预发行测试版）
+
+- 修复：退回原生相机格式化存储卡或换卡后再打开应用，选 LUT 报「操作未完成」「CHOICE.TMP (No such file or directory)」。现在应用发现卡变了会自动重新打开 LUT 库并恢复内置 LUT。
+- 电动变焦机身（PR #16）：RX100、RX10、HX 等内置变焦镜头的控制环交还相机；有变焦拨杆的机身在取景页用拨杆变焦；电动变焦镜头变焦时显示 35mm 等效焦距（按机型的传感器尺寸换算）。
+- 相册放大：有变焦拨杆的机身用拨杆；α7 全系、A6000／A6300／A6500、NEX-6、RX1R II 用 AEL 或 AF/MF 键 200%／300%／400% 逐级放大。
 
 **v0.12.1-beta.1**（预发行测试版）
 
