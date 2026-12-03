@@ -39,6 +39,8 @@ final class UiKeys {
         int lever=ZoomControl.key(e.getScanCode());
         return lever!=ZoomControl.NONE?lever:ZoomControl.key(e.getKeyCode());
     }
+    /** Playback magnify key on bodies without a zoom lever (UiKeyActions.magnify). */
+    static boolean magnify(KeyEvent e){return UiKeyActions.magnify(e.getKeyCode(),e.getScanCode());}
     static boolean shutter(KeyEvent e){int k=e.getKeyCode(),s=e.getScanCode();
         return s==516||s==517||s==518||k==516||k==517||k==518||k==KeyEvent.KEYCODE_CAMERA;
     }

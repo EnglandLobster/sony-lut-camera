@@ -43,7 +43,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private ViewfinderControls controls;
     private ZoomControl zoomControl;
     private ZoomTelemetry zoomTelemetry;
-    private boolean powerZoom;
+    private boolean zoomGauge;
     private final Runnable zoomStop=new Runnable(){public void run(){stopZoomNow(SystemClock.uptimeMillis());}};
     private boolean physicalDial,consumeBackRelease;
     private android.content.BroadcastReceiver modeDialReceiver;
@@ -773,7 +773,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 });
                 Camera.Parameters current=camera.getParameters();
                 telemetry.open(cameraEx,current);
-                if(powerZoom){
+                if(zoomGauge){
+                    // Read-only, so on any power-zoom optics, lever or not.
                     // Each delivery redraws the zoom bar's own box (PhotoHud.zoomChanged), never the screen.
                     zoomTelemetry=new ZoomTelemetry(ui,productHud.zoom,new ZoomTelemetry.Observer(){
                         public void changed(){if(!closed&&!destroyed&&productHud!=null)productHud.zoomChanged();}
@@ -1687,7 +1688,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         int maxZoomSpeed=driver.maxZoomSpeed();
         boolean leverBody=ZoomControl.leverBody(zoomLever,maxZoomSpeed,captureModel)&&maxZoomSpeed>0;
         boolean ownsRing=ZoomControl.cameraOwnsRing(Boolean.TRUE.equals(CameraInputs.has(ControlLayout.RING_STATUS)),captureModel);
-        this.powerZoom=leverBody;
+        this.zoomGauge=ZoomControl.gauge(maxZoomSpeed);
         final int zoomSpeed=maxZoomSpeed;
         final CameraControlDriver zoomDriver=driver;
         zoomControl=leverBody?new ZoomControl(new ZoomControl.Drive(){
@@ -1701,7 +1702,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         controls.grid(CompositionGrid.decode(memory.getString(GRID,null)));
         histogramEnabled=HistogramGate.decode(memory.getString(HistogramGate.PREFERENCE,null));controls.histogram(histogramEnabled);
         if(productHud!=null)productHud.histogramEnabled=histogramEnabled;
-        event("controls_ready","inputs="+CameraInputs.describe()+" zoom_lever="+zoomLever+" max_zoom_speed="+maxZoomSpeed+" power_zoom="+leverBody+" ring_owned="+ownsRing
+        event("controls_ready","inputs="+CameraInputs.describe()+" zoom_lever="+zoomLever+" max_zoom_speed="+maxZoomSpeed+" power_zoom="+leverBody+" zoom_gauge="+zoomGauge+" ring_owned="+ownsRing
             +" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state())
             +(wbShift==null||!wbShift.available()?" wb_shift=none":" wb_shift="+wbShift.value())
             +(exposureOptions==null?" options=none":" "+exposureOptions.state()));
