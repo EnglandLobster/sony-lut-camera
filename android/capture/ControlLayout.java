@@ -18,14 +18,25 @@ final class ControlLayout {
     static final int MODE_DIAL=572,MODE_CHANGE=624,MODE_FIRST=534,MODE_LAST=551,MODE_HFR=680,EXPOSURE_MODE_FIRST=628,EXPOSURE_MODE_LAST=631;
 
     private final List<Input> order=new ArrayList<Input>();
+    /** A body with power zoom (a zoom lever) keeps its lens ring: the ring is
+     * a camera setting, not an app exposure dial. RX100 V with the ring set to
+     * zoom changed aperture and focal length at once (user report 2026-12-01). */
+    private final boolean cameraOwnsRing;
 
     /** @param available inputs the camera reported, in any order; empty means
      * unknown, which assumes the common two-input layout. */
-    ControlLayout(List<Input> available){
+    ControlLayout(List<Input> available){this(available,false);}
+
+    ControlLayout(List<Input> available,boolean cameraOwnsRing){
+        this.cameraOwnsRing=cameraOwnsRing;
         for(Input input:new Input[]{Input.RING,Input.DIAL1,Input.DIAL2,Input.WHEEL})
-            if(available!=null&&available.contains(input))order.add(input);
+            if((input!=Input.RING||!cameraOwnsRing)&&available!=null&&available.contains(input))order.add(input);
         if(order.isEmpty()){order.add(Input.DIAL1);order.add(Input.DIAL2);}
     }
+
+    /** True when the camera itself applies this input and the app must leave
+     * it alone (the lens ring on power-zoom bodies). */
+    boolean cameraOwns(Input input){return cameraOwnsRing&&input==Input.RING;}
 
     /** Rotary scan/key code to input, or null. Clockwise is +1. */
     static Input input(int code){
@@ -81,6 +92,7 @@ final class ControlLayout {
     boolean shared(ManualExposure.Mode mode){return order.size()==1&&mode!=ManualExposure.Mode.P;}
 
     Action action(ManualExposure.Mode mode,Input input,boolean alternate){
+        if(cameraOwns(input))return Action.NONE;
         int role=role(input);
         if(order.size()==1){
             switch(mode){

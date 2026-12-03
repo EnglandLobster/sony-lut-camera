@@ -28,6 +28,8 @@ final class PhotoHud extends View {
     static final int GREEN=0xff4cd964;
     int focusState;java.util.List<int[]> focusFrames=new java.util.ArrayList<int[]>();
     CaptureReadout readout=new CaptureReadout();
+    /** Live zoom: focal length and lens position from ZoomTelemetry. */
+    ZoomGauge zoom=new ZoomGauge();
     private String liveHint="",settingsNotice="";
     private final Runnable clearSettingsNotice=new Runnable(){public void run(){settingsNotice="";invalidate();}};
     void showSettingsNotice(String text){settingsNotice=text;removeCallbacks(clearSettingsNotice);postDelayed(clearSettingsNotice,10000);invalidate();}
@@ -58,6 +60,9 @@ final class PhotoHud extends View {
     }
     private final RectF frame=new RectF();
     private final Runnable clearLiveHint=new Runnable(){public void run(){hideLiveHint();}};
+    private final Runnable zoomExpired=new Runnable(){public void run(){
+        if(zoom.visible(SystemClock.uptimeMillis()))postDelayed(this,100);else invalidate();
+    }};
     private final Runnable animateDeveloping=new Runnable(){public void run(){
         animationQueued=false;if(!processingVisible())return;
         lastDevelopFrameAt=SystemClock.uptimeMillis();
@@ -74,6 +79,8 @@ final class PhotoHud extends View {
     }};
     /** Review: whether an original exists to compare against. */
     boolean hasOriginal=true;
+    /** Enlarged playback: clean screen with only the zoom bar and edge arrows. */
+    boolean reviewZoom;int panEdges;String zoomLabel="",zoomHint="";
     boolean original;float pixelAspect=1;private final Paint p=new Paint(3);
     PhotoHud(Context context){super(context);p.setTypeface(UiFont.get(context));}
     void update(){
@@ -88,7 +95,7 @@ final class PhotoHud extends View {
     @Override protected void onVisibilityChanged(View changed,int visibility){super.onVisibilityChanged(changed,visibility);if(changed==this){fullFramePending=true;update();}}
     @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);fullFramePending=true;update();}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);fullFramePending=true;update();}
-    @Override protected void onDetachedFromWindow(){attached=false;endDeveloping();removeCallbacks(clearLiveHint);super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){attached=false;endDeveloping();removeCallbacks(clearLiveHint);removeCallbacks(zoomExpired);super.onDetachedFromWindow();}
     private void chip(Canvas c,String value,float x,float y,float maxWidth,int size,boolean alignRight){
         String label=fit(value,maxWidth-20,size);float width=p.measureText(label)+20;
         float left=alignRight?x-width:x;
@@ -184,6 +191,31 @@ final class PhotoHud extends View {
             chip(c,"对焦失败",12,412,112,16,false);
         }
     }
+    /** Live zoom: focal length above a T/W bar on the right edge, like the
+     * camera's own finder. Shown while the lens moves and for a moment after,
+     * so the final focal length stays readable. */
+    private void zoomBar(Canvas c,float w){
+        long now=SystemClock.uptimeMillis();
+        if(!zoom.visible(now))return;
+        float x=w-40,top=150,bottom=330;
+        p.setStyle(Paint.Style.FILL);p.setColor(0x70000000);
+        c.drawRect(x-3,top-3,x+3,bottom+3,p);
+        int fraction=zoom.fraction();
+        if(fraction>=0){
+            float y=bottom-(bottom-top)*fraction/1000f;
+            p.setColor(CameraPage.ACCENT);c.drawRect(x-2,y,x+2,bottom,p);
+            c.drawCircle(x,y,3.5f,p);
+        }
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(0x90ffffff);
+        c.drawLine(x,top,x,bottom,p);
+        p.setStyle(Paint.Style.FILL);
+        String label=zoom.label();
+        if(label.length()>0)center(c,label,x,top-20,20,CameraPage.TEXT);
+        center(c,"T",x,top-5,13,CameraPage.MUTED);
+        center(c,"W",x,bottom+16,13,CameraPage.MUTED);
+        removeCallbacks(zoomExpired);
+        postDelayed(zoomExpired,Math.max(16,zoom.hideAt()-now+16));
+    }
     private void panel(Canvas c,float w){
         int rows=panelRows.length,visible=Math.min(rows,7);
         int first=Math.max(0,Math.min(rows-visible,panelSelected-visible/2));
@@ -202,6 +234,26 @@ final class PhotoHud extends View {
         }
         if(rows>visible)right(c,(panelSelected+1)+"/"+rows,left+pw-16,top+30,14,CameraPage.MUTED);
         if(panelHint.length()>0)text(c,fit(panelHint,pw-32,14),left+16,top+height-12,14,CameraPage.MUTED);
+    }
+    /** Playback zoom: one arrow per screen edge that still hides photo. */
+    private void panArrows(Canvas c,float w){
+        if(panEdges==0)return;
+        p.setStyle(Paint.Style.FILL);
+        for(int pass=0;pass<2;pass++){
+            p.setColor(pass==0?0x90000000:CameraPage.ACCENT);
+            float size=pass==0?13:11;
+            if((panEdges&ReviewZoom.EDGE_LEFT)!=0)arrow(c,24,240,-1,0,size);
+            if((panEdges&ReviewZoom.EDGE_RIGHT)!=0)arrow(c,w-24,240,1,0,size);
+            if((panEdges&ReviewZoom.EDGE_TOP)!=0)arrow(c,w/2,20,0,-1,size);
+            if((panEdges&ReviewZoom.EDGE_BOTTOM)!=0)arrow(c,w/2,418,0,1,size);
+        }
+    }
+    private void arrow(Canvas c,float x,float y,float dx,float dy,float size){
+        float bx=x-dx*size*.6f,by=y-dy*size*.6f;
+        Path path=new Path();path.moveTo(x+dx*size,y+dy*size);
+        path.lineTo(bx+dy*size*.85f,by-dx*size*.85f);
+        path.lineTo(bx-dy*size*.85f,by+dx*size*.85f);
+        path.close();c.drawPath(path,p);
     }
     @Override protected void onDraw(Canvas c){float scale=getHeight()/480f;if(scale<=0)return;float w=getWidth()*pixelAspect/scale;
         c.save();c.scale(scale/pixelAspect,scale);
@@ -243,6 +295,7 @@ final class PhotoHud extends View {
                     liveCompensation,liveWhiteBalance};
                 float cell=w/values.length;
                 for(int i=0;i<values.length;i++)center(c,fit(values[i],cell-16,21),cell*(i+.5f),463,21,CameraPage.TEXT);
+                if(panelRows==null)zoomBar(c,w);
             }
             if(settingsNotice.length()>0){
                 p.setTextSize(17);String remaining=settingsNotice;int line=0;
@@ -256,6 +309,14 @@ final class PhotoHud extends View {
             if(writing.length()>0)chip(c,writing,w-12,64,w/2,16,true);
             if(panelRows!=null)panel(c,w);
             if(liveHint.length()>0)chip(c,liveHint,12,390,w-24,16,false);
+        }else if(reviewZoom&&mode.equals("review")){
+            // Enlarged playback: the photo alone, with the zoom bar at the
+            // bottom and an arrow on every edge that still has photo beyond.
+            p.setColor(0xd80d1114);c.drawRect(0,434,w,480,p);
+            text(c,fit(zoomLabel,w/2-36,18),24,463,18,CameraPage.ACCENT);
+            right(c,fit(zoomHint,w/2-36,18),w-24,463,18,CameraPage.TEXT);
+            panArrows(c,w);
+            if(reviewPanel&&panelRows!=null)panel(c,w);
         }else{
             boolean hasDetail=detail.length()>0,hasTag=tag.length()>0;
             p.setColor(0xd80d1114);c.drawRect(0,0,w,64,p);

@@ -58,6 +58,8 @@ final class ViewfinderControls {
     private void setGrid(CompositionGrid value){if(value!=grid){grid=value;host.gridChanged(value);}}
     Panel panel(){return panel;}
     boolean panelOpen(){return panel!=Panel.NONE;}
+    /** True when the camera applies this input itself (power-zoom lens ring). */
+    boolean cameraOwns(ControlLayout.Input input){return layout.cameraOwns(input);}
     void closePanel(){
         if(panel==Panel.POINT&&focus!=null)focus.cancelPoint();
         if(panel!=Panel.NONE){panel=Panel.NONE;host.changed();}
