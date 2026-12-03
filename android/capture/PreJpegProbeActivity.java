@@ -38,11 +38,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private volatile boolean developEnabledThisShot;
     private ManualExposure exposure;
     private FocusControls focus;
+    private WhiteBalanceShift wbShift;
+    private ExposureOptions exposureOptions;
     private ViewfinderControls controls;
     private boolean physicalDial,consumeBackRelease;
     private android.content.BroadcastReceiver modeDialReceiver;
     private int dialSyncRetries;
-    private final class ControlLog implements ManualExposure.Log,FocusControls.Log {
+    private final class ControlLog implements ManualExposure.Log,FocusControls.Log,WhiteBalanceShift.Log,ExposureOptions.Log {
         public void log(String name,String detail){event(name,detail);}
     }
     private final ViewfinderControls.Host controlHost=new ViewfinderControls.Host(){
@@ -57,22 +59,50 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
         public void whiteBalanceChanged(){if(previewDriver!=null)previewDriver.rebaseWhiteBalance();}
         public void selectionMoved(){
-            // First move previews at once; while a key is held or a dial
-            // spins, at most one camera write per interval, the last row always.
-            ui.removeCallbacks(applySelection);
-            long wait=selectionAppliedAt+SELECTION_PREVIEW_INTERVAL_MS-SystemClock.uptimeMillis();
-            if(wait<=0)applySelection.run();else ui.postDelayed(applySelection,wait);
+            // UI first: the moved highlight is drawn with this key; the camera
+            // write (reads, write, preview rebase: up to about a second on the
+            // A6300) waits until keys and dials pause, one write per burst.
+            // A highlight move alone is no camera change to remember either.
+            ui.removeCallbacks(saveLeftSettings);
+            ui.removeCallbacks(applySelection);selectionRetries=0;
+            if(!closed)ui.postDelayed(applySelection,SELECTION_SETTLE_MS);
         }
+        public void writeSoon(){
+            // Queued behind the redraw this key already requested, so the
+            // closed list is drawn before the write blocks the UI thread.
+            ui.removeCallbacks(applySelection);selectionRetries=0;
+            if(!closed)ui.post(applySelection);
+        }
+        public void writeSettled(){ui.removeCallbacks(applySelection);selectionRetries=0;}
         public void gridChanged(CompositionGrid grid){
             event("viewfinder_grid","value="+grid.key);
             getSharedPreferences("viewfinder_controls",0).edit().putString(GRID,grid.key).apply();
         }
+        public void histogramChanged(boolean enabled){
+            event("viewfinder_histogram","value="+HistogramGate.encode(enabled));
+            getSharedPreferences("viewfinder_controls",0).edit().putString(HistogramGate.PREFERENCE,HistogramGate.encode(enabled)).apply();
+            histogramEnabled=enabled;
+            if(productHud!=null){productHud.histogramEnabled=enabled;if(!enabled)productHud.liveHistogram.clear();}
+            syncHistogram();
+        }
     };
-    private static final long SELECTION_PREVIEW_INTERVAL_MS=150;
-    private long selectionAppliedAt;
+    /** Trailing pause after the last ISO/WB/shift move before its camera write. */
+    static final long SELECTION_SETTLE_MS=250;
+    private int selectionRetries;
     private final Runnable applySelection=new Runnable(){public void run(){
-        if(controls==null||!controls.panelOpen()||!controlsAdjustable(false))return;
-        controls.applySelection();selectionAppliedAt=SystemClock.uptimeMillis();
+        if(controls==null||closed||!controls.writePending())return;
+        if(!controlsAdjustable(false)){
+            // Never write during a capture or preview transition; a value the
+            // camera cannot take within 2 s is dropped and the HUD shows the
+            // value in effect again.
+            if(selectionRetries++<8){ui.postDelayed(this,250);return;}
+            selectionRetries=0;event("control_write_dropped",controls.pendingState()+" gate="+gate.state()+" preview="+(autoPreview==null?"none":autoPreview.state()));
+            controls.cancelPending();return;
+        }
+        selectionRetries=0;
+        String what=controls.pendingState();long start=SystemClock.uptimeMillis();
+        controls.flush();
+        event("control_write",what+" ms="+(SystemClock.uptimeMillis()-start));
     }};
     private final Runnable syncDial=new Runnable(){public void run(){
         if(closed||controls==null)return;
@@ -136,6 +166,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private CaptureTelemetry telemetry;
     private final FocusFeedback focusFeedback=new FocusFeedback();
     private FocusNotifications focusNotifications;
+    /** Sony's live luminance analysis; see {@link HistogramGate} for when it is registered. */
+    private CameraHistogram liveHistogram;
+    private boolean histogramEnabled=HistogramGate.DEFAULT_ENABLED;
+    private final Runnable histogramSync=new Runnable(){public void run(){applyHistogram();}};
     private int pendingReceipts;
     private long recordedPairShot=-1;
     private boolean showingOriginal;
@@ -205,7 +239,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(isFinishing()||destroyed)return;
         if(!exitApp)event("app_exit_requested","reason="+reason+" state="+gate.state()+" writing="+writing()+" busy="+(workerActive||gate.busy()));
         exitApp=true;ui.removeCallbacks(exitRetry);
-        if(controls!=null&&controls.panelOpen())controls.closePanel();
+        if(controls!=null)controls.closePanel(); // also drops a pending list write
         onBackPressed();
         // A shot without background writes ignores MENU until it ends; retry.
         if(!isFinishing()&&!exitAfterWrites&&!stopAfterStore)ui.postDelayed(exitRetry,500);
@@ -402,7 +436,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(productHud!=null){status.setVisibility(View.GONE);productHud.setVisibility(View.VISIBLE);productHud.mode="error";productHud.detail=startupFailure!=null?friendly.title:"拍摄未完成";
                 String[] outcome=startupFailure!=null?null:shotOutcome();
                 productHud.progress=startupFailure!=null?friendly.message():outcome[0];
-                productHud.footer=startupFailure!=null?"MENU 返回 → 更多 → 导出诊断日志":"MENU 返回 LUT 库后重试";
+                productHud.footer=startupFailure!=null?"MENU 返回 → MENU 设置 → 导出诊断日志":"MENU 返回 LUT 库后重试";
                 if(startupFailure!=null)setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("startup_failure",friendly.message()).putExtra("startup_title",friendly.title).putExtra("startup_diagnostic",true));
                 // Without a result the library showed 拍摄会话意外结束 with P-mode/HDR advice,
                 // which does not fit a shot that failed after develop (A6300 2026-11-29).
@@ -511,7 +545,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         status=new StatusView();status.setTextSize(17);status.setMaxLines(3);status.setTextColor(Color.WHITE);
         status.setBackgroundColor(0xb0000000);status.setPadding(8,3,8,3);status.setText("检测相机拍摄接口…");
         frame.addView(status,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
-        if(productUi()){productHud=new PhotoHud(this);frame.addView(productHud,new FrameLayout.LayoutParams(-1,-1));status.setVisibility(View.GONE);}
+        if(productUi()){productHud=new PhotoHud(this);frame.addView(productHud,new FrameLayout.LayoutParams(-1,-1));status.setVisibility(View.GONE);
+            // 界面动效 comes with the Intent (LibraryActivity.launchCapture); this process reads no preference file for it.
+            productHud.motion(uiMotion());productHud.steady=hudSteady;
+            if(getIntent().getBooleanExtra("motion_probe",false))productHud.probeAllocations();}
         page=frame;setContentView(frame);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         thread=new HandlerThread("prejpeg-probe");thread.start();work=new Handler(thread.getLooper());
@@ -727,7 +764,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     public void changed(CaptureReadout values){
                         if(closed||destroyed||productHud==null)return;
                         productHud.readout=values;
-                        if(productHud.mode.equals("live")&&productHud.liveInfoVisible)refreshControls();
+                        if(productHud.mode.equals("live")&&productHud.liveInfoVisible)refreshReadouts();
                     }
                 });
                 telemetry.open(cameraEx,camera.getParameters());
@@ -736,6 +773,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     public void changed(){showFocus();}
                 });
                 focusNotifications.open(cameraEx);
+                liveHistogram=new CameraHistogram(ui,productHud.liveHistogram,histogramHost);
+                // A capability key: the parameters read at open are current for it.
+                liveHistogram.open(cameraEx,p.get("preview-analize-supported"));
             }
             event("preview_request_begin","");camera.setPreviewDisplay(holder);camera.startPreview();event("preview_request_done","");
             ui.postDelayed(new Runnable(){public void run(){if(!closed&&gate.state()==PreJpegGate.State.NEW){
@@ -1142,7 +1182,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.post(new Runnable(){public void run(){if(shot==gate.shot()){clearOriginalReview();reviewing=false;review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);}}});
         developEnabledThisShot=productUi()&&getIntent().getBooleanExtra("develop_animation",true)
                 &&(!getIntent().getBooleanExtra("develop_animation_alternate",false)||shot%2==1);
-        if(productHud!=null){productHud.hideLiveHint();productHud.beginDeveloping(shot,developEnabledThisShot);}
+        if(productHud!=null){productHud.hideLiveHint();productHud.liveHistogram.clear();productHud.beginDeveloping(shot,developEnabledThisShot);}
         event("develop_animation_mode","enabled="+developEnabledThisShot);
         processing(CaptureProgress.Stage.CAPTURE,"正在拍摄");
         ui.postDelayed(new Runnable(){public void run(){if(gate.busyShot(shot)){
@@ -1305,7 +1345,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             writingChanged();
             if(!active||destroyed){close();return;}
             try{endProcessing();long start=SystemClock.elapsedRealtime();camera.stopPreview();long stopped=SystemClock.elapsedRealtime();
-                review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();
+                review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
                 android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped)+" queued=true");
             }catch(Throwable e){failure("show_review",e);}
         }});
@@ -1410,7 +1450,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(stopAfterStore){recordPair();setDoneResult();finish();return;}
                 if(!active||destroyed){close();return;}
                 try{endProcessing();long start=SystemClock.elapsedRealtime();camera.stopPreview();long stopped=SystemClock.elapsedRealtime();
-                    review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();
+                    review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
                     android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped));
                 }
                 catch(Throwable e){failure("show_review",e);}
@@ -1588,6 +1628,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("settings_notice",settingsNotice);
         }
         productHud.update();
+        syncHistogram();
     }
     private void openControls()throws Exception{
         CameraControlDriver driver=new CameraControlDriver(cameraEx,camera);ControlLog log=new ControlLog();
@@ -1595,20 +1636,45 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         Boolean dial=CameraInputs.modeDial();
         // Unknown means the app offers mode selection; a dial event turns it off.
         physicalDial=Boolean.TRUE.equals(dial);
-        event("control_parameters",controlParameters(driver.read()));
+        // Read before any session write: the white balance shift records the
+        // native preset's pair from it.
+        Map<String,String> before=driver.read();
+        event("control_parameters",controlParameters(before));
         NativeSettings.Pending nativeExposure=NativeSettings.Pending.decode(memory.getString(NATIVE_EXPOSURE,null),memory.getString(LEFT_EXPOSURE,null));
         NativeSettings.Pending nativeFocus=NativeSettings.Pending.decode(memory.getString(NATIVE_FOCUS,null),memory.getString(LEFT_FOCUS,null));
-        if(nativeExposure!=null||nativeFocus!=null)event("native_settings_pending","exposure="+(nativeExposure!=null)+" focus="+(nativeFocus!=null));
+        NativeSettings.Pending nativeShift=NativeSettings.Pending.decode(memory.getString(NATIVE_WB_SHIFT,null),memory.getString(LEFT_WB_SHIFT,null));
+        NativeSettings.Pending nativeOptions=NativeSettings.Pending.decode(memory.getString(NATIVE_OPTIONS,null),memory.getString(LEFT_OPTIONS,null));
+        if(nativeExposure!=null||nativeFocus!=null||nativeShift!=null||nativeOptions!=null)
+            event("native_settings_pending","exposure="+(nativeExposure!=null)+" focus="+(nativeFocus!=null)+" wb_shift="+(nativeShift!=null)+" options="+(nativeOptions!=null));
         exposure=new ManualExposure(driver,log);
         try{exposure.open(ManualExposure.Memory.decode(memory.getString("exposure",null)),physicalDial,nativeExposure);}
         catch(Exception error){throw new IOException("exposure setting failed",error);}
         focus=new FocusControls(driver,log);
         try{focus.open(FocusControls.Memory.decode(memory.getString("focus",null)),nativeFocus);}
         catch(Exception error){event("focus_unavailable",cause(error).toString());try{focus.close();}catch(Exception ignored){}focus=null;}
+        // The shift is optional: a body without it, or a refused write, never
+        // blocks the camera or the white balance list.
+        wbShift=new WhiteBalanceShift(driver,log);
+        try{
+            if(wbShift.open(before,WhiteBalanceShift.Memory.decode(memory.getString(WB_SHIFT,null)),nativeShift))
+                try{wbShift.follow();}catch(Exception error){event("wb_shift_error","open "+cause(error));}
+        }catch(RuntimeException error){event("wb_shift_unavailable",cause(error).toString());wbShift=null;}
+        // Metering and ISO AUTO limits are optional too: read after the
+        // exposure session opened (intelligent auto may report a forced
+        // metering mode); a body that advertises none of them is never written.
+        exposureOptions=new ExposureOptions(driver,log);
+        try{if(!exposureOptions.open(ExposureOptions.Memory.decode(memory.getString(OPTIONS,null)),nativeOptions))exposureOptions=null;}
+        catch(Exception error){event("exposure_options_unavailable",cause(error).toString());exposureOptions=null;}
         controlDriver=driver;saveNativeSettings();
         controls=new ViewfinderControls(exposure,focus,new ControlLayout(CameraInputs.rotary()),physicalDial,controlHost);
+        controls.whiteBalanceShift(wbShift);
+        controls.exposureOptions(exposureOptions);
         controls.grid(CompositionGrid.decode(memory.getString(GRID,null)));
-        event("controls_ready","inputs="+CameraInputs.describe()+" physical_dial="+dial+" grid="+controls.grid().key+" "+exposure.state()+(focus==null?"":" "+focus.state()));
+        histogramEnabled=HistogramGate.decode(memory.getString(HistogramGate.PREFERENCE,null));controls.histogram(histogramEnabled);
+        if(productHud!=null)productHud.histogramEnabled=histogramEnabled;
+        event("controls_ready","inputs="+CameraInputs.describe()+" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state())
+            +(wbShift==null||!wbShift.available()?" wb_shift=none":" wb_shift="+wbShift.value())
+            +(exposureOptions==null?" options=none":" "+exposureOptions.state()));
         registerModeDial();
         if(physicalDial){
             int position=CameraInputs.dialPosition();
@@ -1622,7 +1688,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         for(Map.Entry<String,String> e:p.entrySet()){
             String k=e.getKey();
             if(k.contains("scene-mode")||k.contains("iso")||k.contains("aperture")||k.contains("shutter")||k.contains("exposure")
-                    ||k.contains("whitebalance")||k.contains("focus")||k.contains("face")||k.contains("af-")||k.contains("ae-")
+                    ||k.contains("whitebalance")||k.contains("balance")||k.contains("color-temperture")||k.contains("focus")||k.contains("face")||k.contains("af-")||k.contains("ae-")
                     ||k.contains("metering")||k.contains("shooting-preview")||k.contains("drive"))
                 s.append(k).append('=').append(e.getValue()).append(';');
         }
@@ -1662,17 +1728,39 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         AutoPreviewGate.State state=autoPreview.state();
         return state==AutoPreviewGate.State.PREVIEW||(held&&state==AutoPreviewGate.State.READY);
     }
+    private boolean uiMotion(){return getIntent().getBooleanExtra(UiMotion.EXTRA_ENABLED,true);}
+    /** The HUD may animate only while nothing captures or changes the
+     * preview: a list in live view, or the review's 原片 / LUT 成片 switch. */
+    private final PhotoHud.Steady hudSteady=new PhotoHud.Steady(){public boolean steady(){
+        if(!active||closed||gallery!=null||workerActive||gate.state()!=PreJpegGate.State.READY)return false;
+        return reviewing||controlsAdjustable(false);
+    }};
     private void fillControls(){
         if(productHud==null||controls==null)return;
-        productHud.liveMode=controls.modeLabel();
-        productHud.liveIso=controls.isoText(productHud.readout.autoIso);
-        productHud.liveCompensation=controls.compensationText();
-        productHud.liveWhiteBalance=controls.whiteBalanceText();
+        fillReadouts();
+        productHud.shiftGrid=controls.shiftGrid();
         productHud.panelTitle=controls.title();productHud.panelRows=controls.rowLabels();productHud.panelValues=controls.rowValues();
         productHud.panelSelected=controls.selected();productHud.panelHint=controls.panelHint();
         productHud.afVisible=controls.afVisible();productHud.afEditing=controls.afEditing();
         productHud.afX=controls.afX();productHud.afY=controls.afY();
         productHud.grid=controls.grid();
+    }
+    /** The edge readouts only. A camera readout (shutter, aperture, auto
+     * ISO) changes nothing in an open list, so its rows are not rebuilt. */
+    private void fillReadouts(){
+        if(productHud==null||controls==null)return;
+        productHud.liveMode=controls.modeLabel();
+        productHud.liveIso=controls.isoText(productHud.readout.autoIso);
+        productHud.liveCompensation=controls.compensationText();
+        productHud.liveWhiteBalance=controls.whiteBalanceText();
+        productHud.liveWhiteBalanceShift=controls.whiteBalanceShiftText();
+    }
+    /** A camera readout changed: the edge readouts, nothing else. */
+    private void refreshReadouts(){
+        if(productHud==null||closed)return;
+        fillReadouts();
+        if(productHud.mode.equals("live")){productHud.liveExposure=controls==null?"自动曝光":controls.modeName();productHud.detail=productHud.liveExposure;}
+        productHud.update();
     }
     /** After a user change only: show the verified aperture/shutter before
      * telemetry reports it. Never on telemetry refreshes, which would put a
@@ -1695,6 +1783,47 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productHud.mode.equals("live")){productHud.liveExposure=controls==null?"自动曝光":controls.modeName();productHud.detail=productHud.liveExposure;}
         productHud.update();
     }
+    private final CameraHistogram.Host histogramHost=new CameraHistogram.Host(){
+        public boolean wants(){return HistogramGate.drawn(histogramEnabled,productHud!=null&&productHud.liveInfoVisible,idleLive());}
+        public void updated(){if(productHud!=null&&!closed)productHud.histogramChanged();}
+        public void event(String name,String detail){PreJpegProbeActivity.this.event(name,detail);}
+    };
+    /** Live view on screen with nothing in progress. */
+    private boolean idleLive(){
+        return productHud!=null&&!closed&&active&&!reviewing&&gallery==null&&"live".equals(productHud.mode)&&gate.state()==PreJpegGate.State.READY;
+    }
+    /** Coalesced: state changes in one pass of the UI loop settle first, so
+     * a half-press out of review never registers and clears in a row. */
+    private void syncHistogram(){ui.removeCallbacks(histogramSync);ui.post(histogramSync);}
+    /** UI thread: register or clear the listener as {@link HistogramGate} says. */
+    private void applyHistogram(){
+        ui.removeCallbacks(histogramSync);
+        CameraHistogram h=liveHistogram;if(h==null||productHud==null)return;
+        boolean colored=autoPreview!=null;
+        boolean want=HistogramGate.wanted(histogramEnabled,h.supported(),!closed&&active&&cameraEx!=null&&gate.state()!=PreJpegGate.State.FAILED,
+            productHud.liveInfoVisible,gallery!=null,idleLive(),colored,
+            colored&&autoPreview.state()==AutoPreviewGate.State.PREVIEW&&!autoPreview.held(),h.registered());
+        if(want)h.register();
+        else if(h.registered()){h.unregister();productHud.liveHistogram.clear();productHud.histogramChanged();}
+        else if(!idleLive()&&productHud.liveHistogram.valid()){productHud.liveHistogram.clear();productHud.histogramChanged();}
+    }
+    /** UI thread, before the camera leaves the composing state: clear now. */
+    private void suspendHistogram(){
+        ui.removeCallbacks(histogramSync);
+        if(liveHistogram!=null&&liveHistogram.registered())liveHistogram.unregister();
+        if(productHud!=null&&productHud.liveHistogram.valid()){productHud.liveHistogram.clear();productHud.histogramChanged();}
+    }
+    /** The review image on screen (graded or original) sets the review histogram. */
+    private void reviewHistogram(Bitmap shown){
+        if(productHud==null)return;
+        if(!histogramEnabled){productHud.reviewHistogram.clear();return;}
+        long begin=SystemClock.elapsedRealtime();
+        boolean ok=HistogramGraphics.sample(shown,productHud.reviewHistogram);
+        if(!reviewHistogramLogged){reviewHistogramLogged=true;
+            event("review_histogram","valid="+ok+" size="+(shown==null||shown.isRecycled()?"none":shown.getWidth()+"x"+shown.getHeight())+" ms="+(SystemClock.elapsedRealtime()-begin));}
+        productHud.update();
+    }
+    private boolean reviewHistogramLogged;
     private void showFocus(){
         if(closed||destroyed||productHud==null)return;
         FocusFeedback.State state=focusFeedback.state();
@@ -1708,6 +1837,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * then what the app leaves in the camera follows every change. */
     private static final String GRID="grid";
     private static final String NATIVE_EXPOSURE="native_exposure",LEFT_EXPOSURE="left_exposure",NATIVE_FOCUS="native_focus",LEFT_FOCUS="left_focus";
+    /** White balance shift: native pair per preset, what the app left, and
+     * the app's own per-preset pairs. */
+    private static final String NATIVE_WB_SHIFT="native_wb_shift",LEFT_WB_SHIFT="left_wb_shift",WB_SHIFT="wb_shift";
+    /** Metering mode and ISO AUTO limits: native values, what the app left,
+     * and the user's choices. */
+    private static final String NATIVE_OPTIONS="native_exposure_options",LEFT_OPTIONS="left_exposure_options",OPTIONS="exposure_options";
     private static final long LEFT_SAVE_DELAY_MS=1000;
     private CameraControlDriver controlDriver;
     private final Runnable saveLeftSettings=new Runnable(){public void run(){saveLeftSettings(true);}};
@@ -1716,6 +1851,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         Map<String,String> e=exposure==null?null:exposure.original(),f=focus==null?null:focus.original();
         if(e!=null)edit.putString(NATIVE_EXPOSURE,NativeSettings.encode(e));else edit.remove(NATIVE_EXPOSURE).remove(LEFT_EXPOSURE);
         if(f!=null)edit.putString(NATIVE_FOCUS,NativeSettings.encode(f));else edit.remove(NATIVE_FOCUS).remove(LEFT_FOCUS);
+        Map<String,String> w=wbShift==null?null:wbShift.original();
+        if(w!=null)edit.putString(NATIVE_WB_SHIFT,NativeSettings.encode(w));
+        Map<String,String> o=exposureOptions==null?null:exposureOptions.original();
+        if(o!=null)edit.putString(NATIVE_OPTIONS,NativeSettings.encode(o));
         if(!edit.commit())event("native_settings_error","commit failed");
         saveLeftSettings(false);
     }
@@ -1731,21 +1870,39 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         android.content.SharedPreferences.Editor edit=getSharedPreferences("viewfinder_controls",0).edit();
         if(e!=null)edit.putString(NATIVE_EXPOSURE,NativeSettings.encode(e)).putString(LEFT_EXPOSURE,NativeSettings.encode(leftExposure));
         if(f!=null)edit.putString(LEFT_FOCUS,NativeSettings.encode(NativeSettings.project(now,f.keySet())));
+        Map<String,String> w=wbShift==null?null:wbShift.original();
+        if(w!=null)edit.putString(NATIVE_WB_SHIFT,NativeSettings.encode(w)).putString(LEFT_WB_SHIFT,NativeSettings.encode(wbShift.left()));
+        Map<String,String> o=exposureOptions==null?null:exposureOptions.original();
+        if(o!=null)edit.putString(NATIVE_OPTIONS,NativeSettings.encode(o)).putString(LEFT_OPTIONS,NativeSettings.encode(NativeSettings.project(now,o.keySet())));
         if(async)edit.apply();else if(!edit.commit())event("native_settings_error","commit failed");
     }
     /** After an exit restore: a part that matched is done; a part that did
      * not keeps its native values and records what stayed in the camera. */
-    private void finishNativeSettings(Map<String,String> nativeExposure,Map<String,String> leftExposure,boolean exposureRestored,Map<String,String> nativeFocus,boolean focusRestored){
+    private void finishNativeSettings(Map<String,String> nativeExposure,Map<String,String> leftExposure,boolean exposureRestored,Map<String,String> nativeFocus,boolean focusRestored,
+            Map<String,String> nativeShift,Map<String,String> leftShift,boolean shiftRestored,Map<String,String> nativeOptions,boolean optionsRestored){
         Map<String,String> now=null;
-        if(!focusRestored&&nativeFocus!=null)
+        if((!focusRestored&&nativeFocus!=null)||(!optionsRestored&&nativeOptions!=null))
             try{now=controlDriver.read();}catch(Exception error){event("native_settings_error","read "+cause(error));}
         android.content.SharedPreferences.Editor edit=getSharedPreferences("viewfinder_controls",0).edit();
         if(exposureRestored||nativeExposure==null)edit.remove(NATIVE_EXPOSURE).remove(LEFT_EXPOSURE);
         else if(leftExposure!=null)edit.putString(NATIVE_EXPOSURE,NativeSettings.encode(nativeExposure)).putString(LEFT_EXPOSURE,NativeSettings.encode(leftExposure));
         if(focusRestored||nativeFocus==null)edit.remove(NATIVE_FOCUS).remove(LEFT_FOCUS);
         else if(now!=null)edit.putString(LEFT_FOCUS,NativeSettings.encode(NativeSettings.project(now,nativeFocus.keySet())));
+        // An unsupported shift never stored anything; an earlier session's
+        // record stays for a session that can restore it.
+        if(nativeShift!=null){
+            if(shiftRestored)edit.remove(NATIVE_WB_SHIFT).remove(LEFT_WB_SHIFT);
+            else if(leftShift!=null)edit.putString(NATIVE_WB_SHIFT,NativeSettings.encode(nativeShift)).putString(LEFT_WB_SHIFT,NativeSettings.encode(leftShift));
+        }
+        // A body without the options never stored anything; an earlier
+        // session's record stays for a session that can restore it.
+        if(nativeOptions!=null){
+            if(optionsRestored)edit.remove(NATIVE_OPTIONS).remove(LEFT_OPTIONS);
+            else if(now!=null)edit.putString(NATIVE_OPTIONS,NativeSettings.encode(nativeOptions)).putString(LEFT_OPTIONS,NativeSettings.encode(NativeSettings.project(now,nativeOptions.keySet())));
+        }
         if(!edit.commit())event("native_settings_error","commit failed");
-        if(!exposureRestored||!focusRestored)event("native_settings_kept","exposure="+!exposureRestored+" focus="+!focusRestored);
+        if(!exposureRestored||!focusRestored||!shiftRestored||!optionsRestored)
+            event("native_settings_kept","exposure="+!exposureRestored+" focus="+!focusRestored+" wb_shift="+!shiftRestored+" options="+!optionsRestored);
     }
     private void saveControlMemory(){
         if(exposure==null||!exposure.ready())return;
@@ -1753,6 +1910,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         android.content.SharedPreferences.Editor edit=getSharedPreferences("viewfinder_controls",0).edit();
         edit.putString("exposure",exposure.memory().encode());
         if(focus!=null)edit.putString("focus",focus.memory().encode());
+        if(wbShift!=null&&wbShift.available())edit.putString(WB_SHIFT,wbShift.memory().encode());
+        if(exposureOptions!=null)edit.putString(OPTIONS,exposureOptions.memory().encode());
         if(!edit.commit())event("control_memory_error","commit failed");
     }
     private void clearOriginalReview(){showingOriginal=false;}
@@ -1767,12 +1926,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * already locked the release and stopped DirectShutter; an original-colour
      * session does the same here. Live view keeps running under the history. */
     private void openGallery(){
+        suspendHistogram();
         try{if(autoPreview==null)holdShutter();}catch(Throwable e){failure("gallery_shutter",e);return;}
         galleryOpenedAt=SystemClock.elapsedRealtime();cataloguedAtOpen=catalogued;ui.removeCallbacks(unfiredPress);
-        if(controls!=null&&controls.panelOpen())controls.closePanel();
+        if(controls!=null)controls.closePanel(); // also drops a pending list write
         reviewing=false;clearOriginalReview();review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);
         if(productHud!=null){productHud.hideLiveHint();productHud.setVisibility(View.INVISIBLE);}
-        gallery=new GalleryBrowser(this,galleryHost,GALLERY_CACHE_BYTES,false,"MENU 返回 LUT 库");
+        if(productHud!=null)productHud.finishMotion();
+        gallery=new GalleryBrowser(this,galleryHost,GALLERY_CACHE_BYTES,false,"MENU 返回 LUT 库",uiMotion());
         page.addView(gallery.view(),new FrameLayout.LayoutParams(-1,-1));
         if(productHud!=null)gallery.pixelAspect(productHud.pixelAspect);
         GalleryBrowser.Seed seed=null;
@@ -1861,7 +2022,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         long begin=SystemClock.elapsedRealtime();
         if(closed||sourceReference==null||sourceReference.isRecycled()||lutReview==null||lutReview.isRecycled()){
             event("review_compare_skipped","closed="+closed+" reference="+(sourceReference!=null));return;}
-        showingOriginal=original;review.setImageBitmap(original?sourceReference:lutReview);
+        showingOriginal=original;review.setImageBitmap(original?sourceReference:lutReview);reviewHistogram(original?sourceReference:lutReview);
         productHud.setVisibility(View.VISIBLE);productHud.original=original;productHud.detail="";productHud.update();
         event("review_compare","role="+(original?"original":"graded")+" switch_ms="+(SystemClock.elapsedRealtime()-begin)+" jpeg_decode=false");
     }
@@ -1958,7 +2119,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(isolationBarrier!=null)isolationBarrier.fail();
         if(isolationPreview!=null)try{isolationPreview.close();event("isolation_closed","baseline_restored=true");}
             catch(Exception e){event("isolation_restore_error",cause(e).toString());}
-        if(productHud!=null)productHud.endDeveloping();
+        if(productHud!=null){productHud.endDeveloping();productHud.finishMotion();productHud.logMotion();}
+        ui.removeCallbacks(histogramSync);
+        if(liveHistogram!=null){liveHistogram.close();liveHistogram=null;}
         if(telemetry!=null){telemetry.close();telemetry=null;}
         if(focusNotifications!=null){focusNotifications.close();focusNotifications=null;}
         release(retainedImage);retainedImage=null;
@@ -1966,19 +2129,39 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         for(Object value:new Object[]{sequence,cameraEx})if(value!=null){
             if(value==cameraEx&&exposure!=null){
                 ui.removeCallbacks(syncDial);ui.removeCallbacks(applySelection);ui.removeCallbacks(unfiredPress);ui.removeCallbacks(saveLeftSettings);
+                if(controls!=null)controls.cancelPending();
                 unregisterModeDial();saveControlMemory();controls=null;
                 Map<String,String> nativeFocus=focus==null?null:focus.original(),leftExposure=null;
                 boolean focusRestored=true,exposureRestored=true;
                 if(focus!=null)try{focus.close();event("focus_restored","original settings readback matched");}
                 catch(Exception e){focusRestored=false;event("focus_restore_error",cause(e).toString());}
                 focus=null;
+                // Metering and ISO AUTO limits go back while the camera is
+                // still in P/A/S/M: the exposure restore may leave it in a
+                // mode (intelligent auto) that refuses these writes.
+                boolean optionsRestored=true;Map<String,String> nativeOptions=null;
+                if(exposureOptions!=null){
+                    try{exposureOptions.close();event("exposure_options_restored","original settings readback matched");}
+                    catch(Exception e){optionsRestored=false;event("exposure_options_restore_error",cause(e).toString());}
+                    nativeOptions=exposureOptions.original();
+                }
+                exposureOptions=null;
                 try{exposure.close();event("exposure_restored","original settings readback matched");}
                 catch(Exception e){exposureRestored=false;event("exposure_restore_error",cause(e).toString());
                     try{leftExposure=exposure.left();}catch(Exception error){event("native_settings_error","read "+cause(error));}}
                 // After close: a native value first seen while restoring counts.
                 Map<String,String> nativeExposure=exposure.original();
                 exposure=null;
-                if(controlDriver!=null)finishNativeSettings(nativeExposure,leftExposure,exposureRestored,nativeFocus,focusRestored);
+                // After the exposure restore put the native preset back: the
+                // shift restores each preset it changed, that preset last.
+                boolean shiftRestored=true;Map<String,String> nativeShift=null,leftShift=null;
+                if(wbShift!=null&&wbShift.available()){
+                    try{wbShift.close();event("wb_shift_restored","original settings readback matched");}
+                    catch(Exception e){shiftRestored=false;event("wb_shift_restore_error",cause(e).toString());}
+                    nativeShift=wbShift.original();leftShift=wbShift.left();
+                }
+                wbShift=null;
+                if(controlDriver!=null)finishNativeSettings(nativeExposure,leftExposure,exposureRestored,nativeFocus,focusRestored,nativeShift,leftShift,shiftRestored,nativeOptions,optionsRestored);
                 controlDriver=null;
             }
             if(value==cameraEx&&originalQuality!=null){try{
@@ -2046,7 +2229,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             storeCompletion.requestStop();stopAfterStore=true;recoveryDetached=true;
         }
         if(gallery!=null)gallery.pause();
-        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
+        if(productHud!=null)productHud.finishMotion(); // no frame timer survives a pause
+        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);if(controls!=null)controls.cancelPending();ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
     @Override protected void onDestroy(){if(productUi())lifecycle("destroy");destroyed=true;closeGallery();close();if(closed&&thread!=null&&pendingReceipts==0)thread.quit();
         if(Thread.getDefaultUncaughtExceptionHandler()==exceptionHandler)Thread.setDefaultUncaughtExceptionHandler(previousExceptionHandler);
         super.onDestroy();exitProductProcess();}
@@ -2093,6 +2277,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         close();
     }}
     @Override public boolean dispatchKeyEvent(KeyEvent e){int key=e.getKeyCode(),scan=e.getScanCode();
+        // The shutter comes first: a half or full press lands every overlay
+        // animation and removes its frame timer before anything else runs.
+        if(productHud!=null&&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)){productHud.finishMotion();if(gallery!=null)gallery.finishMotion();}
         if(productUi()&&UiKeys.modeDial(e)){
             // Sony applies the PASM dial itself. Leaving the key to the
             // framework can close a third-party app; follow the readback.
@@ -2125,7 +2312,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             return true;
         }
         if(productUi()&&controls!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
-                &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&controls.panelOpen())controls.shutter();
+                &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&(controls.panelOpen()||controls.writePending())){
+            // The highlighted value goes to the camera before the press is handled.
+            ui.removeCallbacks(applySelection);controls.shutter(controlsAdjustable(true));
+        }
         if(key==518||scan==518||key==KeyEvent.KEYCODE_CAMERA){
             // A held button may still be waiting for focus; judge the press only once it is released.
             if(e.getAction()==KeyEvent.ACTION_UP){fullPressHeld=false;watchUnfiredPress();}
@@ -2142,7 +2332,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(releaseHalf){autoPreview.release();return true;}
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&(half||key==518||scan==518||key==KeyEvent.KEYCODE_CAMERA)){
                     if(gate.state()==PreJpegGate.State.READY){
-                        showViewfinder();autoPreview.press();productLive();
+                        // The release is locked in the coloured preview: clear
+                        // the histogram listener before restore and restart.
+                        showViewfinder();suspendHistogram();autoPreview.press();productLive();
                     }
                 }
                 if(!autoPreview.ready())return true;
@@ -2198,6 +2390,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&gate.state()==PreJpegGate.State.READY){
                     productHud.liveInfoVisible=!productHud.liveInfoVisible;productHud.hideLiveHint();productHud.update();
                     event("viewfinder_info","visible="+productHud.liveInfoVisible);
+                    applyHistogram();
                 }
                 return true;
             }

@@ -49,10 +49,18 @@ final class GalleryBrowser {
      * Sony's screen-nail decoder, and returning to capture does not wait for
      * a read. exitHint names where MENU goes, e.g. "MENU 返回". */
     GalleryBrowser(Context context,Host host,long cacheBytes,boolean drainBeforeCapture,String exitHint){
+        this(context,host,cacheBytes,drainBeforeCapture,exitHint,context.getSharedPreferences(UiMotion.OPTIONS,0).getBoolean(UiMotion.OPTION_ENABLED,true));
+    }
+    /** motion: 界面动效. The capture screen passes the value it was started
+     * with; the standalone screen (main process) reads the preference above. */
+    GalleryBrowser(Context context,Host host,long cacheBytes,boolean drainBeforeCapture,String exitHint,boolean motion){
         this.context=context;this.host=host;this.drainBeforeCapture=drainBeforeCapture;this.exitHint=exitHint;
         cache=new PreviewCache<Bitmap>(cacheBytes,new PreviewCache.Disposal<Bitmap>(){public void release(Bitmap bitmap){bitmap.recycle();}});
         frame=new FrameLayout(context);frame.setBackgroundColor(Color.BLACK);
-        hud=new PhotoHud(context);hud.reviewPanel=true;image=new SonyReviewView(context){@Override protected void pixelAspectChanged(float value){hud.pixelAspect=value;hud.update();}
+        hud=new PhotoHud(context);hud.reviewPanel=true;hud.screen="gallery";hud.motion(motion);
+        hud.steady=new PhotoHud.Steady(){public boolean steady(){return active&&!leaving&&!deleting&&!destroyed;}};
+        // The viewfinder setting (↓ 设置 → 直方图) also covers the history.
+        hud.histogramEnabled=HistogramGate.decode(context.getSharedPreferences("viewfinder_controls",0).getString(HistogramGate.PREFERENCE,null));image=new SonyReviewView(context){@Override protected void pixelAspectChanged(float value){hud.pixelAspect=value;hud.update();}
             @Override protected void onDraw(Canvas c){super.onDraw(c);if(drawKey!=null&&drawKey.equals(displayedKey)){android.util.Log.i("LutUI","gallery_frame file="+new File(drawKey).getName()+" request_to_draw_ms="+(SystemClock.elapsedRealtime()-drawAt)+" cache_hit="+drawHit+" cache_bytes="+cache.bytes());drawKey=null;}}};
         frame.addView(image,new FrameLayout.LayoutParams(-1,-1));frame.addView(hud,new FrameLayout.LayoutParams(-1,-1));
         hud.detail="正在打开照片";
@@ -113,7 +121,7 @@ final class GalleryBrowser {
             if(destroyed||leaving||photos!=null){bitmap.recycle();return;}
             if(!cache.put(key,bitmap,(long)bitmap.getRowBytes()*bitmap.getHeight()))return; // put released it
             desiredKey=key;cache.pin(key);displayedKey=key;drawKey=key;drawAt=requestAt=SystemClock.elapsedRealtime();drawHit=true;
-            image.setImageBitmap(bitmap);image.invalidate();
+            image.setImageBitmap(bitmap);image.invalidate();histogram(bitmap);
             hud.setVisibility(View.VISIBLE);hud.mode="review";hud.name=seed.lut;hud.tag="";hud.original=false;hud.hasOriginal=false;
             hud.detail=seed.file.getName();hud.footer="正在读取照片列表  半按拍摄";hud.update();
             android.util.Log.i("LutUI","gallery_seeded file="+seed.file.getName()+" orientation="+turned+" prepare_ms="+ms);
@@ -135,13 +143,19 @@ final class GalleryBrowser {
     }
     private void show(Bitmap bitmap,boolean hit){
         PhotoCatalog.Pair pair=photos.get(index);cache.pin(desiredKey);displayedKey=desiredKey;
-        drawKey=desiredKey;drawAt=requestAt;drawHit=hit;image.setImageBitmap(bitmap);image.invalidate();
+        drawKey=desiredKey;drawAt=requestAt;drawHit=hit;image.setImageBitmap(bitmap);image.invalidate();histogram(bitmap);
         // Storage is newest-first; display positions follow capture order, oldest = 1.
         int ordinal=photos.size()-index;
         hud.setVisibility(infoVisible?View.VISIBLE:View.INVISIBLE);hud.mode="review";hud.name=pair.lut;hud.tag=ordinal+" / "+photos.size();hud.original=original;
         hud.hasOriginal=pair.original!=null;
         hud.detail=selectedFile().getName();hud.footer=pair.original!=null?"←→ / 拨轮翻图  ● 对照  ↑ 信息  ↓ 删除  半按拍摄":"←→ / 拨轮翻图  ↑ 信息  ↓ 删除  半按拍摄 · 未保存原片";hud.update();
         android.util.Log.i("LutUI","gallery_selected file="+selectedFile().getName()+" ordinal="+ordinal+" total="+photos.size()+" cache_hit="+hit+" request_ms="+(SystemClock.elapsedRealtime()-requestAt));
+    }
+    /** The photo on screen, graded or original, sets the histogram. */
+    private void histogram(Bitmap shown){
+        if(!hud.histogramEnabled)return;
+        long begin=SystemClock.elapsedRealtime();boolean ok=HistogramGraphics.sample(shown,hud.reviewHistogram);
+        android.util.Log.i("LutUI","gallery_histogram valid="+ok+" size="+(shown==null||shown.isRecycled()?"none":shown.getWidth()+"x"+shown.getHeight())+" ms="+(SystemClock.elapsedRealtime()-begin));
     }
     private void addCandidate(List<File> files,int position,boolean source){
         if(position>=0&&position<photos.size()){PhotoCatalog.Pair p=photos.get(position);File f=source?p.original:p.graded;if(f!=null)files.add(f);}
@@ -190,7 +204,7 @@ final class GalleryBrowser {
     }
     /** Leaves for capture (true) or the LUT library (false). */
     void leave(boolean capture){
-        if(leaving)return;leaving=true;active=false;leaveCapture=capture;
+        if(leaving)return;leaving=true;active=false;leaveCapture=capture;hud.finishMotion();
         // Drain the one native preview read before the host changes the camera
         // pipeline. No abandoned prefetch work crosses that boundary.
         if(!reading||(capture&&!drainBeforeCapture))notifyLeft();
@@ -205,6 +219,7 @@ final class GalleryBrowser {
     /** False for keys the browser does not use; the host may pass them on. */
     boolean dispatchKey(KeyEvent e){if(UiKeys.modeDial(e))return true; // Sony owns the PASM dial; never let it close the app.
         int k=UiKeys.key(e),dial=UiKeys.dial(e);
+        if(UiKeys.shutter(e)||e.getKeyCode()==KeyEvent.KEYCODE_FOCUS)hud.finishMotion(); // a press never waits for an animation
         if(leaving||deleting)return true;
         if(confirming){
             if(k==UiKeys.PLAY||UiKeys.shutter(e))closeConfirm();
@@ -293,6 +308,8 @@ final class GalleryBrowser {
         active=!leaving;
         try{if(trackDisplay){image.startDisplayTracking();tracking=true;}schedule();}catch(Exception e){error(e);}
     }
-    void pause(){active=false;if(tracking){image.stopDisplayTracking();tracking=false;}}
-    void destroy(){if(destroyed)return;pause();destroyed=true;drawKey=null;io.shutdown();image.setImageBitmap(null);cache.clear();}
+    void pause(){active=false;hud.finishMotion();if(tracking){image.stopDisplayTracking();tracking=false;}}
+    /** Shutter keys: the overlay's animations land before the key is handled. */
+    void finishMotion(){hud.finishMotion();}
+    void destroy(){if(destroyed)return;pause();hud.logMotion();destroyed=true;drawKey=null;io.shutdown();image.setImageBitmap(null);cache.clear();}
 }

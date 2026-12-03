@@ -30,7 +30,7 @@ PY_CLEAN
 "$java_home/bin/javac" --release 7 -Xlint:-options \
     -cp "out/apk/classes:$sdk/platforms/android-36/android.jar" \
     -d out/legacy-smoke/classes android-tests/LegacyRuntimeSmoke.java \
-    android-tests/CaptureSurfaceGateTest.java android-tests/CaptureJpegQualityTest.java android-tests/CaptureStoreEventsTest.java android-tests/CapturePipelineTest.java android-tests/CapturePairCompletionTest.java android-tests/LegacyDcfPredictionTest.java android-tests/CaptureReceiptPipelineTest.java android-tests/CaptureMemoryMapTest.java android-tests/CaptureStoreRpcTest.java android-tests/IndexedStoreTest.java android-tests/PhotoIndexTest.java android-tests/CaptureStartupErrorTest.java android-tests/DevelopingPreviewTest.java android-tests/JpegTailTest.java android-tests/ShutterConfirmationTest.java android-tests/ManualExposureTest.java android-tests/JpegPreviewTest.java android-tests/PhotoDeleteTargetTest.java android-tests/CaptureGeometryTest.java
+    android-tests/CaptureSurfaceGateTest.java android-tests/CaptureJpegQualityTest.java android-tests/CaptureStoreEventsTest.java android-tests/CapturePipelineTest.java android-tests/CapturePairCompletionTest.java android-tests/LegacyDcfPredictionTest.java android-tests/CaptureReceiptPipelineTest.java android-tests/CaptureMemoryMapTest.java android-tests/CaptureStoreRpcTest.java android-tests/IndexedStoreTest.java android-tests/PhotoIndexTest.java android-tests/CaptureStartupErrorTest.java android-tests/DevelopingPreviewTest.java android-tests/JpegTailTest.java android-tests/ShutterConfirmationTest.java android-tests/ManualExposureTest.java android-tests/ViewfinderControlsTest.java android-tests/WhiteBalanceShiftTest.java android-tests/ExposureOptionsTest.java android-tests/JpegPreviewTest.java android-tests/PhotoDeleteTargetTest.java android-tests/CaptureGeometryTest.java android-tests/LutScanIndexTest.java android-tests/LutCategoryTest.java android-tests/LibraryHomeTest.java android-tests/UiMotionTest.java android-tests/PanelMotionTest.java android-tests/PhotoHudMotionTest.java android-tests/HistogramTest.java android-tests/HistogramGraphicsTest.java
 find out/legacy-smoke/classes -name '*.class' > out/legacy-smoke/classes.txt
 "$java_home/bin/jar" cf out/legacy-smoke/app-classes.jar -C out/apk/classes .
 "$java_home/bin/java" -cp "$sdk/build-tools/36.0.0/lib/d8.jar" com.android.tools.r8.D8 \
@@ -55,11 +55,15 @@ import sys
 apk=sys.argv[1]
 lines=['#!/system/bin/sh','set -e','export CLASSPATH=/data/local/tmp/legacy-smoke.jar:'+apk,
        'app_process -Xmx24m -Djava.library.path=/data/data/io.github.englandlobster.lutcamera/lib /system/bin io.github.englandlobster.lutcamera.LegacyRuntimeSmoke /mnt/sdcard/SONYLUT/LIBRARY']
-for suite in ['CaptureSurfaceGateTest','CaptureJpegQualityTest','CaptureStoreEventsTest','CapturePipelineTest','CapturePairCompletionTest','LegacyDcfPredictionTest','CaptureReceiptPipelineTest','CaptureStoreRpcTest','IndexedStoreTest','PhotoIndexTest','CaptureStartupErrorTest','DevelopingPreviewTest','JpegTailTest','ShutterConfirmationTest','ManualExposureTest','JpegPreviewTest','PhotoDeleteTargetTest','CaptureGeometryTest']:
+for suite in ['CaptureSurfaceGateTest','CaptureJpegQualityTest','CaptureStoreEventsTest','CapturePipelineTest','CapturePairCompletionTest','LegacyDcfPredictionTest','CaptureReceiptPipelineTest','CaptureStoreRpcTest','IndexedStoreTest','PhotoIndexTest','CaptureStartupErrorTest','DevelopingPreviewTest','JpegTailTest','ShutterConfirmationTest','ManualExposureTest','WhiteBalanceShiftTest','ExposureOptionsTest','JpegPreviewTest','PhotoDeleteTargetTest','CaptureGeometryTest','LutScanIndexTest','LutCategoryTest','LibraryHomeTest','UiMotionTest','PanelMotionTest','HistogramTest','HistogramGraphicsTest']:
     lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.'+suite+' /data/local/tmp')
+# FAVS.DAT / RECENT.DAT replacement on the emulator's vfat card, as on the camera SD card.
+lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.LutCategoryTest /mnt/sdcard')
 for action in ['--write-fence','--read-fence']:
     lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.CaptureStoreRpcTest '+action+' /data/local/tmp/lut-store-fence-test')
 lines.append('app_process -Xmx24m -Djava.io.tmpdir=/data/local/tmp /system/bin io.github.englandlobster.lutcamera.CaptureMemoryMapTest /data/local/tmp/lut-map-fixtures')
+# The real PhotoHud drawn frame by frame: capture overlay motion, 0 allocations, settled = motion off.
+lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.PhotoHudMotionTest /data/local/tmp/hud-motion')
 lines.append('echo PASS_ALL_API10_SUITES')
 Path('out/legacy-smoke/run.sh').write_text('\n'.join(lines)+'\n')
 PY_RUNNER

@@ -15,7 +15,7 @@ public final class ManualExposureTest {
     static final List<String> SHUTTERS=Arrays.asList("1/4000","1/2000","1/1000","1/500","1/250","1/125","1/60","1/30");
     static class Camera implements ManualExposure.Driver,FocusControls.Driver {
         final Map<String,String> values=new LinkedHashMap<String,String>();
-        boolean ignoreIso,ignoreWb;int writes;final StringBuilder scenes=new StringBuilder();
+        boolean ignoreIso,ignoreWb;int writes,isoSets;final StringBuilder scenes=new StringBuilder();
         /** The A6300 ignores absolute aperture/shutter writes (2026-11-12);
          * only the increment/decrement steps move them. */
         boolean acceptAbsolute;
@@ -97,7 +97,7 @@ public final class ManualExposureTest {
             stepped(new LinkedHashMap<String,String>(values));int i=SHUTTERS.indexOf(manualShutter);
             manualShutter=SHUTTERS.get(Math.max(0,Math.min(SHUTTERS.size()-1,i-d)));publish();
         }
-        public void setIso(int iso){if(!ignoreIso)values.put("iso-sensitivity",Integer.toString(iso));}
+        public void setIso(int iso){isoSets++;if(!ignoreIso)values.put("iso-sensitivity",Integer.toString(iso));}
         /** Areas the camera refuses, and a body that ignores the point keys. */
         final java.util.Set<String> rejectAreas=new java.util.HashSet<String>();boolean ignorePoint,dropPointOnAreaChange;
         public void setFocusArea(String area,int x,int y){

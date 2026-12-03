@@ -109,7 +109,7 @@ final class ControlLayout {
             if(text.length()>0)text.append(" · ");
             text.append(names[i]).append(' ').append(label(action));
         }
-        if(shared(mode))text.append(" · 中键切换");
+        if(shared(mode))text.append(" · ● 切换");
         return text.toString();
     }
     /** A6300: DIAL1 top dial, DIAL2 control wheel. A7: DIAL1/DIAL2 front/rear

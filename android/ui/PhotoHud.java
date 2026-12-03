@@ -2,16 +2,94 @@ package io.github.englandlobster.lutcamera;
 
 import android.content.Context;
 import android.graphics.*;
+import android.os.Debug;
+import android.os.Handler;
 import android.view.View;
 import android.os.SystemClock;
 
-/** Overlay only: never takes space away from the image or viewfinder. */
+/** Overlay only: never takes space away from the image or viewfinder.
+ *
+ * Motion (PanelMotion on UiMotion): the list card enters from the right, its
+ * highlight slides and its rows glide, the white balance shift dot slides
+ * between cells and the review's 原片 / LUT 成片 block slides. Callers set the
+ * fields and call update() as before; onDraw compares what it is asked to
+ * show with what it showed and animates from there. A key's frame is a full
+ * redraw; animation frames redraw only the moving area and allocate nothing.
+ * Frames run on a Handler only while something moves and the host says the
+ * screen is steady; finishMotion() lands everything (shutter keys, mode
+ * changes, pause). Never animated: shutter and focus feedback, the AF point,
+ * the readouts, the histogram, the grid, the developing page and the photos. */
 final class PhotoHud extends View {
+    /** Whether animations may run right now (no capture, no preview
+     * transition, not leaving). Asked on every frame; null: always. */
+    interface Steady {boolean steady();}
+    Steady steady;
+    /** Names this overlay in the motion diagnostics. */
+    String screen="capture";
+    private final PanelMotion motion=new PanelMotion();
+    private final PanelMotion.Layout layout=new PanelMotion.Layout();
+    private final Handler frames=new Handler();
+    private boolean ticking,probe;
+    private int probeFrameAllocs;
+    /** Tests drive the clock and the frames themselves: uptime in ms, or -1. */
+    long testClock=-1;
+    private final Rect clip=new Rect(),moving=new Rect();
+    private final Runnable tick=new Runnable(){public void run(){
+        ticking=false;
+        if(!drivable()||steady!=null&&!steady.steady()){finishMotion();return;}
+        if(motionFrame(moving,SystemClock.uptimeMillis()))invalidate(moving);else invalidate();
+    }};
+    private final Runnable report=new Runnable(){public void run(){
+        String run="kind="+PanelMotion.KINDS[motion.lastKind]+" frames="+motion.lastFrames+" avg_ms="+motion.lastAverage+" max_ms="+motion.lastMax+" full_ms="+motion.lastFull;
+        android.util.Log.i("LutUI","motion_settled screen="+screen+" "+run+(probe?" frame_allocs="+probeFrameAllocs:""));
+        probeFrameAllocs=0;
+        // Motion switched itself off for this session: say so in the journal at once.
+        if(motion.takeDegraded()){
+            android.util.Log.w("LutUI","motion_degraded screen="+screen+" "+run);
+            SupportDiagnostics.event("ui_motion_degraded","screen="+screen+" last_"+run+" "+motion.summary());
+        }
+    }};
+    /** 界面动效 off: every change is drawn at once and no frame is scheduled. */
+    void motion(boolean enabled){motion.enabled(enabled);if(!enabled)finishMotion();}
+    /** Lands every animation and removes the frame timer. Cheap when nothing moves. */
+    void finishMotion(){frames.removeCallbacks(tick);ticking=false;if(motion.finish())invalidate();}
+    boolean motionActive(){return motion.active();}
+    boolean motionDegraded(){return motion.degraded();}
+    /** Writes this session's motion statistics to the diagnostic journal
+     * (one line, only when something was animated) and starts them again. */
+    void logMotion(){
+        if(!motion.hasRuns())return;
+        SupportDiagnostics.event("ui_motion","screen="+screen+" "+motion.summary());motion.resetStatistics();
+    }
+    /** Test builds: count onDraw allocations in animation frames and the
+     * frame that settles them (logcat motion_settled frame_allocs=). */
+    void probeAllocations(){probe=true;Debug.startAllocCounting();}
+    int takeFrameAllocations(){int n=probeFrameAllocs;probeFrameAllocs=0;return n;}
+    private boolean drivable(){return attached&&getVisibility()==VISIBLE&&getWindowVisibility()==VISIBLE;}
+    /** The frame to draw at now: true with the area to redraw while things
+     * are in flight, false for a full redraw. The frame that settles is a
+     * full one: partial frames clip anti-aliased shapes under and beside the
+     * card (grid lines, chips), and the picture at rest must not depend on
+     * that. */
+    boolean motionFrame(Rect out,long now){return motion.movingAt(now)&&motionDirty(out);}
+    /** The area an animation frame redraws, in view pixels. False: nothing moves. */
+    boolean motionDirty(Rect out){
+        float scale=getHeight()/480f;
+        if(scale<=0||!motion.dirty())return false;
+        float sx=scale/pixelAspect;
+        out.set((int)Math.floor(motion.dirtyLeft*sx)-1,(int)Math.floor(motion.dirtyTop*scale)-1,(int)Math.ceil(motion.dirtyRight*sx)+1,(int)Math.ceil(motion.dirtyBottom*scale)+1);
+        return true;
+    }
     private static final String[] PROCESSING_LABELS={"拍摄","显影","调色","保存"};
     String mode="loading",name="LUT Camera",detail="正在准备拍摄",footer="",progress="",tag="";
     CaptureProgress.Stage processingStage=CaptureProgress.Stage.CAPTURE;
     boolean liveInfoVisible=true;
     String liveExposure="",liveCompensation="+0.0 EV",qualityLabel="",liveMode="P",liveIso="",liveWhiteBalance="";
+    /** Active white balance shift ("A2 G1") over the WB readout; empty at 0,0. */
+    String liveWhiteBalanceShift="";
+    /** White balance shift grid {ab, gm, abMin, abMax, gmMin, gmMax} while it
+     * is open, drawn in place of the list; null otherwise. */
+    int[] shiftGrid;
     /** Viewfinder list: ISO/WB choices or focus settings. Null when closed. */
     String panelTitle;String[] panelRows,panelValues;int panelSelected;String panelHint="";
     /** Gallery only: the panel also draws outside live view (delete confirmation). */
@@ -27,6 +105,14 @@ final class PhotoHud extends View {
     static final int FOCUS_NONE=0,FOCUS_LOCKED=1,FOCUS_FAILED=2;
     static final int GREEN=0xff4cd964;
     int focusState;java.util.List<int[]> focusFrames=new java.util.ArrayList<int[]>();
+    /** Luminance histograms: Sony's live analysis (before the LUT) and the
+     * review image on screen (graded or original). Drawn at the lower left,
+     * above the hint row, while the setting is on and information is shown. */
+    boolean histogramEnabled;
+    final LumaHistogram liveHistogram=new LumaHistogram(),reviewHistogram=new LumaHistogram();
+    private final RectF histogramBox=new RectF();private final Rect histogramDirty=new Rect();
+    /** Redraws only the histogram box once it has been drawn. */
+    void histogramChanged(){if(histogramDirty.isEmpty())invalidate();else invalidate(histogramDirty);}
     CaptureReadout readout=new CaptureReadout();
     private String liveHint="",settingsNotice="";
     private final Runnable clearSettingsNotice=new Runnable(){public void run(){settingsNotice="";invalidate();}};
@@ -57,6 +143,10 @@ final class PhotoHud extends View {
         animationQueued=true;postDelayed(animateDeveloping,Math.max(0,DevelopTimeline.FRAME_MS-(SystemClock.uptimeMillis()-lastDevelopFrameAt)));
     }
     private final RectF frame=new RectF();
+    /** Draw-time scratch: no allocation per rounded box on API 10. */
+    private final RectF box=new RectF(),shiftBox=new RectF();
+    private LinearGradient abGradient,gmGradient;
+    private RectF box(float l,float t,float r,float b){box.set(l,t,r,b);return box;}
     private final Runnable clearLiveHint=new Runnable(){public void run(){hideLiveHint();}};
     private final Runnable animateDeveloping=new Runnable(){public void run(){
         animationQueued=false;if(!processingVisible())return;
@@ -75,9 +165,12 @@ final class PhotoHud extends View {
     /** Review: whether an original exists to compare against. */
     boolean hasOriginal=true;
     boolean original;float pixelAspect=1;private final Paint p=new Paint(3);
-    PhotoHud(Context context){super(context);p.setTypeface(UiFont.get(context));}
+    PhotoHud(Context context){super(context);p.setTypeface(UiFont.get(context));
+        // The outlined viewfinder text sets round joins; set here as well, so the
+        // AF and focus frames have the same corners in the first draw as in every later one.
+        p.setStrokeJoin(Paint.Join.ROUND);}
     void update(){
-        if(!mode.equals(lastMode)){fullFramePending=true;lastMode=mode;}
+        if(!mode.equals(lastMode)){fullFramePending=true;lastMode=mode;finishMotion();}
         if(processingVisible())requestDevelopFrame();
         else{stopAnimation();invalidate();}
     }
@@ -85,15 +178,25 @@ final class PhotoHud extends View {
     void showPersistentLiveHint(String value){removeCallbacks(clearLiveHint);liveHint=value;invalidate();}
     void hideLiveHint(){removeCallbacks(clearLiveHint);liveHint="";invalidate();}
     @Override protected void onAttachedToWindow(){super.onAttachedToWindow();attached=true;fullFramePending=true;update();}
-    @Override protected void onVisibilityChanged(View changed,int visibility){super.onVisibilityChanged(changed,visibility);if(changed==this){fullFramePending=true;update();}}
-    @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);fullFramePending=true;update();}
+    @Override protected void onVisibilityChanged(View changed,int visibility){super.onVisibilityChanged(changed,visibility);if(changed==this){fullFramePending=true;finishMotion();update();}}
+    @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);fullFramePending=true;finishMotion();update();}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);fullFramePending=true;update();}
-    @Override protected void onDetachedFromWindow(){attached=false;endDeveloping();removeCallbacks(clearLiveHint);super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){attached=false;endDeveloping();finishMotion();frames.removeCallbacks(report);removeCallbacks(clearLiveHint);super.onDetachedFromWindow();}
     private void chip(Canvas c,String value,float x,float y,float maxWidth,int size,boolean alignRight){
         String label=fit(value,maxWidth-20,size);float width=p.measureText(label)+20;
         float left=alignRight?x-width:x;
-        p.setColor(0x900d1114);c.drawRoundRect(new RectF(left,y,left+width,y+32),5,5,p);
+        p.setColor(0x900d1114);c.drawRoundRect(box(left,y,left+width,y+32),5,5,p);
         text(c,label,left+10,y+22,size,CameraPage.TEXT);
+    }
+    // Readout texts are rebuilt only when their numbers change, not per frame.
+    private int batteryShown=-2,shutterNumeratorShown=-1,shutterDenominatorShown=-1,apertureShown=-1,autoIsoShown=-1;
+    private String batteryText="--%",shutterText="--",apertureText="F--",isoText="ISO AUTO";
+    private void readouts(){
+        CaptureReadout r=readout;
+        if(r.shutterNumerator!=shutterNumeratorShown||r.shutterDenominator!=shutterDenominatorShown){
+            shutterNumeratorShown=r.shutterNumerator;shutterDenominatorShown=r.shutterDenominator;shutterText=r.shutterText();}
+        if(r.aperture!=apertureShown){apertureShown=r.aperture;apertureText=r.apertureText();}
+        if(r.autoIso!=autoIsoShown){autoIsoShown=r.autoIso;isoText=r.isoText();}
     }
     private void battery(Canvas c,float x,float y){
         int color=readout.battery>=0&&readout.battery<=15?CameraPage.ERROR:CameraPage.TEXT;
@@ -101,12 +204,19 @@ final class PhotoHud extends View {
         p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.5f);
         c.drawRect(x,y,x+24,y+13,p);p.setStyle(Paint.Style.FILL);c.drawRect(x+24,y+4,x+27,y+9,p);
         if(readout.battery>0)c.drawRect(x+3,y+3,x+3+18*readout.battery/100f,y+10,p);
-        String label=readout.battery<0?"--%":readout.battery+"%";
+        if(readout.battery!=batteryShown){batteryShown=readout.battery;batteryText=readout.battery<0?"--%":readout.battery+"%";}
+        String label=batteryText;
         text(c,label,x+35,y+13,17,color);
         if(readout.charging)text(c,"+",x-12,y+13,16,CameraPage.ACCENT);
     }
+    /** Drawing inside the list card: one fill pass per text (the card is
+     * dark, the outline is only for text on the bare viewfinder), faded with
+     * the entering card. */
+    private boolean card;private int cardAlpha=255;
+    private int faded(int color){return UiDraw.alpha(color,cardAlpha);}
     private void label(Canvas c,String value,float x,float y,int size,int color,Paint.Align align){
         p.setTextAlign(align);p.setTextSize(size);
+        if(card){p.setStyle(Paint.Style.FILL);p.setColor(faded(color));c.drawText(value,x,y,p);return;}
         if(mode.equals("live")){
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.5f);p.setStrokeJoin(Paint.Join.ROUND);p.setColor(0xe0000000);
             c.drawText(value,x,y,p);p.setStyle(Paint.Style.FILL);
@@ -116,7 +226,9 @@ final class PhotoHud extends View {
     private void text(Canvas c,String value,float x,float y,int size,int color){label(c,value,x,y,size,color,Paint.Align.LEFT);}
     private void right(Canvas c,String value,float x,float y,int size,int color){label(c,value,x,y,size,color,Paint.Align.RIGHT);}
     private void center(Canvas c,String value,float x,float y,int size,int color){label(c,value,x,y,size,color,Paint.Align.CENTER);}
-    private String fit(String s,float width,int size){p.setTextSize(size);if(p.measureText(s)<=width)return s;return s.substring(0,p.breakText(s,true,Math.max(0,width-p.measureText("…")),null))+"…";}
+    private final UiDraw.Fit fits=new UiDraw.Fit();
+    /** Shortened once and reused while the text stays (UiDraw.Fit). */
+    private String fit(String s,float width,int size){return fits.fit(p,s,width,size);}
     private void developing(Canvas c,float w){
         float center=w/2,fw=Math.min(450,w-96),fh=fw*2/3,left=center-fw/2,top=77;
         frame.set(left,top,left+fw,top+fh);
@@ -142,18 +254,21 @@ final class PhotoHud extends View {
         right(c,progress,w-28,409,17,CameraPage.ACCENT);
     }
     /** The 3:2 capture frame as shown full-height in the native finder. */
+    private final RectF imageBox=new RectF();
     private RectF imageFrame(float w){
         float h=Math.min(480,w*2/3),iw=h*3/2;
-        return new RectF((w-iw)/2,(480-h)/2,(w+iw)/2,(480+h)/2);
+        imageBox.set((w-iw)/2,(480-h)/2,(w+iw)/2,(480+h)/2);return imageBox;
     }
+    private CompositionGrid linesOf;private float[][] gridLines=new float[0][];
     /** Thin light lines with a dark edge so they read on bright and dark scenes. */
     private void grid(Canvas c,float w){
-        float[][] lines=grid.lines();if(lines.length==0)return;
+        if(grid!=linesOf){linesOf=grid;gridLines=grid.lines();}
+        float[][] lines=gridLines;if(lines.length==0)return;
         RectF f=imageFrame(w);
         p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.BUTT);
         for(int pass=0;pass<2;pass++){
             p.setStrokeWidth(pass==0?3:1.2f);p.setColor(pass==0?0x50000000:0xb0ffffff);
-            for(float[] l:lines)c.drawLine(f.left+l[0]*f.width(),f.top+l[1]*f.height(),f.left+l[2]*f.width(),f.top+l[3]*f.height(),p);
+            for(int i=0;i<lines.length;i++){float[] l=lines[i];c.drawLine(f.left+l[0]*f.width(),f.top+l[1]*f.height(),f.left+l[2]*f.width(),f.top+l[3]*f.height(),p);}
         }
         p.setStyle(Paint.Style.FILL);
     }
@@ -171,7 +286,7 @@ final class PhotoHud extends View {
         if(focusState==FOCUS_LOCKED){
             RectF f=imageFrame(w);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
-            for(int[] r:focusFrames){
+            for(int i=0;i<focusFrames.size();i++){int[] r=focusFrames.get(i);
                 float l=f.left+(r[0]+1000)*f.width()/2000f,t=f.top+(r[1]+1000)*f.height()/2000f;
                 float rr=f.left+(r[2]+1000)*f.width()/2000f,b=f.top+(r[3]+1000)*f.height()/2000f;
                 p.setColor(0xc0000000);c.drawRect(l-1,t-1,rr+1,b+1,p);
@@ -184,77 +299,199 @@ final class PhotoHud extends View {
             chip(c,"对焦失败",12,412,112,16,false);
         }
     }
-    private void panel(Canvas c,float w){
-        int rows=panelRows.length,visible=Math.min(rows,7);
-        int first=Math.max(0,Math.min(rows-visible,panelSelected-visible/2));
-        float pw=Math.min(300,w-40),left=w-pw-20,top=74,rowH=38,height=50+visible*rowH+(panelHint.length()>0?30:8);
-        p.setStyle(Paint.Style.FILL);p.setColor(0xe60d1114);c.drawRoundRect(new RectF(left,top,left+pw,top+height),8,8,p);
-        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(CameraPage.LINE);c.drawRoundRect(new RectF(left+.5f,top+.5f,left+pw-.5f,top+height-.5f),8,8,p);
-        p.setStyle(Paint.Style.FILL);
-        text(c,fit(panelTitle==null?"":panelTitle,pw-32,17),left+16,top+30,17,CameraPage.ACCENT);
-        for(int i=0;i<visible;i++){
-            int index=first+i;boolean focus=index==panelSelected;float y=top+44+i*rowH;
-            if(focus){p.setColor(CameraPage.FOCUS);c.drawRoundRect(new RectF(left+8,y,left+pw-8,y+rowH-4),6,6,p);
-                p.setColor(CameraPage.ACCENT);c.drawRect(left+8,y+8,left+11,y+rowH-12,p);}
-            String value=panelValues==null?"":panelValues[index];
-            text(c,fit(panelRows[index],value.length()>0?pw*0.45f:pw-48,18),left+20,y+25,18,focus?CameraPage.TEXT:CameraPage.MUTED);
-            if(value.length()>0)right(c,fit(focus?"← "+value+" →":value,pw*0.5f,17),left+pw-18,y+25,17,focus?CameraPage.ACCENT:CameraPage.MUTED);
+    /** Lower left, clear of the hint chip (y 390) and focus marks (y 412+). */
+    private void histogram(Canvas c,LumaHistogram h,float left,float bottom,float scale){
+        if(!histogramEnabled||!h.valid())return;
+        float top=bottom-HistogramGraphics.HEIGHT;
+        HistogramGraphics.draw(c,p,histogramBox,h,left,top);
+        float sx=scale/pixelAspect;
+        histogramDirty.set((int)Math.floor(left*sx)-2,(int)Math.floor(top*scale)-2,
+            (int)Math.ceil((left+HistogramGraphics.WIDTH)*sx)+2,(int)Math.ceil(bottom*scale)+2);
+    }
+    // The card's texts, cut to its width once per content, not per frame.
+    private String[] rowsPrepared,valuesPrepared,rowText=new String[0],valueText=new String[0],valueFocusText=new String[0];
+    private String titlePrepared,hintPrepared,titleText="",hintText="",positionText="",shiftText="";
+    private float widthPrepared=-1;private int positionAt=-1,positionOf=-1,shiftAb=Integer.MIN_VALUE,shiftGm=Integer.MIN_VALUE;
+    private void preparePanel(float pw){
+        if(panelRows==rowsPrepared&&panelValues==valuesPrepared&&panelTitle==titlePrepared&&panelHint==hintPrepared&&pw==widthPrepared)return;
+        rowsPrepared=panelRows;valuesPrepared=panelValues;titlePrepared=panelTitle;hintPrepared=panelHint;widthPrepared=pw;
+        int n=panelRows==null?0:panelRows.length;
+        if(rowText.length!=n){rowText=new String[n];valueText=new String[n];valueFocusText=new String[n];}
+        for(int i=0;i<n;i++){
+            String value=panelValues==null?"":panelValues[i];
+            rowText[i]=fit(panelRows[i],value.length()>0?pw*0.45f:pw-48,18);
+            valueText[i]=value.length()>0?fit(value,pw*0.5f,17):"";
+            valueFocusText[i]=value.length()>0?fit("← "+value+" →",pw*0.5f,17):"";
         }
-        if(rows>visible)right(c,(panelSelected+1)+"/"+rows,left+pw-16,top+30,14,CameraPage.MUTED);
-        if(panelHint.length()>0)text(c,fit(panelHint,pw-32,14),left+16,top+height-12,14,CameraPage.MUTED);
+        titleText=fit(panelTitle==null?"":panelTitle,pw-32,17);
+        hintText=panelHint.length()>0?fit(panelHint,pw-32,14):"";
+    }
+    /** "3 / 12", as on the home screen. */
+    private String position(int at,int of){if(at!=positionAt||of!=positionOf){positionAt=at;positionOf=of;positionText=(at+1)+" / "+of;}return positionText;}
+    static final int CARD=0xe6181e22;
+    /** The card behind a list or the shift grid: home screen panel colour, 90 % over the viewfinder. */
+    private void cardBox(Canvas c,PanelMotion.Layout l){
+        p.setStyle(Paint.Style.FILL);p.setColor(faded(CARD));c.drawRoundRect(box(l.left,l.top,l.right,l.bottom),PanelMotion.RADIUS,PanelMotion.RADIUS,p);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(faded(CameraPage.LINE));c.drawRoundRect(box(l.left+.5f,l.top+.5f,l.right-.5f,l.bottom-.5f),PanelMotion.RADIUS,PanelMotion.RADIUS,p);
+        p.setStyle(Paint.Style.FILL);
+    }
+    /** A list card: ISO, white balance, shooting settings, options, delete confirmation. */
+    private void panel(Canvas c){
+        PanelMotion.Layout l=layout;int rows=panelRows.length,visible=l.visible,first=PanelMotion.windowStart(panelSelected,rows);
+        float shift=motion.enterShift();
+        c.save();if(shift!=0)c.translate(shift,0);
+        card=true;cardAlpha=motion.enterAlpha();
+        cardBox(c,l);
+        text(c,titleText,l.left+16,l.top+30,17,CameraPage.ACCENT);
+        if(rows>visible)right(c,position(panelSelected,rows),l.right-16,l.top+30,14,CameraPage.MUTED);
+        // Highlight and rows stay inside the rows' viewport while they slide.
+        c.save();c.clipRect(l.left+2,l.rowsTop-2,l.right-2,l.rowsBottom);
+        UiMotion.MorphRect f=motion.focus.current;
+        if(rows>0)UiDraw.focus(c,p,box,f.x,f.y,f.width,f.height,f.radius,255,cardAlpha);
+        float offset=motion.scroll();int extra=offset==0?0:(int)Math.ceil(Math.abs(offset)/PanelMotion.Layout.ROW_PITCH);
+        int from=Math.max(0,first-extra),to=Math.min(rows,first+visible+extra);
+        for(int i=from;i<to;i++){
+            float y=l.rowTop(i-first)+offset;if(y>=l.rowsBottom||y+PanelMotion.Layout.ROW_PITCH<=l.rowsTop-2)continue;
+            boolean focus=i==panelSelected;
+            text(c,rowText[i],l.left+20,y+25,18,focus?CameraPage.TEXT:CameraPage.MUTED);
+            String value=focus?valueFocusText[i]:valueText[i];
+            if(value.length()>0)right(c,value,l.right-18,y+25,17,focus?CameraPage.ACCENT:CameraPage.MUTED);
+        }
+        c.restore();
+        if(hintText.length()>0)text(c,hintText,l.left+16,l.bottom-12,14,CameraPage.MUTED);
+        card=false;cardAlpha=255;c.restore();
+    }
+    /** Sony's A-B / G-M grid: G at the top, M at the bottom, B left, A right. */
+    private void shiftPanel(Canvas c){
+        PanelMotion.Layout l=layout;int ab=shiftGrid[0],gm=shiftGrid[1],abMin=shiftGrid[2],gmMin=shiftGrid[4];
+        int cols=Math.max(1,shiftGrid[3]-abMin+1),rows=Math.max(1,shiftGrid[5]-gmMin+1);
+        float cell=l.cell,gx=l.gridLeft,gy=l.gridTop,gw=l.gridRight-gx,gh=l.gridBottom-gy,shift=motion.enterShift();
+        c.save();if(shift!=0)c.translate(shift,0);
+        card=true;cardAlpha=motion.enterAlpha();
+        cardBox(c,l);
+        text(c,titleText,l.left+16,l.top+30,17,CameraPage.ACCENT);
+        RectF g=shiftBox;
+        if(abGradient==null||g.left!=gx||g.top!=gy||g.right!=gx+gw||g.bottom!=gy+gh){
+            // Built once per geometry, not on every key's redraw.
+            g.set(gx,gy,gx+gw,gy+gh);
+            abGradient=new LinearGradient(gx,0,gx+gw,0,0x803060ff,0x80ffa020,Shader.TileMode.CLAMP);
+            gmGradient=new LinearGradient(0,gy,0,gy+gh,0x6040e060,0x60e040c0,Shader.TileMode.CLAMP);
+        }
+        p.setStyle(Paint.Style.FILL);p.setColor(faded(0xff000000));
+        p.setShader(abGradient);c.drawRect(g,p);
+        p.setShader(gmGradient);c.drawRect(g,p);
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(faded(0x40ffffff));
+        for(int i=1;i<cols;i++)c.drawLine(gx+i*cell,gy,gx+i*cell,gy+gh,p);
+        for(int i=1;i<rows;i++)c.drawLine(gx,gy+i*cell,gx+gw,gy+i*cell,p);
+        p.setColor(faded(0xb0ffffff));
+        float zx=l.cellX(0-abMin),zy=l.cellY(0-gmMin);
+        c.drawLine(zx,gy,zx,gy+gh,p);c.drawLine(gx,zy,gx+gw,zy,p);
+        p.setColor(faded(CameraPage.LINE));c.drawRect(g,p);
+        // The dot where the animation has it (on its cell once settled).
+        float mx=motion.cursorX(),my=motion.cursorY();
+        p.setStyle(Paint.Style.FILL);p.setColor(faded(0xe0000000));c.drawCircle(mx,my,cell*.55f+2,p);
+        p.setColor(faded(CameraPage.ACCENT));c.drawCircle(mx,my,cell*.55f,p);
+        center(c,"G",gx+gw/2,gy-6,15,CameraPage.TEXT);center(c,"M",gx+gw/2,gy+gh+17,15,CameraPage.TEXT);
+        right(c,"B",gx-8,gy+gh/2+6,15,CameraPage.TEXT);text(c,"A",gx+gw+8,gy+gh/2+6,15,CameraPage.TEXT);
+        if(ab!=shiftAb||gm!=shiftGm){shiftAb=ab;shiftGm=gm;shiftText=new WhiteBalanceShift.Value(ab,gm).readout();}
+        center(c,shiftText,(l.left+l.right)/2,gy+gh+46,17,CameraPage.TEXT);
+        if(hintText.length()>0)text(c,hintText,l.left+16,l.bottom-12,14,CameraPage.MUTED);
+        card=false;cardAlpha=255;c.restore();
+    }
+    /** Review: 原片 | LUT 成片, an amber block under the one on screen. */
+    private void compareSwitch(Canvas c){
+        float x=PanelMotion.TOGGLE_X,y=PanelMotion.TOGGLE_Y,bw=PanelMotion.TOGGLE_WIDTH,bh=PanelMotion.TOGGLE_HEIGHT;
+        int at=motion.toggle();float block=x+bw/2*at/UiMotion.PROGRESS_MAX;
+        p.setStyle(Paint.Style.FILL);p.setColor(0xe0181e22);c.drawRoundRect(box(x,y,x+bw,y+bh),PanelMotion.RADIUS,PanelMotion.RADIUS,p);
+        p.setColor(CameraPage.ACCENT);c.drawRoundRect(box(block,y,block+bw/2,y+bh),PanelMotion.RADIUS,PanelMotion.RADIUS,p);
+        // Dark on the amber block, muted beside it; the colours follow the block.
+        center(c,"原片",x+bw/4,y+24,16,UiMotion.color(CameraPage.BG,CameraPage.MUTED,at));
+        center(c,"LUT 成片",x+bw*3/4,y+24,16,UiMotion.color(CameraPage.MUTED,CameraPage.BG,at));
+    }
+    // 设置变更说明: wrapped once per text and width.
+    private String noticeWrapped;private float noticeWidth=-1;private final String[] noticeLines=new String[4];private int noticeCount;
+    private void wrapNotice(float width){
+        if(settingsNotice==noticeWrapped&&width==noticeWidth)return;
+        noticeWrapped=settingsNotice;noticeWidth=width;noticeCount=0;
+        p.setTextSize(17);String remaining=settingsNotice;
+        while(remaining.length()>0&&noticeCount<noticeLines.length){
+            int count=p.breakText(remaining,true,width,null);if(count<1)break;
+            noticeLines[noticeCount++]=remaining.substring(0,count);remaining=remaining.substring(count);
+        }
     }
     @Override protected void onDraw(Canvas c){float scale=getHeight()/480f;if(scale<=0)return;float w=getWidth()*pixelAspect/scale;
+        long started=SystemClock.uptimeMillis(),now=testClock>=0?testClock:started;int allocations=probe?Debug.getThreadAllocCount():0;
+        // An animation frame redraws part of the view; a key's frame all of it.
+        boolean partial=c.getClipBounds(clip)&&(clip.left>0||clip.top>0||clip.right<getWidth()||clip.bottom<getHeight());
+        boolean processing=mode.equals("processing"),full=processing||mode.equals("loading")||mode.equals("error"),live=mode.equals("live");
+        // What this draw shows, handed to the motion: it slides from what the last draw showed.
+        boolean gridShown=live&&shiftGrid!=null,listShown=!gridShown&&panelRows!=null&&(live||reviewPanel&&!processing);
+        if(steady!=null)motion.steady(steady.steady());
+        if(gridShown){
+            int columns=Math.max(1,shiftGrid[3]-shiftGrid[2]+1),rows=Math.max(1,shiftGrid[5]-shiftGrid[4]+1);
+            layout.grid(w,columns,rows,panelHint.length()>0);preparePanel(layout.right-layout.left);
+            motion.grid(layout,panelTitle,shiftGrid[0]-shiftGrid[2],shiftGrid[1]-shiftGrid[4],now);
+        }else if(listShown){
+            layout.list(w,panelRows.length,panelHint.length()>0);preparePanel(layout.right-layout.left);
+            motion.list(layout,panelTitle,panelSelected,PanelMotion.windowStart(panelSelected,panelRows.length),panelRows.length,now);
+        }else motion.closed();
+        motion.toggle(mode.equals("review")&&hasOriginal,original,now);
+        boolean moves=motion.advance(now);
         c.save();c.scale(scale/pixelAspect,scale);
-        boolean full=mode.equals("processing")||mode.equals("loading")||mode.equals("error");
+        histogramDirty.setEmpty();
         if(full){
+            // Header as on the LUT library's pages (CameraPage): no jump when capture takes over from 「正在准备」.
             p.setColor(CameraPage.BG);c.drawRect(0,0,w,480,p);
-            text(c,"LUT CAMERA",28,36,15,CameraPage.ACCENT);right(c,fit(name,w/2-50,16),w-28,36,16,CameraPage.MUTED);
-            p.setColor(CameraPage.LINE);c.drawRect(28,54,w-28,55,p);
-            if(mode.equals("processing"))developing(c,w);
+            text(c,"LUT CAMERA",28,34,15,CameraPage.ACCENT);right(c,fit(name,w/2-50,15),w-28,34,15,CameraPage.MUTED);
+            p.setColor(CameraPage.LINE);c.drawRect(28,52,w-28,53,p);
+            if(processing)developing(c,w);
             else{
-                text(c,fit(detail,w-72,29),36,194,29,mode.equals("error")?CameraPage.ERROR:CameraPage.TEXT);
+                text(c,fit(detail,w-56,29),28,194,29,mode.equals("error")?CameraPage.ERROR:CameraPage.TEXT);
                 if(mode.equals("error")){
                     p.setTextSize(19);int line=0;
                     for(String paragraph:progress.split("\n",-1)){
                         if(paragraph.length()==0){line++;continue;}
                         while(paragraph.length()>0&&line<6){
-                            int count=p.breakText(paragraph,true,w-72,null);if(count<1)break;
-                            text(c,paragraph.substring(0,count),36,244+line*28,19,CameraPage.TEXT);
+                            int count=p.breakText(paragraph,true,w-56,null);if(count<1)break;
+                            text(c,paragraph.substring(0,count),28,244+line*28,19,CameraPage.TEXT);
                             paragraph=paragraph.substring(count);line++;
                         }
                     }
-                }else text(c,fit(progress,w-72,19),36,244,19,CameraPage.ACCENT);
-                if(!mode.equals("error"))text(c,fit(name,w-72,17),36,286,17,CameraPage.MUTED);
-                text(c,fit(footer,w-72,17),36,443,17,CameraPage.MUTED);
+                }else text(c,fit(progress,w-56,19),28,244,19,CameraPage.ACCENT);
+                if(!mode.equals("error"))text(c,fit(name,w-56,17),28,286,17,CameraPage.MUTED);
+                text(c,fit(footer,w-56,17),28,443,17,CameraPage.MUTED);
             }
-            if(reviewPanel&&panelRows!=null&&!mode.equals("processing"))panel(c,w);
-        }else if(mode.equals("live")){ 
+            if(listShown)panel(c);
+        }else if(live){
             // Camera-style edge readouts, with outlined text instead of
             // full-width bars. The native preview geometry is unchanged.
             grid(c,w);
             if(afVisible)afPoint(c,w);
             focusConfirmation(c,w);
             if(liveInfoVisible){
+                histogram(c,liveHistogram,12,382,scale);
                 text(c,liveMode,14,34,24,CameraPage.ACCENT);
                 text(c,fit(name,w-180,18),48,31,18,CameraPage.TEXT);
                 text(c,fit(qualityLabel,w-180,16),48,55,16,CameraPage.MUTED);
                 battery(c,w-104,17);
-                String[] values={readout.shutterText(),readout.apertureText(),liveIso.length()>0?liveIso:readout.isoText(),
-                    liveCompensation,liveWhiteBalance};
-                float cell=w/values.length;
-                for(int i=0;i<values.length;i++)center(c,fit(values[i],cell-16,21),cell*(i+.5f),463,21,CameraPage.TEXT);
+                readouts();
+                float cell=w/5;
+                center(c,fit(shutterText,cell-16,21),cell*.5f,463,21,CameraPage.TEXT);
+                center(c,fit(apertureText,cell-16,21),cell*1.5f,463,21,CameraPage.TEXT);
+                center(c,fit(liveIso.length()>0?liveIso:isoText,cell-16,21),cell*2.5f,463,21,CameraPage.TEXT);
+                center(c,fit(liveCompensation,cell-16,21),cell*3.5f,463,21,CameraPage.TEXT);
+                center(c,fit(liveWhiteBalance,cell-16,21),cell*4.5f,463,21,CameraPage.TEXT);
+                if(liveWhiteBalanceShift.length()>0)center(c,fit(liveWhiteBalanceShift,cell-16,16),cell*4.5f,438,16,CameraPage.ACCENT);
             }
             if(settingsNotice.length()>0){
-                p.setTextSize(17);String remaining=settingsNotice;int line=0;
-                while(remaining.length()>0&&line<4){
-                    int count=p.breakText(remaining,true,w-72,null);if(count<1)break;
-                    chip(c,remaining.substring(0,count),24,78+line*30,w-48,17,false);
-                    remaining=remaining.substring(count);line++;
-                }
-                chip(c,"仅本次拍摄生效，退出后恢复",24,78+line*30,w-48,16,false);
+                wrapNotice(w-72);
+                for(int line=0;line<noticeCount;line++)chip(c,noticeLines[line],24,78+line*30,w-48,17,false);
+                chip(c,"仅本次拍摄生效，退出后恢复",24,78+noticeCount*30,w-48,16,false);
             }
             if(writing.length()>0)chip(c,writing,w-12,64,w/2,16,true);
-            if(panelRows!=null)panel(c,w);
+            if(gridShown)shiftPanel(c);
+            else if(listShown)panel(c);
             if(liveHint.length()>0)chip(c,liveHint,12,390,w-24,16,false);
         }else{
             boolean hasDetail=detail.length()>0,hasTag=tag.length()>0;
@@ -262,19 +499,22 @@ final class PhotoHud extends View {
             if(hasDetail||footer.length()>0)c.drawRect(0,hasDetail?392:436,w,480,p);
             text(c,"LUT",24,25,13,CameraPage.ACCENT);text(c,fit(name,w-(hasTag?230:48),21),24,51,21,CameraPage.TEXT);
             if(hasTag)right(c,fit(tag,180,18),w-24,41,18,CameraPage.ACCENT);
+            if(mode.equals("review"))histogram(c,reviewHistogram,24,(hasDetail?392:footer.length()>0?436:480)-12,scale);
             if(hasDetail)text(c,fit(detail,w-48,18),24,424,18,CameraPage.TEXT);
             text(c,fit(footer,w-48,15),24,hasDetail?456:463,15,CameraPage.MUTED);
-            if(mode.equals("review")&&hasOriginal){
-                float x=24,y=78,bw=184,bh=35;
-                p.setColor(0xe0181e22);c.drawRoundRect(new RectF(x,y,x+bw,y+bh),6,6,p);
-                p.setColor(original?0xff4a5155:0x00000000);c.drawRoundRect(new RectF(x,y,x+bw/2,y+bh),6,6,p);
-                p.setColor(original?0x00000000:CameraPage.ACCENT);c.drawRoundRect(new RectF(x+bw/2,y,x+bw,y+bh),6,6,p);
-                center(c,"原片",x+bw/4,y+24,16,original?CameraPage.TEXT:CameraPage.MUTED);
-                center(c,"LUT 成片",x+bw*3/4,y+24,16,original?CameraPage.MUTED:CameraPage.BG);
-            }
+            if(mode.equals("review")&&hasOriginal)compareSwitch(c);
             if(writing.length()>0)chip(c,writing,w-12,72,w/2,16,true);
-            if(reviewPanel&&panelRows!=null)panel(c,w);
+            if(listShown)panel(c);
         }
         c.restore();
+        // Frame clock: one delayed tick per drawn frame, only while something moves.
+        int cost=(int)(SystemClock.uptimeMillis()-started);
+        // Probe: allocations while drawing an animation frame or the full frame that settles a flight.
+        if(probe&&(partial||!moves&&motion.flying()))probeFrameAllocs+=Debug.getThreadAllocCount()-allocations;
+        if(motion.frame(moves,cost,partial))frames.post(report);
+        if(moves&&testClock<0){
+            if(!drivable())finishMotion();
+            else if(!ticking){ticking=true;frames.postDelayed(tick,cost>=16?4:20-cost);}
+        }
     }
 }

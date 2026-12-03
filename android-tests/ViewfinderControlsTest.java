@@ -12,15 +12,22 @@ public final class ViewfinderControlsTest {
     static final ManualExposure.Mode P=ManualExposure.Mode.P,A=ManualExposure.Mode.A,S=ManualExposure.Mode.S,M=ManualExposure.Mode.M;
 
     static class Host implements ViewfinderControls.Host {
-        int changed,wb,moved,grids;String hint="";String failure;CompositionGrid grid;
-        /** The Activity previews at once or after a pause; hold models the pause. */
-        ViewfinderControls controls;boolean hold;
-        public void selectionMoved(){moved++;if(!hold&&controls!=null)controls.applySelection();}
+        int changed,wb,moved,soon,settled,grids,histograms;String hint="";String failure;CompositionGrid grid;Boolean histogram;
+        /** The Activity's looper: 1 = flush after the input pause, 2 = flush
+         * after the next frame, 0 = nothing scheduled. Without hold every key
+         * is followed by a pause (the write runs before the next key). */
+        ViewfinderControls controls;boolean hold;int scheduled;
+        public void selectionMoved(){moved++;scheduled=1;if(!hold)idle();}
+        public void writeSoon(){soon++;scheduled=2;if(!hold)idle();}
+        public void writeSettled(){settled++;scheduled=0;}
+        /** The scheduled flush runs (input paused / frame drawn). */
+        void idle(){if(scheduled!=0&&controls!=null){scheduled=0;controls.flush();}}
         public void changed(){changed++;}
         public void hint(String text){hint=text;}
         public void failed(String where,Exception error){failure=where+" "+error;}
         public void whiteBalanceChanged(){wb++;}
         public void gridChanged(CompositionGrid value){grids++;grid=value;}
+        public void histogramChanged(boolean enabled){histograms++;histogram=Boolean.valueOf(enabled);}
     }
 
     public static void main(String[] args)throws Exception{
@@ -68,7 +75,7 @@ public final class ViewfinderControlsTest {
         // ISO list: ▶ opens at the current value, ▼ previews each row on the
         // camera, centre keeps it.
         check(v.press(UiKeyActions.RIGHT)&&v.panel()==ViewfinderControls.Panel.ISO&&v.rowLabels()[v.selected()].equals("200"),"ISO list");
-        check(v.panelHint().contains("实时预览")&&v.panelHint().contains("MENU 取消"),"ISO list hint "+v.panelHint());
+        check(v.panelHint().contains("实时预览")&&v.panelHint().contains("● 确认")&&v.panelHint().contains("MENU 取消")&&!v.panelHint().contains("中键"),"ISO list hint "+v.panelHint());
         v.press(UiKeyActions.DOWN);
         check(cam.values.get("iso-sensitivity").equals("400")&&v.panelOpen()&&v.isoText(0).equals("ISO 400"),"ISO previewed while moving");
         v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
@@ -82,15 +89,18 @@ public final class ViewfinderControlsTest {
         host.hold=true;int moved=host.moved,writes=cam.writes;
         v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.UP);v.press(UiKeyActions.UP);
         check(host.moved==moved+2&&cam.writes==writes&&cam.values.get("iso-sensitivity").equals("800")&&v.rowLabels()[v.selected()].equals("200"),"held key defers the preview");
-        v.applySelection();check(cam.values.get("iso-sensitivity").equals("200"),"pause previews the highlighted row");
+        host.idle();check(cam.values.get("iso-sensitivity").equals("200"),"pause previews the highlighted row");
         // Centre before the pause still takes the highlighted row; MENU before it writes nothing new.
         v.press(UiKeyActions.UP);v.press(UiKeyActions.OK);
-        check(cam.values.get("iso-sensitivity").equals("100")&&!v.panelOpen(),"centre applies a row not yet previewed");
-        v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.BACK);v.applySelection();
+        check(cam.values.get("iso-sensitivity").equals("200")&&!v.panelOpen()&&v.isoText(0).equals("ISO 100")&&host.scheduled==2,"centre closes at once, the row follows the frame");
+        host.idle();check(cam.values.get("iso-sensitivity").equals("100")&&!v.panelOpen(),"centre applies a row not yet previewed");
+        v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.BACK);
+        check(host.scheduled==0&&!v.writePending(),"MENU drops the pending preview");
+        host.idle();
         check(cam.values.get("iso-sensitivity").equals("100")&&!v.panelOpen(),"MENU before the pause keeps the value; a late preview is ignored");
         host.hold=false;
         // A previewed value stays when the shutter closes the list.
-        v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.shutter();
+        v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.shutter(true);
         check(cam.values.get("iso-sensitivity").equals("800")&&exposure.iso()==800&&!v.panelOpen(),"shutter keeps the previewed ISO");
         // A row the camera refuses: reported, highlight back on the value in effect.
         v.press(UiKeyActions.RIGHT);cam.ignoreIso=true;v.press(UiKeyActions.DOWN);
@@ -108,7 +118,7 @@ public final class ViewfinderControlsTest {
         // Settings: AF point, area, face; no mode row with a physical dial.
         v.press(UiKeyActions.DOWN);
         List<String> rows=Arrays.asList(v.rowLabels());
-        check(rows.equals(Arrays.asList("移动对焦点","对焦区域","人脸优先","网格线")),"settings rows "+rows);
+        check(rows.equals(Arrays.asList("移动对焦点","对焦区域","人脸优先","网格线","直方图")),"settings rows "+rows);
         v.press(UiKeyActions.OK);check(v.panel()==ViewfinderControls.Panel.POINT&&v.afEditing(),"enter point editing");
         v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.UP);v.rotate(D2,1);
         check(v.afX()==200&&v.afY()==0&&cam.values.get("focus-area-type").equals("multi"),"local movement only");
@@ -141,14 +151,14 @@ public final class ViewfinderControlsTest {
         v.press(UiKeyActions.OK);
         check(v.panel()==ViewfinderControls.Panel.CHOICE&&"对焦区域".equals(v.title())
             &&Arrays.asList(v.rowLabels()).equals(Arrays.asList("广域","中间","自由点"))&&v.selected()==1,"area options open at current "+Arrays.asList(v.rowLabels()));
-        v.press(UiKeyActions.DOWN);check(v.panelHint().contains("中键确定并移动对焦点")&&cam.values.get("focus-area-type").equals("center"),"moving in the list changes nothing yet");
+        v.press(UiKeyActions.DOWN);check(v.panelHint().contains("● 确认并移动对焦点")&&cam.values.get("focus-area-type").equals("center"),"moving in the list changes nothing yet");
         v.press(UiKeyActions.BACK);check(v.panel()==ViewfinderControls.Panel.SETTINGS&&cam.values.get("focus-area-type").equals("center")&&v.selected()==1,"MENU leaves the list unchanged");
         v.press(UiKeyActions.OK);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
         check(cam.values.get("focus-area-type").equals("flex-spot")&&v.panel()==ViewfinderControls.Panel.POINT&&v.afEditing(),"choosing flex-spot goes to the point");
         v.press(UiKeyActions.BACK);check(v.panel()==ViewfinderControls.Panel.SETTINGS&&v.selected()==1,"MENU from the point returns to settings");
         v.press(UiKeyActions.OK);v.press(UiKeyActions.UP);v.press(UiKeyActions.OK);
         check(cam.values.get("focus-area-type").equals("center")&&v.panel()==ViewfinderControls.Panel.SETTINGS,"centre chosen, back in settings");
-        check(v.panelHint().contains("中键选择")&&v.panelHint().contains("快速切换"),"settings hint "+v.panelHint());
+        check(v.panelHint().contains("● 选择")&&v.panelHint().contains("快速切换"),"settings hint "+v.panelHint());
         // Face priority through its list.
         v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
         check(Arrays.asList(v.rowLabels()).equals(Arrays.asList("关","开"))&&v.selected()==1,"face options");
@@ -165,10 +175,22 @@ public final class ViewfinderControlsTest {
         v.press(UiKeyActions.UP);v.press(UiKeyActions.BACK);check(v.grid()==CompositionGrid.CENTER&&host.grids==3,"MENU leaves grid unchanged");
         v.press(UiKeyActions.OK);v.press(UiKeyActions.UP);v.press(UiKeyActions.UP);v.press(UiKeyActions.OK);
         check(v.grid()==CompositionGrid.THIRDS_DIAGONAL&&host.grid==CompositionGrid.THIRDS_DIAGONAL&&v.panel()==ViewfinderControls.Panel.SETTINGS,"grid chosen from list");
+        // Histogram: on by default; ←→ toggles, centre opens 关/开.
+        v.press(UiKeyActions.DOWN);
+        check(v.rowLabels()[v.selected()].equals("直方图")&&v.rowValues()[v.selected()].equals("开")&&v.histogram(),"histogram row on by default");
+        v.press(UiKeyActions.RIGHT);check(!v.histogram()&&Boolean.FALSE.equals(host.histogram)&&v.rowValues()[4].equals("关"),"histogram quick off");
+        v.press(UiKeyActions.LEFT);check(v.histogram()&&host.histograms==2,"histogram quick on");
+        v.press(UiKeyActions.OK);
+        check(v.panel()==ViewfinderControls.Panel.CHOICE&&"直方图".equals(v.title())
+            &&Arrays.asList(v.rowLabels()).equals(Arrays.asList("关","开"))&&v.selected()==1,"histogram options "+Arrays.asList(v.rowLabels()));
+        v.press(UiKeyActions.UP);v.press(UiKeyActions.BACK);check(v.histogram()&&host.histograms==2,"MENU leaves histogram unchanged");
+        v.press(UiKeyActions.OK);v.press(UiKeyActions.UP);v.press(UiKeyActions.OK);
+        check(!v.histogram()&&Boolean.FALSE.equals(host.histogram)&&v.panel()==ViewfinderControls.Panel.SETTINGS&&v.selected()==4,"histogram off from list");
+        v.press(UiKeyActions.OK);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);check(v.histogram()&&host.histograms==4,"histogram on from list");
         v.press(UiKeyActions.BACK);check(!v.panelOpen()&&v.grid()==CompositionGrid.THIRDS_DIAGONAL,"grid stays after closing");
         check(v.hint().endsWith("↓ 设置"),"live hint "+v.hint());
         // Centre resets EV only where it applies; shutter closes lists.
-        v.press(UiKeyActions.RIGHT);v.shutter();check(!v.panelOpen(),"shutter closes list");
+        v.press(UiKeyActions.RIGHT);v.shutter(true);check(!v.panelOpen(),"shutter closes list");
         check(host.failure==null,"no failures: "+host.failure);
         // Dial move followed through the controls.
         cam.dial("aperture-priority");v.dialChanged(-1);check(v.modeLabel().equals("A")&&host.hint.startsWith("A 光圈优先"),"dial hint "+host.hint);
@@ -184,6 +206,80 @@ public final class ViewfinderControlsTest {
         check(cam.values.get("focus-area-type").equals("multi")&&cam.values.get("focus-point-x").equals("0")&&cam.values.get("focus-point-y").equals("0")
             &&cam.values.get("face-detection-mode").equals("off")
             &&cam.values.get("iso-sensitivity").equals("200")&&cam.values.get("whitebalance").equals("auto"),"focus and exposure restored");
+
+        // ---- UI first: a key redraws at once; the camera write follows ----
+        {
+            ManualExposureTest.Camera c=new ManualExposureTest.Camera("manual-exposure");c.values.put("iso-sensitivity","200");
+            ManualExposure e=new ManualExposure(c,null);e.open(new ManualExposure.Memory(),true);
+            Host h=new Host();h.hold=true;ViewfinderControls u=new ViewfinderControls(e,null,two,true,h);h.controls=u;
+            u.press(UiKeyActions.RIGHT);
+            int sets=c.isoSets,cw=c.writes,changed=h.changed;
+            u.press(UiKeyActions.DOWN);
+            check(c.isoSets==sets&&c.writes==cw&&h.changed==changed+1&&u.rowLabels()[u.selected()].equals("400")&&u.isoText(0).equals("ISO 400")
+                &&u.writePending()&&h.scheduled==1&&c.values.get("iso-sensitivity").equals("200"),"key: highlight and readout at once, 0 camera writes");
+            u.press(UiKeyActions.DOWN);u.press(UiKeyActions.DOWN);u.rotate(D2,1);
+            check(c.isoSets==sets&&c.writes==cw&&u.rowLabels()[u.selected()].equals("3200")&&h.moved==4,"burst of 4 moves: still 0 writes");
+            h.idle();
+            check(c.isoSets==sets+1&&c.writes==cw&&c.values.get("iso-sensitivity").equals("3200")&&e.iso()==3200&&!u.writePending()&&u.panelOpen(),
+                "burst coalesced into 1 write of the last row");
+            // Quick ↓ ↓ OK: closes at once; the posted write commits the final row.
+            sets=c.isoSets;
+            u.press(UiKeyActions.UP);u.press(UiKeyActions.UP);u.press(UiKeyActions.OK);
+            check(c.isoSets==sets&&!u.panelOpen()&&u.isoText(0).equals("ISO 800")&&h.scheduled==2&&c.values.get("iso-sensitivity").equals("3200"),"move+OK: closed, 0 writes yet");
+            h.idle();check(c.isoSets==sets+1&&c.values.get("iso-sensitivity").equals("800")&&e.iso()==800&&!u.writePending(),"move+OK commits the final highlighted value");
+            // A key arriving before the posted write: the commit runs first.
+            sets=c.isoSets;
+            u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.DOWN);u.press(UiKeyActions.OK);u.press(UiKeyActions.RIGHT);
+            check(c.isoSets==sets+1&&e.iso()==1600&&u.panelOpen()&&u.rowLabels()[u.selected()].equals("1600"),"next key flushes the commit first");
+            u.press(UiKeyActions.BACK);
+            check(h.scheduled==0&&!u.writePending()&&c.isoSets==sets+1,"MENU with nothing written schedules nothing");
+            // Move, pause (written), move, MENU: the pending row is never written, the restore follows the frame.
+            sets=c.isoSets;
+            u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.DOWN);h.idle();
+            check(c.values.get("iso-sensitivity").equals("3200")&&c.isoSets==sets+1,"previewed 3200");
+            u.press(UiKeyActions.DOWN);u.press(UiKeyActions.BACK);
+            check(!u.panelOpen()&&u.isoText(0).equals("ISO 1600")&&h.scheduled==2&&c.isoSets==sets+1,"move+MENU: closed at once, readout back, no write yet");
+            h.idle();check(c.isoSets==sets+2&&c.values.get("iso-sensitivity").equals("1600")&&e.iso()==1600&&!u.writePending(),"move+MENU restores the opening value; stale row never written");
+            // Move + shutter: written before the list closes; not writable: dropped.
+            sets=c.isoSets;
+            u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.UP);u.shutter(true);
+            check(c.isoSets==sets+1&&c.values.get("iso-sensitivity").equals("800")&&!u.panelOpen()&&!u.writePending()&&h.scheduled==0,"move+shutter flushes the highlighted value");
+            u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.UP);u.shutter(false);
+            check(c.isoSets==sets+1&&!u.panelOpen()&&!u.writePending()&&u.isoText(0).equals("ISO 800"),"shutter while not writable drops the pending row");
+            // Refusals: preview snaps the highlight back; commit reports and the readout shows the camera.
+            c.ignoreIso=true;
+            u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.DOWN);
+            check(u.isoText(0).equals("ISO 1600")&&h.failure==null,"refused row shows at once");
+            h.idle();
+            check(h.failure!=null&&h.failure.startsWith("preview_ISO")&&u.rowLabels()[u.selected()].equals("800")&&u.panelOpen()&&u.isoText(0).equals("ISO 800"),
+                "refused deferred preview snaps back: "+h.failure);
+            h.failure=null;u.press(UiKeyActions.DOWN);u.press(UiKeyActions.OK);h.idle();
+            check(h.failure!=null&&h.failure.startsWith("commit_ISO")&&!u.panelOpen()&&u.isoText(0).equals("ISO 800")&&e.iso()==800,"refused commit: readout shows the camera "+h.failure);
+            c.ignoreIso=false;h.failure=null;
+            // closePanel (exit, playback) and cancelPending (pause) drop pending writes.
+            sets=c.isoSets;
+            u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.DOWN);u.closePanel();
+            check(h.scheduled==0&&!u.writePending()&&!u.panelOpen(),"closePanel cancels the pending preview");
+            u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.DOWN);u.press(UiKeyActions.OK);u.closePanel();
+            check(h.scheduled==0&&!u.writePending()&&u.isoText(0).equals("ISO 800"),"closePanel cancels a pending commit");
+            u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.DOWN);u.cancelPending();
+            check(h.scheduled==0&&!u.writePending()&&u.rowLabels()[u.selected()].equals("800")&&u.panelOpen(),"cancelPending: highlight back on the value in effect");
+            u.flush();h.idle();check(c.isoSets==sets&&e.iso()==800,"nothing written after close/cancel");
+            u.press(UiKeyActions.BACK);
+            // The PASM dial writes a pending row before following.
+            u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.DOWN);u.dialChanged(-1);
+            check(c.isoSets==sets+1&&e.iso()==1600&&!u.writePending()&&h.scheduled==0,"dial flushes the pending row");
+            u.press(UiKeyActions.BACK);u.press(UiKeyActions.BACK);
+            // WB list: highlight and readout at once, no write or rebase until the pause.
+            int wb=h.wb;cw=c.writes;
+            u.press(UiKeyActions.LEFT);u.press(UiKeyActions.DOWN);u.press(UiKeyActions.DOWN);
+            check(c.writes==cw&&h.wb==wb&&u.whiteBalanceText().equals(ManualExposure.whiteBalanceLabel("shade"))&&c.values.get("whitebalance").equals("auto"),
+                "WB keys: readout at once, 0 writes, no rebase "+u.whiteBalanceText());
+            h.idle();check(c.writes==cw+1&&h.wb==wb+1&&c.values.get("whitebalance").equals("shade"),"WB: 1 write and 1 rebase after the pause");
+            u.press(UiKeyActions.BACK);h.idle();check(c.values.get("whitebalance").equals("auto"),"WB MENU restores after the frame");
+            check(h.failure==null,"no failures: "+h.failure);
+            e.close();
+        }
 
         // Sony switching to flex-spot drops the point of the same write: the
         // area is kept and stays in the list; the next point commit works.
@@ -207,7 +303,7 @@ public final class ViewfinderControlsTest {
         ManualExposureTest.Camera nodial=new ManualExposureTest.Camera("program-auto");
         ManualExposure ne=new ManualExposure(nodial,null);ne.open(new ManualExposure.Memory(),false);
         ViewfinderControls nv=new ViewfinderControls(ne,null,one,false,new Host());
-        nv.press(UiKeyActions.DOWN);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("曝光模式","网格线")),"mode and grid rows");
+        nv.press(UiKeyActions.DOWN);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("曝光模式","网格线","直方图")),"mode, grid and histogram rows");
         nv.press(UiKeyActions.RIGHT);check(nodial.values.get("scene-mode").equals("aperture-priority"),"mode row selects A");
         nv.press(UiKeyActions.OK);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("P 程序自动","A 光圈优先","S 快门优先","M 手动曝光"))&&nv.selected()==1,"mode options");
         nv.press(UiKeyActions.DOWN);nv.press(UiKeyActions.DOWN);nv.press(UiKeyActions.OK);check(nodial.values.get("scene-mode").equals("manual-exposure"),"M from list");
@@ -219,8 +315,9 @@ public final class ViewfinderControlsTest {
         ManualExposureTest.Camera bare=new ManualExposureTest.Camera("program-auto");
         ManualExposure be=new ManualExposure(bare,null);be.open(new ManualExposure.Memory(),true);
         Host bh=new Host();ViewfinderControls bv=new ViewfinderControls(be,null,two,true,bh);
-        bv.grid(CompositionGrid.decode("square"));
-        bv.press(UiKeyActions.DOWN);check(Arrays.asList(bv.rowLabels()).equals(Arrays.asList("网格线"))&&bv.rowValues()[0].equals("方形网格"),"grid only, remembered value");
+        bv.grid(CompositionGrid.decode("square"));bv.histogram(HistogramGate.decode("off"));
+        bv.press(UiKeyActions.DOWN);check(Arrays.asList(bv.rowLabels()).equals(Arrays.asList("网格线","直方图"))&&bv.rowValues()[0].equals("方形网格")
+            &&bv.rowValues()[1].equals("关"),"grid and histogram only, remembered values");
         bv.press(UiKeyActions.RIGHT);check(bv.grid()==CompositionGrid.CENTER&&bh.grids==1,"grid without focus");
         be.close();
         // Stored values: unknown or missing falls back to off; lines stay in the frame.
@@ -235,6 +332,35 @@ public final class ViewfinderControlsTest {
         check(Math.abs((sq[1][0]-sq[0][0])*3-(sq[6][1]-sq[5][1])*2)<1e-5,"square cells are square on 3:2");
         check(UiKeyActions.exit(595,0)&&UiKeyActions.exit(0,595),"trash key by key or scan code");
         check(!UiKeyActions.exit(514,514)&&!UiKeyActions.exit(207,207)&&!UiKeyActions.exit(232,232),"MENU, PLAY and centre do not exit");
-        System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, dial follow, memory, composition grid, trash-key exit");
+        // ---- List window: the home screen's rule (two rows above the highlight, a full window at the end) ----
+        {
+            // A6300-like ISO list: AUTO and 28 values.
+            StringBuilder values=new StringBuilder("0");
+            for(int step:new int[]{100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000,20000,25600,32000,40000,51200})values.append(',').append(step);
+            ManualExposureTest.Camera c=new ManualExposureTest.Camera("manual-exposure");
+            c.values.put("iso-sensitivity-values",values.toString());c.values.put("iso-sensitivity","0");
+            ManualExposure e=new ManualExposure(c,null);e.open(new ManualExposure.Memory(),true);
+            Host h=new Host();ViewfinderControls w=new ViewfinderControls(e,null,two,true,h);h.controls=w;
+            check(w.firstVisible()==0&&w.rowCount()==0,"no list: no window");
+            w.press(UiKeyActions.RIGHT);
+            check(w.panel()==ViewfinderControls.Panel.ISO&&w.rowCount()==29&&w.selected()==0&&w.firstVisible()==0,"ISO list opens on AUTO at the top");
+            // The first two moves move the highlight; after that the rows scroll under it.
+            int[] expectedFirst={0,0,1,2,3};
+            for(int i=0;i<expectedFirst.length;i++){w.press(UiKeyActions.DOWN);
+                check(w.selected()==i+1&&w.firstVisible()==expectedFirst[i],"row "+(i+1)+": window starts at "+w.firstVisible());}
+            check(w.selected()-w.firstVisible()==2,"two rows of context above the highlight");
+            w.rotate(D2,30);
+            check(w.selected()==28&&w.firstVisible()==22&&w.selected()-w.firstVisible()==6,"end of the list: a full window, highlight on its last row");
+            w.press(UiKeyActions.UP);w.press(UiKeyActions.UP);w.press(UiKeyActions.UP);w.press(UiKeyActions.UP);
+            check(w.selected()==24&&w.firstVisible()==22,"moving up over the last rows moves the highlight only");
+            w.press(UiKeyActions.UP);check(w.selected()==23&&w.firstVisible()==21,"then the rows scroll again");
+            for(int row=0;row<29;row++)check(PanelMotion.windowStart(row,29)==UiList.windowStart(row,29,7,2),"shared rule at "+row);
+            w.press(UiKeyActions.BACK);check(!w.panelOpen()&&w.firstVisible()==0&&w.rowCount()==0,"closed: no window");
+            // Short lists (settings, options) never scroll.
+            w.press(UiKeyActions.DOWN);
+            check(w.panel()==ViewfinderControls.Panel.SETTINGS&&w.rowCount()<=PanelMotion.VISIBLE_ROWS&&w.firstVisible()==0,"settings fit the card");
+            w.closePanel();e.close();
+        }
+        System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, dial follow, memory, composition grid, trash-key exit, list window rule");
     }
 }

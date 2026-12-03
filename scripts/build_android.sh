@@ -63,7 +63,7 @@ d.text((23,53),'LUT',fill='white');im.save('out/apk/res/drawable/icon.png')
 PY
 "$bt/aapt2" compile --dir out/apk/res -o out/apk/res.zip
 "$bt/aapt2" link -o out/apk/unsigned.apk --manifest out/apk/AndroidManifest.xml -I "$jar" \
-  --min-sdk-version 10 --target-sdk-version 10 -0 TTF -A out/apk/assets out/apk/res.zip
+  --min-sdk-version 10 --target-sdk-version 10 -A out/apk/assets out/apk/res.zip
 javac -encoding UTF-8 --release 7 -Xlint:-options -cp "$jar" -d out/apk/classes @out/apk/sources.txt
 find out/apk/classes -name '*.class' > out/apk/classes.txt
 java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 10 --lib "$jar" --output out/apk/dex @out/apk/classes.txt
