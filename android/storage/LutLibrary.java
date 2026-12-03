@@ -42,7 +42,46 @@ final class LutLibrary {
         return listing;
     }
     private static boolean has(Set<String> names,File dir,String name){return names==null?new File(dir,name).isFile():names.contains(name);}
-    LutLibrary(File root)throws IOException {this.root=root.getCanonicalFile();directoryNote(this.root,"FORMAT.INI","format=1\ncontent=LUT Camera managed LUTs\n");}
+    /** FORMAT.INI is created once per card and never rewritten, so it names
+     * this library on this card. Its fingerprint is taken when the library
+     * opens; a format or another card gives a different one. New cards get a
+     * random id line, so their notes differ in content too. The time is
+     * compared within FAT's 2 s step: a card file system may keep finer
+     * times in memory than it stores, and a re-read must not look like a new
+     * card. */
+    static final class Identity {
+        final long modified;final String content;
+        Identity(long modified,String content){this.modified=modified;this.content=content;}
+        boolean same(Identity other){return other!=null&&content.equals(other.content)&&Math.abs(modified-other.modified)<=2000;}
+        @Override public String toString(){return modified+":"+content;}
+    }
+    private final Identity identity;
+    static final String FORMAT_NOTE="FORMAT.INI";
+    LutLibrary(File root)throws IOException {
+        this.root=root.getCanonicalFile();
+        directoryNote(this.root,FORMAT_NOTE,"format=1\ncontent=LUT Camera managed LUTs\nid="+UUID.randomUUID().toString().replace("-","")+"\n");
+        identity=identity(new File(this.root,FORMAT_NOTE));
+        if(identity==null)throw new IOException("无法初始化存储目录");
+    }
+    /** Time plus "length:sha256-prefix" of a small note; null when it is
+     * missing or unreadable. */
+    static Identity identity(File note){
+        if(!note.isFile())return null;
+        long length=note.length(),modified=note.lastModified();
+        if(length<=0||length>4096)return new Identity(modified,Long.toString(length));
+        try{
+            byte[] bytes=new byte[(int)length];InputStream in=new FileInputStream(note);
+            try{int read=0;while(read<bytes.length){int n=in.read(bytes,read,bytes.length-read);if(n<0)break;read+=n;}if(read!=bytes.length)return null;}finally{in.close();}
+            return new Identity(modified,length+":"+hex(MessageDigest.getInstance("SHA-256").digest(bytes)).substring(0,16));
+        }catch(Exception e){return null;}
+    }
+    /** Cheap check (stats and one read of a ~100 byte note) that the card
+     * still holds the library this instance opened. False after the card was
+     * formatted or replaced: the cached entries and choice no longer apply. */
+    boolean current(){return root.isDirectory()&&identity.same(identity(new File(root,FORMAT_NOTE)));}
+    /** Writers call this first; it never creates the root again. */
+    void verify()throws LibraryChangedException {if(!current())throw new LibraryChangedException(root.isDirectory()?"FORMAT.INI changed":"library folder missing");}
+    File root(){return root;}
     static void ensureDirectory(File dir)throws IOException {if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("无法创建存储目录");}
     static void directoryNote(File dir,String name,String text)throws IOException {
         ensureDirectory(dir);File file=new File(dir,name);if(file.exists())return;
@@ -80,6 +119,7 @@ final class LutLibrary {
         return result;
     }
     synchronized Imported importFile(File input,String displayName,String source,Verifier verifier)throws Exception {
+        verify();
         if(!input.isFile()||input.length()==0||input.length()>MAX_BYTES)throw new IOException("文件为空或超过 64 MB");
         File stage=new File(root,shortId());if(!stage.mkdir())throw new IOException("无法创建 LUT 导入目录");
         boolean committed=false;
@@ -142,6 +182,9 @@ final class LutLibrary {
     }
     synchronized String selectedId()throws IOException {Choice c=choice();return c==null?null:c.id;}
     synchronized void select(String id)throws IOException {
+        // A cached entry must not stand in for a card that was formatted or
+        // replaced: CHOICE.TMP then failed with ENOENT (or named the old card's LUT).
+        verify();
         if(find(id)==null)throw new IOException("选择的 LUT 不存在");Choice old=choice();
         if(old!=null&&old.id.equals(id))return;
         File next=new File(root,old==null||old.slot==1?"LASTA.CFG":"LASTB.CFG"),temp=new File(root,"CHOICE.TMP");
@@ -191,6 +234,7 @@ final class LutLibrary {
     }
     synchronized void noteImported(File input,String entryId)throws IOException {
         if(entryId==null||!entryId.matches("[0-9a-f]{64}"))return;
+        verify();
         scanIndex().setProperty(sourceKey(input),input.length()+":"+input.lastModified()+":"+entryId);
         saveScanIndex();
     }
@@ -199,6 +243,7 @@ final class LutLibrary {
      * with every other path (imports are preserved). */
     synchronized void pruneScanIndex(List<File> live)throws IOException {
         Set<String> keys=new HashSet<String>();for(File f:live)keys.add(sourceKey(f));
+        verify();
         Properties p=scanIndex();boolean dirty=false;
         for(String key:p.stringPropertyNames())if(!keys.contains(key)){p.remove(key);dirty=true;}
         if(dirty)saveScanIndex();
@@ -246,6 +291,7 @@ final class LutLibrary {
      * to DELETE.DAT first, so an interrupted delete never exposes a partial
      * LUT; purgeDeleted() retries the cleanup. Import sources are untouched. */
     synchronized void remove(String id)throws IOException {
+        verify();
         Entry entry=find(id);if(entry==null)throw new IOException("要删除的 LUT 不存在");
         File dir=entry.file.getParentFile();changed();
         if(!new File(dir,"ENTRY.DAT").renameTo(new File(dir,"DELETE.DAT")))throw new IOException("无法删除 LUT");
