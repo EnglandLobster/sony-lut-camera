@@ -12,8 +12,19 @@ public final class ZoomGaugeTest {
         check(ZoomGauge.cropFor("DSC-RX100M5")==ZoomGauge.CROP_ONE_INCH,"RX100 V is 1.0-type");
         check(ZoomGauge.cropFor("dsc-rx10m3")==ZoomGauge.CROP_ONE_INCH,"model match ignores case");
         check(ZoomGauge.cropFor("ZV-1")==ZoomGauge.CROP_NONE&&ZoomGauge.cropFor("DSC-RX0")==ZoomGauge.CROP_NONE,"no PMCA: not listed");
-        check(ZoomGauge.cropFor("DSC-RX1RM2")==ZoomGauge.CROP_NONE,"full-frame prime: its own focal length is the equivalent");
-        check(ZoomGauge.cropFor("ILCE-6300")==ZoomGauge.CROP_NONE,"unlisted body keeps its focal length");
+        check(ZoomGauge.cropFor("DSC-RX1RM2")==ZoomGauge.CROP_FULL_FRAME,"full-frame prime: its own focal length is the equivalent");
+        check(ZoomGauge.cropFor("ILCE-6300")==ZoomGauge.CROP_APSC,"APS-C alpha: 1.5x");
+        check(ZoomGauge.cropFor("ILCE-QX1")==ZoomGauge.CROP_NONE&&ZoomGauge.cropFor("SLT-A99M2")==ZoomGauge.CROP_NONE,"outside the families: its own focal length");
+        // Every supported body (README, 27 models) has a family; none is missing or misfiled.
+        String[] fullFrame={"ILCE-7","ILCE-7M2","ILCE-7R","ILCE-7RM2","ILCE-7S","ILCE-7SM2","DSC-RX1RM2"};
+        String[] apsc={"ILCE-5000","ILCE-5100","ILCE-6000","ILCE-6300","ILCE-6500","NEX-5R","NEX-5T","NEX-6"};
+        String[] oneInch={"DSC-RX100M3","DSC-RX100M4","DSC-RX100M5","DSC-RX10M2","DSC-RX10M3"};
+        String[] fromWide={"DSC-HX60","DSC-HX60V","DSC-HX90","DSC-HX90V","DSC-HX400","DSC-HX400V","DSC-WX500"};
+        check(fullFrame.length+apsc.length+oneInch.length+fromWide.length==27,"27 supported models");
+        for(String m:fullFrame)check(ZoomGauge.cropFor(m)==ZoomGauge.CROP_FULL_FRAME,m+" full frame");
+        for(String m:apsc)check(ZoomGauge.cropFor(m)==ZoomGauge.CROP_APSC,m+" APS-C");
+        for(String m:oneInch)check(ZoomGauge.cropFor(m)==ZoomGauge.CROP_ONE_INCH,m+" 1.0-type");
+        for(String m:fromWide)check(ZoomGauge.cropFor(m)==ZoomGauge.CROP_FROM_WIDE,m+" 24 mm wide end");
         check(ZoomGauge.cropFor("DSC-HX90")==ZoomGauge.CROP_FROM_WIDE&&ZoomGauge.cropFor("DSC-WX500")==ZoomGauge.CROP_FROM_WIDE
             &&ZoomGauge.cropFor("DSC-HX400V")==ZoomGauge.CROP_FROM_WIDE,"HX/WX: 24 mm wide end");
         check(ZoomGauge.cropFor(null)==ZoomGauge.CROP_NONE,"no model keeps its focal length");
@@ -32,9 +43,16 @@ public final class ZoomGaugeTest {
         gauge.focal(80,1600);
         check(gauge.fraction()==0,"below the wide end clamps");
 
-        // Unlisted body: the camera's own focal length, in 0.1 mm.
+        // APS-C body with the E PZ 16-50 mm: 24-75 mm, as Sony quotes it.
+        ZoomGauge kit=new ZoomGauge();kit.crop(ZoomGauge.cropFor("ILCE-5100"));kit.lens(160,500);kit.focal(160,1000);
+        check(kit.label().equals("24mm")&&kit.fraction()==0,"APS-C wide: "+kit.label());
+        kit.focal(500,1100);check(kit.label().equals("75mm")&&kit.fraction()==1000,"APS-C tele: "+kit.label());
+        // Full frame: the lens focal length itself (FE PZ 28-135 mm).
+        ZoomGauge ff=new ZoomGauge();ff.crop(ZoomGauge.cropFor("ILCE-7M2"));ff.lens(280,1350);ff.focal(280,1000);
+        check(ff.label().equals("28mm"),"full frame wide: "+ff.label());ff.focal(1350,1100);check(ff.label().equals("135mm"),"full frame tele: "+ff.label());
+        // Outside the families: the camera's own focal length, in 0.1 mm.
         ZoomGauge actual=new ZoomGauge();
-        actual.crop(ZoomGauge.cropFor("ILCE-6300"));
+        actual.crop(ZoomGauge.cropFor("ILCE-QX1"));
         actual.lens(88,257);
         actual.focal(88,1000);
         check(actual.label().equals("8.8mm")&&actual.equivalent()==0,"actual wide: "+actual.label());

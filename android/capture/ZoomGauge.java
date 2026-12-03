@@ -6,12 +6,20 @@ import java.util.Locale;
  * range. Pure, so the mapping, the text and the linger are unit-testable.
  *
  * Sony reports the focal length through CameraEx$FocalLengthChangeListener and
- * the lens range through LensInfo.FocalLength. Both use the camera's own unit
- * (0.1 mm on the RX100 V: 88 is 8.8 mm, 257 is 25.7 mm), and the camera has no
- * query for its sensor size, so the bar is a plain interpolation of the raw
- * values while the number is converted by camera family. A model whose
- * sensor is not known keeps the camera's own focal length instead of a guess;
- * the raw values are logged on the body, so a wrong number is visible there.
+ * the lens range through LensInfo.FocalLength, both in 0.1 mm (RX100 V: 88 is
+ * 8.8 mm, 257 is 25.7 mm; Sony's own Picture Effect+ ZoomBar prints
+ * getFocalLength()/10 as millimetres on every body). The camera has no query
+ * for its sensor size, so the bar is a plain interpolation of the raw values
+ * while the number is converted by camera family, covering all 27 supported
+ * bodies:
+ *   alpha 7 family (ILCE-7*) and RX1R II: full frame, 1.0x - the lens focal
+ *     length (an APS-C lens on full frame crops; the number stays the lens's)
+ *   APS-C alpha (ILCE-5*, ILCE-6*) and NEX: 1.5x
+ *   RX100 / RX10: 1.0-type, 2.727x (8.8 mm reads 24 mm)
+ *   HX / WX: 1/2.3-type zooms whose wide end is 24 mm equivalent, scaled
+ *     from LensInfo.wide
+ * A model outside these families keeps the camera's own focal length with
+ * its decimal instead of a guess; the raw values are logged on the body.
  *
  * The label is rebuilt when a value changes (notifications, UI thread), never
  * while drawing: label() hands back the same String until then. */
@@ -23,8 +31,12 @@ final class ZoomGauge {
     /** 35mm-equivalent scale x1000 for a 1.0-type sensor (13.2 x 8.8 mm):
      * 8.8 mm reads 24 mm and 25.7 mm reads 70 mm on an RX100 V. */
     static final int CROP_ONE_INCH=2727;
-    /** Shown instead of a converted number: the camera's own focal length. */
-    static final int CROP_NONE=1000;
+    /** Unknown family: the camera's own focal length, with its decimal. */
+    static final int CROP_NONE=0;
+    /** 35mm full frame: the equivalent is the lens focal length. */
+    static final int CROP_FULL_FRAME=1000;
+    /** Sony APS-C (23.5 x 15.6 mm), the 1.5x Sony quotes (16-50 mm reads 24-75 mm). */
+    static final int CROP_APSC=1500;
     /** Fixed-lens zooms whose wide end is 24 mm equivalent (HX60/HX60V,
      * HX90/HX90V, HX400/HX400V, WX500): the scale comes from LensInfo.wide,
      * once the lens range is known. */
@@ -43,15 +55,18 @@ final class ZoomGauge {
     private int cropRule=CROP_NONE;
     private String label="";
 
-    /** Sensor crop for a camera model, x1000, CROP_FROM_WIDE, or CROP_NONE
-     * when unlisted. Only PMCA bodies whose sensor or lens is certain are
-     * here; a wrong equivalent on an unknown body would be worse than its
-     * actual focal length. */
+    /** Sensor crop for a camera family (PROP_MODEL_NAME), x1000,
+     * CROP_FROM_WIDE, or CROP_NONE outside the supported families. The
+     * families are sensor formats, not single models; a wrong equivalent on an
+     * unknown body would be worse than its actual focal length. */
     static int cropFor(String model){
         if(model==null)return CROP_NONE;
         String name=model.toUpperCase(Locale.US);
         if(name.startsWith("DSC-RX100")||name.startsWith("DSC-RX10"))return CROP_ONE_INCH;
+        if(name.startsWith("DSC-RX1"))return CROP_FULL_FRAME; // RX1 / RX1R / RX1R II
         if(name.startsWith("DSC-HX")||name.startsWith("DSC-WX"))return CROP_FROM_WIDE;
+        if(name.startsWith("ILCE-7"))return CROP_FULL_FRAME;
+        if(name.startsWith("ILCE-5")||name.startsWith("ILCE-6")||name.startsWith("NEX-"))return CROP_APSC;
         return CROP_NONE;
     }
     void crop(int rule){cropRule=rule==CROP_FROM_WIDE||rule>0?rule:CROP_NONE;derive();}

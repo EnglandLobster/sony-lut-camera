@@ -59,6 +59,15 @@ public final class ReviewZoomTest {
         check(ReviewZoom.affordable(needed,needed+ReviewZoom.HEAP_RESERVE),"exact reserve is enough");
         check(!ReviewZoom.affordable(needed,needed+ReviewZoom.HEAP_RESERVE-1),"below the reserve stays on the preview");
         check(!ReviewZoom.affordable(needed,0)&&!ReviewZoom.affordable(0,1L<<30),"no headroom or nothing to decode");
-        System.out.println("ReviewZoomTest passed: limits, pan clamp, edges, zoom copy sample and heap reserve");
+        // Bodies without a zoom lever: the magnify key steps 200/300/400 %, then fits again.
+        check(ReviewZoom.nextLevel(100)==200&&ReviewZoom.nextLevel(200)==300&&ReviewZoom.nextLevel(300)==400&&ReviewZoom.nextLevel(400)==100,"magnify cycle");
+        check(ReviewZoom.nextLevel(220)==300&&ReviewZoom.nextLevel(380)==400,"a lever-made level goes to the next step");
+        // The magnify codes (firmware ScalarInput: AEL 532, AFMF 533, AEL_AFMF 638)
+        // never collide with a key the history already uses.
+        check(UiKeyActions.magnify(532,0)&&UiKeyActions.magnify(0,533)&&UiKeyActions.magnify(638,638),"AEL / AF-MF keys magnify");
+        int[] taken={UiKeyActions.DELETE,610,611,645,207,514,232,103,108,105,106,516,517,518,525,526,528,529,589,596,622,623,659,520};
+        for(int code:taken)check(!UiKeyActions.magnify(code,code),"no collision with "+code);
+        check(ZoomControl.key(532)==ZoomControl.NONE&&ZoomControl.key(638)==ZoomControl.NONE&&!UiKeyActions.exit(532,533),"not a lever or exit code");
+        System.out.println("ReviewZoomTest passed: limits, pan clamp, edges, zoom copy sample and heap reserve, magnify key steps");
     }
 }

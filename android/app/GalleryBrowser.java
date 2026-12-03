@@ -41,10 +41,12 @@ final class GalleryBrowser {
     private final FrameLayout frame;private final SonyReviewView image;private final PhotoHud hud;private List<PhotoCatalog.Pair> photos;
     private SonyPhotoPreview loader;private int index,direction=1;private boolean original,destroyed,reading,active,leaving,leaveCapture,leftNotified,tracking,infoVisible=true;
     private PhotoCatalog catalog;private PhotoDelete remover;private boolean confirming,deleting;private String pendingDelete;
-    // Playback zoom (power-zoom lever). The sharper copy is one more read on
-    // the single io thread, counted in reading like every other.
+    // Playback zoom, by hardware: the zoom lever (610/611) on bodies that have
+    // one, else the AEL / AF/MF key steps 200/300/400 % (UiKeyActions.magnify);
+    // NEX-5R/5T have neither and keep the fitted photo. The sharper copy is one
+    // more read on the single io thread, counted in reading like every other.
     private int zoomDirection;private static final long ZOOM_HOLD_MS=500,ZOOM_REPEAT_MS=50;
-    private Bitmap zoomBitmap;private String zoomKey;private boolean zoomWanted,zoomReading;
+    private Bitmap zoomBitmap;private String zoomKey;private boolean zoomWanted,zoomReading,zoomByKey;
     /** Photos without an embedded preview: nothing sharper to load. */
     private final Set<String> zoomFailed=new HashSet<String>();
     private final Runnable zoomRepeat=new Runnable(){public void run(){
@@ -170,7 +172,7 @@ final class GalleryBrowser {
         hud.panEdges=image.panEdges();
         if(hud.reviewZoom){
             hud.zoomLabel=percent+"%";
-            hud.zoomHint="● 恢复";
+            hud.zoomHint=zoomByKey?"再按放大  ● 恢复":"● 恢复";
         }else{
             PhotoCatalog.Pair pair=photos.get(index);
             hud.footer=pair.original!=null?"←→ / 拨轮翻图  ● 对照  ↑ 信息  ↓ 删除  半按拍摄":"←→ / 拨轮翻图  ↑ 信息  ↓ 删除  半按拍摄 · 未保存原片";
@@ -185,16 +187,29 @@ final class GalleryBrowser {
     private void startZoom(int direction){
         ui.removeCallbacks(zoomRepeat);zoomDirection=direction;
         if(displayedKey==null||!displayedKey.equals(desiredKey)){zoomDirection=0;return;}
-        boolean first=!zoomed();
+        boolean first=!zoomed();zoomByKey=false;
         if(!stepZoom(direction)){zoomDirection=0;return;}
-        if(direction>0){
-            // Enlarged: no prefetch, and the neighbours leave memory before the
-            // sharper copy is decoded (24 MiB heap with the camera open).
-            if(first){long freed=cache.retainOnly(displayedKey);attempted.clear();
-                android.util.Log.i("LutUI","gallery_zoom_begin file="+new File(displayedKey).getName()+" cache_freed="+freed+" cache_bytes="+cache.bytes());}
-            zoomWanted=true;schedule();
-        }
+        if(direction>0)enlarged(first,"lever");
         ui.postDelayed(zoomRepeat,ZOOM_HOLD_MS);
+    }
+    /** Enlarged: no prefetch, and the neighbours leave memory before the
+     * sharper copy is decoded (24 MiB heap with the camera open). */
+    private void enlarged(boolean first,String source){
+        if(first){long freed=cache.retainOnly(displayedKey);attempted.clear();
+            android.util.Log.i("LutUI","gallery_zoom_begin file="+new File(displayedKey).getName()+" source="+source+" cache_freed="+freed+" cache_bytes="+cache.bytes());}
+        zoomWanted=true;schedule();
+    }
+    /** Bodies without a zoom lever: one press of the magnify key goes to the
+     * next of 200/300/400 %, and from 400 % back to the fitted photo. */
+    private void magnify(){
+        stopZoom();
+        if(displayedKey==null||!displayedKey.equals(desiredKey))return;
+        int percent=image.zoomPercent(),next=ReviewZoom.nextLevel(percent);
+        if(next<=ReviewZoom.MIN){resetZoom();return;}
+        boolean first=!zoomed();zoomByKey=true;
+        if(!image.zoomBy(next-percent))return;
+        hud.setVisibility(View.VISIBLE);footer();
+        enlarged(first,"key");
     }
     private void stopZoom(){zoomDirection=0;ui.removeCallbacks(zoomRepeat);}
     private boolean stepZoom(int direction){
@@ -334,8 +349,9 @@ final class GalleryBrowser {
         int k=UiKeys.key(e),dial=UiKeys.dial(e),lever=UiKeys.zoom(e);
         if(UiKeys.shutter(e)||e.getKeyCode()==KeyEvent.KEYCODE_FOCUS)hud.finishMotion(); // a press never waits for an animation
         if(leaving||deleting)return true;
+        boolean magnify=UiKeys.magnify(e);
         if(confirming){
-            if(lever!=ZoomControl.NONE)return true;
+            if(lever!=ZoomControl.NONE||magnify)return true;
             if(k==UiKeys.PLAY||UiKeys.shutter(e))closeConfirm();
             else{
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){
@@ -358,6 +374,10 @@ final class GalleryBrowser {
             if(lever==ZoomControl.RELEASE||e.getAction()==KeyEvent.ACTION_UP)stopZoom();
             else if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
                     &&lever!=zoomDirection&&photos!=null&&!photos.isEmpty())startZoom(lever);
+            return true;
+        }
+        if(magnify){
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&photos!=null&&!photos.isEmpty())magnify();
             return true;
         }
         if(e.getAction()==KeyEvent.ACTION_DOWN)stopZoom(); // any other key ends the ramp

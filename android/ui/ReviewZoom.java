@@ -1,13 +1,18 @@
 package io.github.englandlobster.lutcamera;
 
 /** Playback zoom over the fitted photo: 100% is the whole frame, the lever
- * raises or lowers it, and the arrow keys move the photo without letting an
- * edge leave the screen. Pure: the view supplies its sizes and draws the
+ * raises or lowers it (bodies without a lever: the magnify key steps it),
+ * and the arrow keys move the photo without letting an edge leave the
+ * screen. Pure: the view supplies its sizes and draws the
  * result. */
 final class ReviewZoom {
     static final int MIN=100,MAX=400;
     /** One lever press; the browser repeats this while the lever is held. */
     static final int STEP=20;
+    /** The magnify key (bodies without a zoom lever) steps through these,
+     * then back to 100%. A lever-made level in between goes to the next one. */
+    static final int[] LEVELS={200,300,MAX};
+    static int nextLevel(int percent){for(int level:LEVELS)if(level>percent)return level;return MIN;}
     /** Arrow key pan, in view pixels. */
     static final float PAN_STEP=48;
     /** Screen edges that still hide photo content, so the HUD can draw an

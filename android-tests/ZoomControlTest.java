@@ -67,6 +67,26 @@ public final class ZoomControlTest {
         check(!ZoomControl.leverBody(null,0,"DSC-RX100M3")&&!ZoomControl.leverBody(null,8,null),"fallback needs power zoom and a model");
         check(ZoomControl.cameraOwnsRing(true,"DSC-RX100M5")&&!ZoomControl.cameraOwnsRing(false,"DSC-RX100M5"),"RX100 V ring");
         check(!ZoomControl.cameraOwnsRing(true,"ILCE-6300")&&!ZoomControl.cameraOwnsRing(true,null),"ring only on fixed-lens DSC");
-        System.out.println("ZoomControlTest passed: codes, drive, flick, switch, failed stop, lever and ring gates");
+        // All 27 supported bodies by layer, never by a single model. Layer 1:
+        // the reported lever decides. Layer 2 (property unreadable, NEX API10):
+        // only fixed-lens DSC- with power zoom. Layer 3: interchangeable-lens
+        // alpha / NEX and the RX1R II prime are never intercepted without a lever.
+        String[] interchangeable={"ILCE-7","ILCE-7M2","ILCE-7R","ILCE-7RM2","ILCE-7S","ILCE-7SM2","ILCE-5000","ILCE-5100","ILCE-6000","ILCE-6300","ILCE-6500","NEX-5R","NEX-5T","NEX-6"};
+        String[] fixedZoom={"DSC-RX100M3","DSC-RX100M4","DSC-RX100M5","DSC-RX10M2","DSC-RX10M3","DSC-HX60","DSC-HX60V","DSC-HX90","DSC-HX90V","DSC-HX400","DSC-HX400V","DSC-WX500"};
+        check(interchangeable.length+fixedZoom.length+1==27,"27 supported models");
+        for(String m:interchangeable){
+            check(!ZoomControl.leverBody(null,8,m)&&!ZoomControl.leverBody(Boolean.FALSE,8,m),m+": PZ lens without a body lever stays Sony's");
+            check(!ZoomControl.cameraOwnsRing(true,m)&&!ZoomControl.fixedLens(m),m+": no camera-owned control ring");
+        }
+        for(String m:fixedZoom){
+            check(ZoomControl.leverBody(null,8,m)&&ZoomControl.leverBody(Boolean.TRUE,8,m),m+": lever by property or the fixed-lens fallback");
+            check(!ZoomControl.leverBody(Boolean.FALSE,8,m),m+": a reported missing lever wins");
+            check(ZoomControl.cameraOwnsRing(true,m)&&!ZoomControl.cameraOwnsRing(false,m),m+": ring only when reported");
+        }
+        check(!ZoomControl.leverBody(null,0,"DSC-RX1RM2")&&!ZoomControl.leverBody(Boolean.FALSE,0,"DSC-RX1RM2"),"RX1R II prime: no zoom");
+        check(ZoomControl.leverBody(Boolean.TRUE,8,"ILCE-5100"),"a body that reports a lever (A5000/A5100 with a PZ lens) gets it");
+        // The read-only focal readout follows the optics, on any body.
+        check(ZoomControl.gauge(8)&&ZoomControl.gauge(1)&&!ZoomControl.gauge(0)&&!ZoomControl.gauge(-1),"gauge for any power zoom");
+        System.out.println("ZoomControlTest passed: codes, drive, flick, switch, failed stop, lever and ring gates, 27-model layers");
     }
 }

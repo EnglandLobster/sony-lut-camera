@@ -51,6 +51,12 @@ final class ZoomControl {
      * DSC- bodies; RX100 V with the ring on zoom changed aperture and focal
      * length at once (user report 2026-12-01). Independent of power zoom. */
     static boolean cameraOwnsRing(boolean ringReported,String model){return ringReported&&fixedLens(model);}
+    /** The focal-length readout (ZoomGauge) is read-only, so it follows the
+     * optics, not the lever: any body whose lens reports power zoom
+     * (getMaxZoomSpeed()>0), e.g. an A6300 with the E PZ 16-50 mm whose lens
+     * lever stays with the camera. Sony's own ZoomBar shows under the same
+     * power-zoom condition. */
+    static boolean gauge(int maxZoomSpeed){return maxZoomSpeed>0;}
     static boolean fixedLens(String model){return model!=null&&model.toUpperCase(java.util.Locale.US).startsWith("DSC-");}
 
     static int key(int code){
