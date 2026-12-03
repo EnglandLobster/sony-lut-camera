@@ -1,3 +1,43 @@
+# v0.12.1-beta.2 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.2/SonyLutCamera-v0.12.1-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.2) · [安装教程](USER_GUIDE.md)
+
+code138，公开预发行测试包。在 [v0.12.1-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.1) 上加入电动变焦机身支持和相册放大（来自 cheicro 的 PR #16，按全部 27 款支持机型分层），并修复格式化存储卡或换卡后报错。签名和包名与 0.12.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.12.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
+
+## 修复：格式化存储卡或换卡后「操作未完成」
+
+用户反馈：退回原生相机格式化存储卡后再打开应用，选 LUT 时提示「操作未完成」和 `/mnt/sdcard/SONYLUT/LIBRARY/CHOICE.TMP (No such file or directory)`。
+
+原因：从 LUT Camera 退回原生相机后，Sony 不结束应用；格式化或换卡后再打开应用，Sony 只把原来的 LUT 库页面恢复到前台，应用继续用格式化前记住的 LUT 列表，往已经不存在的文件夹里写选择记录。从 0.9.0 起就是这样，不是新版本引入的。
+
+- 现在 LUT 库每次回到前台都核对一次卡上 `SONYLUT/LIBRARY/FORMAT.INI`，发现卡被格式化或更换，就自动重新打开 LUT 库：重建文件夹、恢复 10 个内置 LUT、重读收藏和常用。自己导入的 LUT 随格式化一起没了，需要从 `LUTS` 重新导入。
+- 选择、删除、导入 LUT 和写收藏之前也都会核对；卡变了就重新打开 LUT 库并提示「LUT 库已重新打开」，不再建出一个空的 LUT 库。
+- 诊断日志在格式化后回到存储卡；写满、只读、找不到文件时显示中文说明，不再显示原始路径。
+
+## 新增：电动变焦机身（PR #16）
+
+- **镜头控制环**：RX100、RX10、HX 等内置变焦镜头的机身，控制环交给相机执行菜单里分配的功能（例如变焦），应用不再叠加光圈或快门；后拨轮按档位调光圈／快门。可换镜头机身不变。
+- **变焦拨杆**：机身有变焦拨杆时（RX100、RX10、HX、WX；A5000、A5100 按固件推断），取景页按住拨杆变焦、松开停止。α／NEX 机身装电动变焦镜头（如 16-50 PZ）时，镜头上的拨杆和环仍由相机自己处理。
+- **焦距显示**：只要镜头是电动变焦，变焦时右侧显示竖条和 35mm 等效焦距：α7 全画幅和 RX1R II 显示镜头焦距，APS-C α 与 NEX 按 1.5×，RX100／RX10 按 2.727×（RX100 V 为 24–70mm），HX／WX 按广角端 24mm 换算。
+- **相册放大**：有变焦拨杆的机身用拨杆放大缩小；没有拨杆的 α7 全系、A6000、A6300、A6500、NEX-6、RX1R II 用 AEL 或 AF/MF 键（Sony 原生回放里印放大镜的键）每按一下放大到 200%、300%、400%，再按回到 100%。放大后方向键移动画面，中央键恢复。NEX-5R、NEX-5T 两种键都没有，不能放大。
+
+## 请帮忙确认
+
+1. 格式化存储卡或换卡后打开应用，是否直接回到 LUT 库、内置 LUT 都在，选 LUT 能正常进入拍摄。
+2. RX100、RX10、HX 等机身：控制环是否只执行相机菜单里的功能；拨杆变焦是否跟手，焦距数字是否和相机自己显示的一致。
+3. α7、A6000／A6300／A6500 等机身：相册里按 AEL 或 AF/MF 键放大是否正常。
+4. 遇到问题时，在 LUT 库按 MENU →「应用设置」→「导出诊断日志」，提交 `SONYLUT/DIAG/REPORT.ZIP`，写上机型和固件版本。
+
+## 验证与当前缺口
+
+- 主机套件通过（含新的 `LutLibraryTest` 和按 27 款机型逐一核对拨杆、控制环、焦距换算的单测）；API10 ARM 模拟器整套、图形回归在发行 APK 上通过；模拟器上删掉整个 `SONYLUT` 后只走恢复（不重启应用），LUT 库自动重开、选 LUT 正常（`test_card_format_emulator.sh`）。发行 APK 签名证书与 0.12.0 相同。
+- 控制环和拨杆变焦由 PR 作者在 RX100 V 上实测。AEL／AF/MF 键码在 20 份机身固件里核对存在，其他机身的拨杆、焦距换算按固件和传感器尺寸推断。
+- **本版发行 APK 没有上机**：格式化恢复没有在相机上实际格式化验证；A6300 上没有试过 AEL 键放大和 16-50 PZ 的焦距显示。
+
+附件包含 APK、对应源码、BUILDINFO、SHA256SUMS 和安装/许可文件。
+
+## 历史记录
+
 # v0.12.1-beta.1 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.1/SonyLutCamera-v0.12.1-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.1) · [安装教程](USER_GUIDE.md)

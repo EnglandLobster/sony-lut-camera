@@ -1,6 +1,6 @@
 # LUT Camera 新手安装与使用教程
 
-适用：支持安装 PMCA 的 Sony 相机；当前版本 **0.12.0**；本说明已按测试版 [v0.12.1-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.1) 更新（三栏首页、分组与收藏、白平衡偏移、直方图、测光与 ISO AUTO），0.12.0 正式版的 LUT 库仍是 ← 相册、→ 导入、MENU「更多」。A6300 / 固件 2.01 的保存路径、手动曝光与对焦控制已实拍验证；A6000 等旧机型的保存确认修复和新控制尚待这些机型实拍确认。其他机型的实拍范围见[机型范围](compatibility/README.md)。先用电脑通过 USB 安装一次，以后拍摄和调色都在相机内完成。
+适用：支持安装 PMCA 的 Sony 相机；当前版本 **0.12.0**；本说明已按测试版 [v0.12.1-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.2) 更新（三栏首页、分组与收藏、白平衡偏移、直方图、测光与 ISO AUTO、电动变焦与相册放大），0.12.0 正式版的 LUT 库仍是 ← 相册、→ 导入、MENU「更多」。A6300 / 固件 2.01 的保存路径、手动曝光与对焦控制已实拍验证；A6000 等旧机型的保存确认修复和新控制尚待这些机型实拍确认。其他机型的实拍范围见[机型范围](compatibility/README.md)。先用电脑通过 USB 安装一次，以后拍摄和调色都在相机内完成。
 
 > **[直接下载 LUT Camera v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)**
 > [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。

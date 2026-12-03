@@ -1,5 +1,7 @@
 # Unreleased
 
+# v0.12.1-beta.2
+
 - 修复格式化存储卡或换卡后报「操作未完成」「`/mnt/sdcard/SONYLUT/LIBRARY/CHOICE.TMP (No such file or directory)`」。原因：从 LUT Camera 退回原生相机后，Sony 不结束 LUT 库进程；在原生菜单里格式化或换卡后再打开应用，Sony 只把原来的 LUT 库页面恢复到前台（只走 `onResume`，不走 `onCreate`），应用继续用格式化前缓存的 LUT 列表，进入拍摄时往已经不存在的 `LIBRARY/` 写 `CHOICE.TMP`。从 0.9.0 起就是这样，不是近期回归；0.11.1-beta.2 加了列表缓存后报错才变成 CHOICE.TMP。
   - LUT 库打开时记下卡上 `FORMAT.INI` 的身份（修改时间按 FAT 2 秒步长比较，再加长度和内容摘要；新建的 `FORMAT.INI` 多一行随机 `id`，快速换卡也能分清）。LUT 库页面每次回到前台都检查一次（两次 stat 加读一个约 100 字节的文件），发现卡被格式化或更换就自动重新打开 LUT 库：重建目录、恢复内置 LUT、重读收藏／常用和照片记录，日志 `library_reopen reason=card_changed`。
   - 兜底：选择、删除、导入 LUT，写收藏／常用、导入索引之前都先核对身份，不一致时抛 `LibraryChangedException`，绝不再新建一个空的 `LIBRARY/`（以前点「收藏」会建出空库，把错误挪到拍摄页的 "selected LUT is unavailable"）。LUT 库收到这个异常就重新打开库，并提示「存储卡已更换或格式化，刚才的操作没有完成」，不再显示原始路径。应用内相册也先核对，格式化后不再报「无法读取照片记录」。
