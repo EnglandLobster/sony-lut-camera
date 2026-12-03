@@ -1,5 +1,11 @@
 # Unreleased
 
+- 修复格式化存储卡或换卡后报「操作未完成」「`/mnt/sdcard/SONYLUT/LIBRARY/CHOICE.TMP (No such file or directory)`」。原因：从 LUT Camera 退回原生相机后，Sony 不结束 LUT 库进程；在原生菜单里格式化或换卡后再打开应用，Sony 只把原来的 LUT 库页面恢复到前台（只走 `onResume`，不走 `onCreate`），应用继续用格式化前缓存的 LUT 列表，进入拍摄时往已经不存在的 `LIBRARY/` 写 `CHOICE.TMP`。从 0.9.0 起就是这样，不是近期回归；0.11.1-beta.2 加了列表缓存后报错才变成 CHOICE.TMP。
+  - LUT 库打开时记下卡上 `FORMAT.INI` 的身份（修改时间按 FAT 2 秒步长比较，再加长度和内容摘要；新建的 `FORMAT.INI` 多一行随机 `id`，快速换卡也能分清）。LUT 库页面每次回到前台都检查一次（两次 stat 加读一个约 100 字节的文件），发现卡被格式化或更换就自动重新打开 LUT 库：重建目录、恢复内置 LUT、重读收藏／常用和照片记录，日志 `library_reopen reason=card_changed`。
+  - 兜底：选择、删除、导入 LUT，写收藏／常用、导入索引之前都先核对身份，不一致时抛 `LibraryChangedException`，绝不再新建一个空的 `LIBRARY/`（以前点「收藏」会建出空库，把错误挪到拍摄页的 "selected LUT is unavailable"）。LUT 库收到这个异常就重新打开库，并提示「存储卡已更换或格式化，刚才的操作没有完成」，不再显示原始路径。应用内相册也先核对，格式化后不再报「无法读取照片记录」。
+  - 诊断日志：存储卡上的日志文件夹随格式化消失后，日志暂存私有目录；现在 LUT 库重开、下一次写日志（最多每 10 秒试一次）或导出时，会重建 `SONYLUT/DIAG/LOGS` 并回到存储卡（`sd_journal_restored`）。
+  - 错误说明：API10 写满卡的 "No space left on device"、只读卡，以及找不到文件（`FileNotFoundException`／ENOENT）都给出中文说明，不再显示原始路径。
+  - 测试：新主机测试 `LutLibraryTest`（主机与 API10 模拟器的 vfat `/mnt/sdcard` 上各跑一次）：缓存列表后删掉整个库 → 选择、收藏、常用、删除、导入全部抛 `LibraryChangedException` 且不重建目录 → 重建后旧实例仍识别为另一张卡 → 新实例选择正常；换一张已有 LUT 库的卡时，旧卡的选择和收藏不会写到新卡上。新模拟器回归 `scripts/test_card_format_emulator.sh`：打开 LUT 库 → HOME → `rm -r /mnt/sdcard/SONYLUT` → 用 LAUNCHER 意图把同一个任务带回前台（同一进程，只走 `onResume`）→ 日志有 `library_reopen`，内置 LUT 与 `FORMAT.INI` 重建，按中央键后 `LASTA.CFG` 写成，没有「操作未完成」，存储卡日志恢复。
 - 新增电动变焦机身支持（来自 cheicro 的 PR #16，贡献者在 RX100 V 上实测）。RX100 V 用户反馈（2026-12-01）：镜头控制环在相机菜单里设为变焦时，在应用取景页转动它光圈和焦距同时变，变焦拨杆也没有反应。
   - 镜头控制环：RX100、RX10、HX 等内置镜头（型号 `DSC-` 开头）的机身报告有控制环时，环交还给相机，只执行相机菜单里分配的功能；后拨轮按档位调光圈／快门。可换镜头机身不变。
   - 变焦拨杆：机身报告有变焦拨杆时（Sony `device.zoom.lever`；API10 老机身读不到时仅限有电动变焦的内置镜头机身），取景页按住拨杆变焦、松开停止，轻拨至少走 250 ms，最长 5 秒自动停；变焦前先把还在等待写入的 ISO／白平衡等设置写进相机。装电动变焦镜头的 E 口机身（例如 A6300 + 16-50 PZ，`max-zoom-speed=8`）不接管，镜头拨杆仍由相机处理。

@@ -10,13 +10,18 @@ import java.util.*;
  * interrupted save that left only the .TMP is read from the .TMP. A missing,
  * unreadable or malformed file is an empty list: these are preferences, never
  * a reason to refuse opening the library. Entry directories (ENTRY.DAT,
- * NAME.DAT) are never touched; ids of removed LUTs are dropped by prune(). */
+ * NAME.DAT) are never touched; ids of removed LUTs are dropped by prune().
+ * The lists never create the library folder: a missing folder or a changed
+ * library (card formatted or replaced) is a LibraryChangedException. */
 final class LutCollections {
     static final int RECENT_LIMIT=12,FAVORITE_LIMIT=500;
     private static final String KEY="ids",FORMAT="format";
     private final File root;
+    /** The library these lists belong to; null in tests of the lists alone. */
+    private final LutLibrary library;
     private List<String> favorites,recent;
-    LutCollections(File root){this.root=root;}
+    LutCollections(File root){this.root=root;this.library=null;}
+    LutCollections(LutLibrary library){this.root=library.root();this.library=library;}
 
     synchronized List<String> favorites(){return new ArrayList<String>(favoriteList());}
     synchronized boolean favorite(String id){return favoriteList().contains(id);}
@@ -60,7 +65,10 @@ final class LutCollections {
         return ids;
     }
     private void save(String stem,List<String> ids)throws IOException {
-        LutLibrary.ensureDirectory(root);
+        // Never recreate the library folder: after a format that made an empty
+        // LIBRARY, so the next capture failed with "selected LUT is unavailable".
+        if(library!=null)library.verify();
+        if(!root.isDirectory())throw new LibraryChangedException("library folder missing");
         File target=new File(root,stem+".DAT"),temp=new File(root,stem+".TMP");
         StringBuilder value=new StringBuilder();for(String id:ids){if(value.length()>0)value.append(',');value.append(id);}
         Properties p=new Properties();p.setProperty(FORMAT,"1");p.setProperty(KEY,value.toString());

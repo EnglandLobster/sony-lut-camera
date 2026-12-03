@@ -96,8 +96,34 @@ final class SupportDiagnostics {
     static void lifecycle(android.app.Activity activity,String stage){
         event("activity_"+stage,activity.getClass().getSimpleName()+" finishing="+activity.isFinishing());
     }
+    /** Next time flushPending may try the SD journal again after it failed. */
+    private static long sdRetryAt;
+    private static final long SD_RETRY_MS=10000;
+    /** After the SD journal failed (ENOENT once the card was formatted, or a
+     * card swap), events went to the small private fallback. Reopen the SD
+     * journal in SONYLUT/DIAG/LOGS when the card takes writes again. The
+     * fallback files stay until the next process start, so an export still
+     * holds the interval they cover. force: skip the retry interval. */
+    static synchronized boolean restoreSd(boolean force){
+        if(session==null||sdDir==null||header==null)return sd!=null;
+        // A writer whose folder went with a format has not failed yet: its
+        // buffered events would be lost at the next flush.
+        if(sd!=null&&sdDir.isDirectory())return true;
+        long now=SystemClock.elapsedRealtime();if(!force&&now<sdRetryAt)return false;sdRetryAt=now+SD_RETRY_MS;
+        try{if(!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))return false;}catch(Exception ignored){return false;}
+        try{
+            if(!sdDir.isDirectory()&&!sdDir.mkdirs())throw new IOException("cannot create diagnostic directory");
+            if(sd!=null){try{sd.close();}catch(Exception e){sdError=e.toString();}sd=null;}
+            DiagnosticStore restored=new DiagnosticStore(sdDir,role,header);
+            if(internal!=null)try{internal.close();}catch(Exception e){internalError=e.toString();}finally{internal=null;}
+            sd=restored;String previous=sdError;sdError="";
+            writeEvent("sd_journal_restored","previous_error="+DiagnosticText.clean(previous));return true;
+        }catch(Exception e){sdError=e.toString();return false;}
+    }
+    static void restoreSd(){try{restoreSd(true);}catch(Throwable ignored){/* logging must not fail the caller */}}
     static synchronized void flushPending(){
         flushScheduled=false;
+        if(sd==null)restoreSd(false);
         if(internal!=null)try{internal.flush(false);}catch(Exception e){internalError=e.toString();try{internal.close();}catch(Exception ignored){}internal=null;}
         if(sd!=null)try{sd.flush(false);}catch(Exception e){sdError=e.toString();try{sd.close();}catch(Exception ignored){}sd=null;openFallback();}
         // Still buffered only when the SD journal was busy (being exported).
@@ -124,6 +150,7 @@ final class SupportDiagnostics {
     private static String free(File dir){try{StatFs stat=new StatFs(dir.getPath());return Long.toString((long)stat.getAvailableBlocks()*stat.getBlockSize());}catch(Exception e){return "unavailable";}}
     static synchronized File exportReport()throws IOException {
         if(internalDir==null)throw new IOException("diagnostic recorder unavailable");
+        restoreSd(true);
         event("export_begin",memory());
         String summary="LUT Camera diagnostics / schema 1\n"+metadata+"\n"+memory()+"\ninternal_free="+free(internalDir)+" sd_free="+free(Environment.getExternalStorageDirectory())
             +"\ninternal_writer="+(internal!=null)+" sd_writer="+(sd!=null)+"\ninternal_error="+DiagnosticText.clean(internalError)+"\nsd_error="+DiagnosticText.clean(sdError)

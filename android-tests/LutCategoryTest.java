@@ -80,6 +80,13 @@ public final class LutCategoryTest {
         File favs=new File(root,"FAVS.DAT"),favsTmp=new File(root,"FAVS.TMP"),recent=new File(root,"RECENT.DAT"),recentTmp=new File(root,"RECENT.TMP");
         LutCollections lists=new LutCollections(root);
         require(lists.favorites().isEmpty()&&lists.recent().isEmpty()&&!root.exists(),"missing files are empty, nothing written on read");
+        // The lists never create the library folder (an empty LIBRARY after a
+        // format hid the real error until capture): a missing root is refused.
+        boolean refused=false;try{lists.toggleFavorite(id(1));}catch(LibraryChangedException e){refused=true;}
+        require(refused&&!root.exists()&&lists.favorites().isEmpty(),"missing library folder: save refused, nothing created");
+        refused=false;try{lists.noteUsed(id(1));}catch(LibraryChangedException e){refused=true;}
+        require(refused&&!root.exists(),"recent: refused too");
+        require(root.mkdirs(),"library folder");
 
         // Favourites: toggle, newest first, persisted atomically in FAVS.DAT.
         require(lists.toggleFavorite(id(1))&&lists.toggleFavorite(id(2)),"add favourites");
