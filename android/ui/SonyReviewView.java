@@ -3,6 +3,7 @@ package io.github.englandlobster.lutcamera;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.util.Log;
 import android.view.Display;
@@ -18,6 +19,10 @@ class SonyReviewView extends ImageView {
     private boolean displayKnown;
     private SonyGraphicsPrecision graphicsPrecision;
     private final Matrix fitMatrix=new Matrix();
+    /** Playback zoom; 100% is the fitted frame. */
+    final ReviewZoom zoom=new ReviewZoom();
+    /** ReviewZoom.EDGE_* still showing hidden photo beyond the view. */
+    private int panEdges;
 
     SonyReviewView(Context context){super(context);setScaleType(ScaleType.MATRIX);}
 
@@ -62,7 +67,7 @@ class SonyReviewView extends ImageView {
         pixelAspect=physical*height/width;displayKnown=true;
         pixelAspectChanged(pixelAspect);
         Log.i("SonyReview","display device="+device+" framebuffer="+width+"x"+height+" physical_aspect="+physical+" pixel_aspect="+pixelAspect);
-        fit();
+        fit(true);
     }
 
     /** For a view stacked over one that already tracks the display: take its
@@ -70,7 +75,7 @@ class SonyReviewView extends ImageView {
      * precision owner. */
     void assumePixelAspect(float value){
         if(!(value>0))return;
-        pixelAspect=value;displayKnown=true;pixelAspectChanged(value);fit();
+        pixelAspect=value;displayKnown=true;pixelAspectChanged(value);fit(true);
     }
 
     protected void displayFailed(Exception e){Log.e("SonyReview","display_changed_failed",e);}
@@ -99,17 +104,55 @@ class SonyReviewView extends ImageView {
     @Override public void setImageBitmap(Bitmap bitmap){
         // Android 4.1 wraps even null in a BitmapDrawable whose intrinsic
         // dimensions are invalid. Clearing is an empty-view operation, not a fit.
-        if(bitmap==null){super.setImageDrawable(null);fitMatrix.reset();setImageMatrix(fitMatrix);return;}
-        super.setImageBitmap(bitmap);fit();
+        orientation=1;
+        if(bitmap==null){zoom.reset();panEdges=0;super.setImageDrawable(null);fitMatrix.reset();setImageMatrix(fitMatrix);return;}
+        // A new photo always starts at the fitted size, centred.
+        zoom.reset();
+        super.setImageBitmap(bitmap);fit(true);
     }
-    @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);fit();}
+    @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);fit(true);}
 
-    private void fit(){
+    int zoomPercent(){return zoom.percent;}
+    int panEdges(){return panEdges;}
+    /** A sharper copy of the shown photo arrived: keep the current zoom and
+     * pan instead of fitting it again. orientation is the photo's EXIF value
+     * (1 upright): the matrix turns the bitmap, so a portrait photo needs no
+     * second, rotated copy in memory. */
+    void replaceBitmap(Bitmap bitmap,int orientation){
+        if(bitmap==null)return;
+        this.orientation=orientation;
+        super.setImageBitmap(bitmap);fit(true);
+    }
+    // Held lever: about 20 steps a second. These fits do not log.
+    boolean zoomBy(int delta){boolean changed=zoom.zoomBy(delta);if(changed)fit(false);return changed;}
+    boolean panBy(float dx,float dy){
+        if(!zoom.zoomed())return false;
+        zoom.panX+=dx;zoom.panY+=dy;fit(false);return true;
+    }
+    void resetZoom(){if(zoom.zoomed()){zoom.reset();fit(true);}}
+
+    /** EXIF orientation of the drawable (replaceBitmap), 1 for bitmaps that
+     * arrive upright. */
+    private int orientation=1;
+    private final RectF oriented=new RectF();
+
+    private void fit(boolean log){
         Drawable image=getDrawable();
         if(!displayKnown||image==null||getWidth()==0||getHeight()==0)return;
-        int w=image.getIntrinsicWidth(),h=image.getIntrinsicHeight();
-        float[] fit=ReviewGeometry.fit(w,h,getWidth(),getHeight(),pixelAspect);
-        fitMatrix.setScale(fit[0],fit[1]);fitMatrix.postTranslate(fit[2],fit[3]);setImageMatrix(fitMatrix);
-        Log.i("SonyReview","fit image="+w+"x"+h+" view="+getWidth()+"x"+getHeight()+" scale="+fit[0]+","+fit[1]+" offset="+fit[2]+","+fit[3]);
+        int bw=image.getIntrinsicWidth(),bh=image.getIntrinsicHeight();
+        // The bitmap as the photo stands: turned (and mirrored) by its EXIF
+        // orientation, moved back to the origin.
+        boolean turned=ReviewLoader.orient(fitMatrix,orientation);
+        oriented.set(0,0,bw,bh);
+        if(turned){fitMatrix.mapRect(oriented);fitMatrix.postTranslate(-oriented.left,-oriented.top);}
+        float w=oriented.width(),h=oriented.height();
+        float[] fit=ReviewGeometry.fit(Math.round(w),Math.round(h),getWidth(),getHeight(),pixelAspect);
+        float scale=zoom.percent/100f,sx=fit[0]*scale,sy=fit[1]*scale;
+        zoom.clamp(w*sx,h*sy,getWidth(),getHeight());
+        panEdges=ReviewZoom.edges(zoom.panX,zoom.panY,w*sx,h*sy,getWidth(),getHeight());
+        fitMatrix.postScale(sx,sy);
+        fitMatrix.postTranslate((getWidth()-w*sx)/2f+zoom.panX,(getHeight()-h*sy)/2f+zoom.panY);
+        setImageMatrix(fitMatrix);
+        if(log)Log.i("SonyReview","fit image="+bw+"x"+bh+" orientation="+orientation+" view="+getWidth()+"x"+getHeight()+" zoom="+zoom.percent+"% pan="+zoom.panX+","+zoom.panY);
     }
 }

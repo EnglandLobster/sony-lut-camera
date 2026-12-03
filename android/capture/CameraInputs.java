@@ -61,6 +61,16 @@ final class CameraInputs {
     }
     /** TRUE/FALSE from the camera, null when unknown. */
     static Boolean modeDial(){return has(ControlLayout.MODE_DIAL);}
+    /** True when Sony reports a power-zoom lever (its own shooting app reads
+     * ScalarProperties "device.zoom.lever"; 1 means present). Null when the
+     * property or class is unavailable. */
+    static Boolean zoomLever(){
+        try{
+            Class<?> type=Class.forName("com.sony.scalar.sysutil.ScalarProperties");
+            Object value=type.getMethod("getInt",String.class).invoke(null,"device.zoom.lever");
+            return Boolean.valueOf(((Integer)value).intValue()==1);
+        }catch(Throwable e){return null;}
+    }
     static String describe(){
         StringBuilder s=new StringBuilder();
         int[] codes={ControlLayout.DIAL1_STATUS,ControlLayout.DIAL2_STATUS,ControlLayout.KURU_STATUS,

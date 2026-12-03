@@ -136,7 +136,7 @@ DISP 在 A6300、A6000、A7 等多数机身就是方向键上（扫描码 103）
 - 诊断：每段动画结束在 logcat 记 `motion_settled screen= kind= frames= avg_ms= max_ms= full_ms=`。自动关闭时立即往诊断日志写一条 `ui_motion_degraded`；每次拍摄会话（和每次相册）结束时写一条 `ui_motion`，按动效类型（enter／move／cursor／toggle）给出段数、帧数、动画帧平均和最大耗时，以及最慢的整屏重画和是否已自动关闭，随 `REPORT.ZIP` 导出。
 - LUT 库「正在准备」页和拍摄页「正在准备拍摄」页的页眉对齐（LUT CAMERA 基线 y 34、分隔线 y 52、正文左边距 28），交接时不再跳 2 px。
 
-测试：`android-tests/PanelMotionTest.java`（主机与 API10）、`android-tests/PhotoHudMotionTest.java`（API10 模拟器：把真实的 `PhotoHud` 逐帧画进位图，核对动画帧是局部重画、0 分配、停下后与关掉动效逐像素相同、`finishMotion`／相机变忙／模式切换立即落到位）、`ViewfinderControlsTest`（列表窗口规则）。拍摄页本身需要 Sony 相机接口，模拟器上跑不起来，快门时序只能上机核对。
+测试：`android-tests/PanelMotionTest.java`（主机与 API10）、`android-tests/PhotoHudMotionTest.java`（API10 模拟器：把真实的 `PhotoHud` 逐帧画进位图，核对动画帧是局部重画、0 分配、停下后与关掉动效逐像素相同、`finishMotion`／相机变忙／模式切换立即落到位）、`ViewfinderControlsTest`（列表窗口规则）。`PhotoHudMotionTest` 也核对变焦焦距条：每次通知只重画焦距条自己的区域、0 分配、局部重画与整屏重画逐像素相同，列表／偏移格／设置提示时不画；相册放大时不画原片／成片切换，箭头复用同一个 `Path`。`ReviewZoomMemoryTest`（API10 模拟器，24 MiB 堆）核对竖拍照片放大到 400% 并翻页时的内存。拍摄页本身需要 Sony 相机接口，模拟器上跑不起来，快门时序只能上机核对。
 
 ## 回看与相册
 

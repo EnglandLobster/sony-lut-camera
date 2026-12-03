@@ -18,7 +18,10 @@ import android.os.SystemClock;
  * Frames run on a Handler only while something moves and the host says the
  * screen is steady; finishMotion() lands everything (shutter keys, mode
  * changes, pause). Never animated: shutter and focus feedback, the AF point,
- * the readouts, the histogram, the grid, the developing page and the photos. */
+ * the readouts, the histogram, the grid, the developing page and the photos.
+ *
+ * The histogram and the zoom bar update on their own (camera notifications)
+ * and redraw only their own box (histogramChanged, zoomChanged). */
 final class PhotoHud extends View {
     /** Whether animations may run right now (no capture, no preview
      * transition, not leaving). Asked on every frame; null: always. */
@@ -114,6 +117,28 @@ final class PhotoHud extends View {
     /** Redraws only the histogram box once it has been drawn. */
     void histogramChanged(){if(histogramDirty.isEmpty())invalidate();else invalidate(histogramDirty);}
     CaptureReadout readout=new CaptureReadout();
+    /** Live zoom: focal length and lens position from ZoomTelemetry. Shown
+     * on the right edge while the lens moves and briefly after; not while a
+     * list card, the shift grid or the session's settings notice uses that
+     * side, nor while a card moves. */
+    final ZoomGauge zoom=new ZoomGauge();
+    private final Rect zoomDirty=new Rect();
+    /** The gauge changed (UI thread): redraws the zoom bar's box only, and
+     * only where the last draw had room for it. */
+    void zoomChanged(){
+        removeCallbacks(zoomExpired);
+        if(zoomDirty.isEmpty())return;
+        invalidate(zoomDirty);
+        if(zoom.known())postDelayed(zoomExpired,Math.max(16,zoom.hideAt()-SystemClock.uptimeMillis()+16));
+    }
+    /** The view-pixel box the zoom bar redraws; false when it has no room
+     * in the last draw. For tests and the frame clock. */
+    boolean zoomDirty(Rect out){if(zoomDirty.isEmpty())return false;out.set(zoomDirty);return true;}
+    private final Runnable zoomExpired=new Runnable(){public void run(){
+        long now=SystemClock.uptimeMillis();
+        if(zoom.visible(now))postDelayed(this,Math.max(16,zoom.hideAt()-now+16));
+        else if(!zoomDirty.isEmpty())invalidate(zoomDirty);
+    }};
     private String liveHint="",settingsNotice="";
     private final Runnable clearSettingsNotice=new Runnable(){public void run(){settingsNotice="";invalidate();}};
     void showSettingsNotice(String text){settingsNotice=text;removeCallbacks(clearSettingsNotice);postDelayed(clearSettingsNotice,10000);invalidate();}
@@ -164,6 +189,8 @@ final class PhotoHud extends View {
     }};
     /** Review: whether an original exists to compare against. */
     boolean hasOriginal=true;
+    /** Enlarged playback: clean screen with only the zoom readout and edge arrows. */
+    boolean reviewZoom;int panEdges;String zoomLabel="",zoomHint="";
     boolean original;float pixelAspect=1;private final Paint p=new Paint(3);
     PhotoHud(Context context){super(context);p.setTypeface(UiFont.get(context));
         // The outlined viewfinder text sets round joins; set here as well, so the
@@ -181,7 +208,7 @@ final class PhotoHud extends View {
     @Override protected void onVisibilityChanged(View changed,int visibility){super.onVisibilityChanged(changed,visibility);if(changed==this){fullFramePending=true;finishMotion();update();}}
     @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);fullFramePending=true;finishMotion();update();}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);fullFramePending=true;update();}
-    @Override protected void onDetachedFromWindow(){attached=false;endDeveloping();finishMotion();frames.removeCallbacks(report);removeCallbacks(clearLiveHint);super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){attached=false;endDeveloping();finishMotion();frames.removeCallbacks(report);removeCallbacks(clearLiveHint);removeCallbacks(zoomExpired);super.onDetachedFromWindow();}
     private void chip(Canvas c,String value,float x,float y,float maxWidth,int size,boolean alignRight){
         String label=fit(value,maxWidth-20,size);float width=p.measureText(label)+20;
         float left=alignRight?x-width:x;
@@ -307,6 +334,55 @@ final class PhotoHud extends View {
         float sx=scale/pixelAspect;
         histogramDirty.set((int)Math.floor(left*sx)-2,(int)Math.floor(top*scale)-2,
             (int)Math.ceil((left+HistogramGraphics.WIDTH)*sx)+2,(int)Math.ceil(bottom*scale)+2);
+    }
+    static final float ZOOM_TOP=150,ZOOM_BOTTOM=330;
+    /** Live zoom: focal length above a T/W bar on the right edge, like the
+     * camera's own finder. The label is the gauge's cached text: no
+     * allocation per frame. */
+    private void zoomBar(Canvas c,float w,long now,float scale){
+        float x=w-40,top=ZOOM_TOP,bottom=ZOOM_BOTTOM;
+        // The box the bar can ever cover: the label (up to "1200mm" at 20 px)
+        // above, W below.
+        float sx=scale/pixelAspect;
+        zoomDirty.set((int)Math.floor((x-48)*sx)-2,(int)Math.floor((top-42)*scale)-2,
+            Math.min(getWidth(),(int)Math.ceil((x+48)*sx)+2),(int)Math.ceil((bottom+22)*scale)+2);
+        if(!zoom.visible(now))return;
+        p.setStyle(Paint.Style.FILL);p.setColor(0x70000000);
+        c.drawRect(x-3,top-3,x+3,bottom+3,p);
+        int fraction=zoom.fraction();
+        if(fraction>=0){
+            float y=bottom-(bottom-top)*fraction/1000f;
+            p.setColor(CameraPage.ACCENT);c.drawRect(x-2,y,x+2,bottom,p);
+            c.drawCircle(x,y,3.5f,p);
+        }
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(0x90ffffff);
+        c.drawLine(x,top,x,bottom,p);
+        p.setStyle(Paint.Style.FILL);
+        String label=zoom.label();
+        if(label.length()>0)center(c,label,x,top-20,20,CameraPage.TEXT);
+        center(c,"T",x,top-5,13,CameraPage.MUTED);
+        center(c,"W",x,bottom+16,13,CameraPage.MUTED);
+    }
+    /** Playback zoom: one arrow per screen edge that still hides photo. */
+    private final Path arrowPath=new Path();
+    private void panArrows(Canvas c,float w){
+        if(panEdges==0)return;
+        p.setStyle(Paint.Style.FILL);
+        for(int pass=0;pass<2;pass++){
+            p.setColor(pass==0?0x90000000:CameraPage.ACCENT);
+            float size=pass==0?13:11;
+            if((panEdges&ReviewZoom.EDGE_LEFT)!=0)arrow(c,24,240,-1,0,size);
+            if((panEdges&ReviewZoom.EDGE_RIGHT)!=0)arrow(c,w-24,240,1,0,size);
+            if((panEdges&ReviewZoom.EDGE_TOP)!=0)arrow(c,w/2,20,0,-1,size);
+            if((panEdges&ReviewZoom.EDGE_BOTTOM)!=0)arrow(c,w/2,418,0,1,size);
+        }
+    }
+    private void arrow(Canvas c,float x,float y,float dx,float dy,float size){
+        float bx=x-dx*size*.6f,by=y-dy*size*.6f;
+        Path path=arrowPath;path.rewind();path.moveTo(x+dx*size,y+dy*size);
+        path.lineTo(bx+dy*size*.85f,by-dx*size*.85f);
+        path.lineTo(bx-dy*size*.85f,by+dx*size*.85f);
+        path.close();c.drawPath(path,p);
     }
     // The card's texts, cut to its width once per content, not per frame.
     private String[] rowsPrepared,valuesPrepared,rowText=new String[0],valueText=new String[0],valueFocusText=new String[0];
@@ -436,10 +512,12 @@ final class PhotoHud extends View {
             layout.list(w,panelRows.length,panelHint.length()>0);preparePanel(layout.right-layout.left);
             motion.list(layout,panelTitle,panelSelected,PanelMotion.windowStart(panelSelected,panelRows.length),panelRows.length,now);
         }else motion.closed();
-        motion.toggle(mode.equals("review")&&hasOriginal,original,now);
+        boolean enlarged=reviewZoom&&mode.equals("review");
+        motion.toggle(mode.equals("review")&&hasOriginal&&!enlarged,original,now);
         boolean moves=motion.advance(now);
         c.save();c.scale(scale/pixelAspect,scale);
         histogramDirty.setEmpty();
+        zoomDirty.setEmpty(); // set again by zoomBar where the bar has room
         if(full){
             // Header as on the LUT library's pages (CameraPage): no jump when capture takes over from 「正在准备」.
             p.setColor(CameraPage.BG);c.drawRect(0,0,w,480,p);
@@ -483,6 +561,7 @@ final class PhotoHud extends View {
                 center(c,fit(liveCompensation,cell-16,21),cell*3.5f,463,21,CameraPage.TEXT);
                 center(c,fit(liveWhiteBalance,cell-16,21),cell*4.5f,463,21,CameraPage.TEXT);
                 if(liveWhiteBalanceShift.length()>0)center(c,fit(liveWhiteBalanceShift,cell-16,16),cell*4.5f,438,16,CameraPage.ACCENT);
+                if(!listShown&&!gridShown&&!motion.active()&&settingsNotice.length()==0)zoomBar(c,w,now,scale);
             }
             if(settingsNotice.length()>0){
                 wrapNotice(w-72);
@@ -493,6 +572,15 @@ final class PhotoHud extends View {
             if(gridShown)shiftPanel(c);
             else if(listShown)panel(c);
             if(liveHint.length()>0)chip(c,liveHint,12,390,w-24,16,false);
+        }else if(enlarged){
+            // Enlarged playback: the photo alone, with the zoom readout at the
+            // bottom and an arrow on every edge that still has photo beyond.
+            // No 原片 / LUT 成片 switch and no histogram here.
+            p.setStyle(Paint.Style.FILL);p.setColor(0xd80d1114);c.drawRect(0,434,w,480,p);
+            text(c,fit(zoomLabel,w/2-36,18),24,463,18,CameraPage.ACCENT);
+            right(c,fit(zoomHint,w/2-36,18),w-24,463,18,CameraPage.TEXT);
+            panArrows(c,w);
+            if(listShown)panel(c);
         }else{
             boolean hasDetail=detail.length()>0,hasTag=tag.length()>0;
             p.setColor(0xd80d1114);c.drawRect(0,0,w,64,p);

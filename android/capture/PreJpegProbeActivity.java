@@ -41,10 +41,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private WhiteBalanceShift wbShift;
     private ExposureOptions exposureOptions;
     private ViewfinderControls controls;
+    private ZoomControl zoomControl;
+    private ZoomTelemetry zoomTelemetry;
+    private boolean powerZoom;
+    private final Runnable zoomStop=new Runnable(){public void run(){stopZoomNow(SystemClock.uptimeMillis());}};
     private boolean physicalDial,consumeBackRelease;
     private android.content.BroadcastReceiver modeDialReceiver;
     private int dialSyncRetries;
-    private final class ControlLog implements ManualExposure.Log,FocusControls.Log,WhiteBalanceShift.Log,ExposureOptions.Log {
+    private final class ControlLog implements ManualExposure.Log,FocusControls.Log,WhiteBalanceShift.Log,ExposureOptions.Log,ZoomControl.Log {
         public void log(String name,String detail){event(name,detail);}
     }
     private final ViewfinderControls.Host controlHost=new ViewfinderControls.Host(){
@@ -767,7 +771,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                         if(productHud.mode.equals("live")&&productHud.liveInfoVisible)refreshReadouts();
                     }
                 });
-                telemetry.open(cameraEx,camera.getParameters());
+                Camera.Parameters current=camera.getParameters();
+                telemetry.open(cameraEx,current);
+                if(powerZoom){
+                    // Each delivery redraws the zoom bar's own box (PhotoHud.zoomChanged), never the screen.
+                    zoomTelemetry=new ZoomTelemetry(ui,productHud.zoom,new ZoomTelemetry.Observer(){
+                        public void changed(){if(!closed&&!destroyed&&productHud!=null)productHud.zoomChanged();}
+                    },new ZoomTelemetry.Log(){public void log(String name,String detail){event(name,detail);}});
+                    zoomTelemetry.open(cameraEx,current,captureModel);
+                }
                 focusFeedback.clear();
                 focusNotifications=new FocusNotifications(ui,focusFeedback,new FocusNotifications.Observer(){
                     public void changed(){showFocus();}
@@ -1666,13 +1678,31 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         try{if(!exposureOptions.open(ExposureOptions.Memory.decode(memory.getString(OPTIONS,null)),nativeOptions))exposureOptions=null;}
         catch(Exception error){event("exposure_options_unavailable",cause(error).toString());exposureOptions=null;}
         controlDriver=driver;saveNativeSettings();
-        controls=new ViewfinderControls(exposure,focus,new ControlLayout(CameraInputs.rotary()),physicalDial,controlHost);
+        // Power zoom (M1, 2026-12-03): the app drives the zoom lever only on a
+        // body that has one (Sony's "device.zoom.lever", or on API10 a
+        // fixed-lens DSC- with power zoom); the lens ring is the camera's
+        // only on fixed-lens DSC- bodies that report it. An E-mount body with
+        // a PZ lens keeps Sony's own lever and ring handling.
+        Boolean zoomLever=CameraInputs.zoomLever();
+        int maxZoomSpeed=driver.maxZoomSpeed();
+        boolean leverBody=ZoomControl.leverBody(zoomLever,maxZoomSpeed,captureModel)&&maxZoomSpeed>0;
+        boolean ownsRing=ZoomControl.cameraOwnsRing(Boolean.TRUE.equals(CameraInputs.has(ControlLayout.RING_STATUS)),captureModel);
+        this.powerZoom=leverBody;
+        final int zoomSpeed=maxZoomSpeed;
+        final CameraControlDriver zoomDriver=driver;
+        zoomControl=leverBody?new ZoomControl(new ZoomControl.Drive(){
+            public int maxSpeed(){return zoomSpeed;}
+            public void start(int direction,int speed)throws Exception{zoomDriver.startZoom(direction,speed);}
+            public void stop()throws Exception{zoomDriver.stopZoom();}
+        },log):null;
+        controls=new ViewfinderControls(exposure,focus,new ControlLayout(CameraInputs.rotary(),ownsRing),physicalDial,controlHost);
         controls.whiteBalanceShift(wbShift);
         controls.exposureOptions(exposureOptions);
         controls.grid(CompositionGrid.decode(memory.getString(GRID,null)));
         histogramEnabled=HistogramGate.decode(memory.getString(HistogramGate.PREFERENCE,null));controls.histogram(histogramEnabled);
         if(productHud!=null)productHud.histogramEnabled=histogramEnabled;
-        event("controls_ready","inputs="+CameraInputs.describe()+" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state())
+        event("controls_ready","inputs="+CameraInputs.describe()+" zoom_lever="+zoomLever+" max_zoom_speed="+maxZoomSpeed+" power_zoom="+leverBody+" ring_owned="+ownsRing
+            +" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state())
             +(wbShift==null||!wbShift.available()?" wb_shift=none":" wb_shift="+wbShift.value())
             +(exposureOptions==null?" options=none":" "+exposureOptions.state()));
         registerModeDial();
@@ -1735,6 +1765,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(!active||closed||gallery!=null||workerActive||gate.state()!=PreJpegGate.State.READY)return false;
         return reviewing||controlsAdjustable(false);
     }};
+    /** Lever released, or a flick shorter than the drive's minimum run. */
+    private void scheduleZoomStop(long delay,long now){
+        ui.removeCallbacks(zoomStop);
+        if(delay<=0)stopZoomNow(now);else ui.postDelayed(zoomStop,delay);
+    }
+    private void stopZoomNow(long now){
+        ui.removeCallbacks(zoomStop);
+        if(zoomControl==null)return;
+        try{zoomControl.stopNow(now);}catch(Exception error){event("zoom_stop_error",cause(error).toString());}
+    }
     private void fillControls(){
         if(productHud==null||controls==null)return;
         fillReadouts();
@@ -1927,6 +1967,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * session does the same here. Live view keeps running under the history. */
     private void openGallery(){
         suspendHistogram();
+        // The lever belongs to the photo from here on; a lens still moving
+        // would never see its 645 release because the browser takes it.
+        stopZoomNow(SystemClock.uptimeMillis());
         try{if(autoPreview==null)holdShutter();}catch(Throwable e){failure("gallery_shutter",e);return;}
         galleryOpenedAt=SystemClock.elapsedRealtime();cataloguedAtOpen=catalogued;ui.removeCallbacks(unfiredPress);
         if(controls!=null)controls.closePanel(); // also drops a pending list write
@@ -2106,7 +2149,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private static String zoomValues(Camera.Parameters p){StringBuilder s=new StringBuilder();
         for(String key:ZOOM_KEYS)s.append(key).append('=').append(p.get(key)).append(' ');
         return s.append("zoom=").append(p.get("zoom")).toString();}
-    private void close(){if(closed||workerActive||storeRpcActive||gate.busy()||(storeCompletion!=null&&storeCompletion.pending()))return;
+    private void close(){
+        stopZoomNow(SystemClock.uptimeMillis());
+        if(closed||workerActive||storeRpcActive||gate.busy()||(storeCompletion!=null&&storeCompletion.pending()))return;
         if(productUi()){recordPair();recordQueued(queued,true);}
         closed=true;ui.removeCallbacks(storeWatchdog);
         if(storeObserverThread!=null)storeObserverThread.quit();
@@ -2123,6 +2168,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.removeCallbacks(histogramSync);
         if(liveHistogram!=null){liveHistogram.close();liveHistogram=null;}
         if(telemetry!=null){telemetry.close();telemetry=null;}
+        if(zoomTelemetry!=null){zoomTelemetry.close();zoomTelemetry=null;}
         if(focusNotifications!=null){focusNotifications.close();focusNotifications=null;}
         release(retainedImage);retainedImage=null;
         if(filter!=null)try{filter.getClass().getMethod("release").invoke(filter);}catch(Throwable e){cleanupFailed=true;event("filter_release_error",cause(e).toString());}filter=null;
@@ -2130,7 +2176,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(value==cameraEx&&exposure!=null){
                 ui.removeCallbacks(syncDial);ui.removeCallbacks(applySelection);ui.removeCallbacks(unfiredPress);ui.removeCallbacks(saveLeftSettings);
                 if(controls!=null)controls.cancelPending();
-                unregisterModeDial();saveControlMemory();controls=null;
+                unregisterModeDial();saveControlMemory();controls=null;zoomControl=null;
                 Map<String,String> nativeFocus=focus==null?null:focus.original(),leftExposure=null;
                 boolean focusRestored=true,exposureRestored=true;
                 if(focus!=null)try{focus.close();event("focus_restored","original settings readback matched");}
@@ -2280,6 +2326,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // The shutter comes first: a half or full press lands every overlay
         // animation and removes its frame timer before anything else runs.
         if(productHud!=null&&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)){productHud.finishMotion();if(gallery!=null)gallery.finishMotion();}
+        // A lever still driving the lens stops on the next unrelated press:
+        // the lever's own 645 release can be lost when a key follows quickly.
+        if(productUi()&&zoomControl!=null&&zoomControl.running()&&e.getAction()==KeyEvent.ACTION_DOWN
+                &&ZoomControl.key(scan)==ZoomControl.NONE&&ZoomControl.key(key)==ZoomControl.NONE)
+            stopZoomNow(SystemClock.uptimeMillis());
         if(productUi()&&UiKeys.modeDial(e)){
             // Sony applies the PASM dial itself. Leaving the key to the
             // framework can close a third-party app; follow the readback.
@@ -2310,6 +2361,32 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)event("exit_key","key="+key+" scan="+scan+" state="+gate.state());
             else if(e.getAction()==KeyEvent.ACTION_UP)requestAppExit("trash_key");
             return true;
+        }
+        if(productUi()&&zoomControl!=null){
+            int lever=ZoomControl.key(scan);if(lever==ZoomControl.NONE)lever=ZoomControl.key(key);
+            if(lever!=ZoomControl.NONE){
+                // 645 normally arrives on the lever's release, but firmware also
+                // pairs the centre code with ACTION_UP; accept it either way.
+                if(lever==ZoomControl.RELEASE){
+                    long now=SystemClock.uptimeMillis();scheduleZoomStop(zoomControl.release(now),now);
+                }else if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){
+                    long now=SystemClock.uptimeMillis();
+                    if((controls==null||!controls.panelOpen())&&controlsAdjustable(false)){
+                        ui.removeCallbacks(zoomStop);
+                        // A confirmed ISO/WB/option value still waiting for its
+                        // 250 ms write goes to the camera before the lens moves.
+                        if(controls!=null&&controls.writePending()){
+                            ui.removeCallbacks(applySelection);selectionRetries=0;
+                            String what=controls.pendingState();controls.flush();event("control_write",what+" before=zoom");
+                        }
+                        try{zoomControl.press(lever,now);ui.postDelayed(zoomStop,ZoomControl.MAX_RUN_MS);}
+                        catch(Exception error){event("zoom_error","press "+cause(error));}
+                    }else event("zoom_ignored","gate="+gate.state()+" panel="+(controls!=null&&controls.panelOpen()));
+                }else if(e.getAction()==KeyEvent.ACTION_UP){
+                    long now=SystemClock.uptimeMillis();scheduleZoomStop(zoomControl.release(now),now);
+                }
+                return true;
+            }
         }
         if(productUi()&&controls!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
                 &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&(controls.panelOpen()||controls.writePending())){
@@ -2371,6 +2448,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
             ControlLayout.Input rotary=UiKeys.rotary(e);
             if(rotary!=null&&controls!=null){
+                if(controls.cameraOwns(rotary))return true;
                 if(e.getAction()==KeyEvent.ACTION_DOWN){
                     if(controlsAdjustable(!controls.panelOpen()))controls.rotate(rotary,UiKeys.rotaryDirection(e));
                     else event("control_ignored","rotary="+rotary+" gate="+gate.state()+" preview="+(autoPreview==null?"none":autoPreview.state()));

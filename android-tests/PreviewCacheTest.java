@@ -27,6 +27,14 @@ public final class PreviewCacheTest {
         }
         check(window.contains("graded")&&window.contains("original"),"prefetch preserves immediate comparison pair");
         window.clear();
-        System.out.println("PreviewCacheTest passed: budget, pin, eviction, duplicate, oversize, repeated navigation, teardown");
+        // Playback zoom: only the photo on screen stays; the rest is released once.
+        PreviewCache<Image> zoom=new PreviewCache<Image>(12,new PreviewCache.Disposal<Image>(){public void release(Image i){check(!i.recycled,"double recycle");i.recycled=true;}});
+        Image shown=new Image(1),left=new Image(2),right=new Image(3);
+        zoom.put("shown",shown,4);zoom.put("left",left,3);zoom.put("right",right,3);zoom.pin("shown");
+        check(zoom.retainOnly("shown")==6&&!shown.recycled&&left.recycled&&right.recycled&&zoom.bytes()==4,"zoom keeps only the shown photo");
+        check(zoom.retainOnly("shown")==0&&zoom.get("shown")==shown,"a second trim releases nothing");
+        check(zoom.put("left",new Image(4),3)&&zoom.bytes()==7,"prefetch refills after zoom");
+        zoom.clear();
+        System.out.println("PreviewCacheTest passed: budget, pin, eviction, duplicate, oversize, repeated navigation, teardown, zoom trim");
     }
 }
