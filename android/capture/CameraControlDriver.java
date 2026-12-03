@@ -23,6 +23,37 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
 
     public void stepAperture(int direction)throws Exception{invoke(direction>0?"incrementAperture":"decrementAperture");}
     public void stepShutter(int direction)throws Exception{invoke(direction>0?"incrementShutterSpeed":"decrementShutterSpeed");}
+
+    /** Sony's power-zoom primitives. The speed must not exceed
+     * ParametersModifier.getMaxZoomSpeed(); 0 means the body has no power
+     * zoom. Direction follows CameraEx.ZOOM_DIRECTION_TELE/WIDE. */
+    int maxZoomSpeed(){
+        try{return maxZoomSpeed(camera.getParameters());}
+        catch(Throwable first){
+            try{return maxZoomSpeed((Camera.Parameters)cameraEx.getClass().getMethod("createEmptyParameters").invoke(cameraEx));}
+            catch(Throwable e){return 0;}
+        }
+    }
+    private int maxZoomSpeed(Camera.Parameters p)throws Exception{
+        if(p==null)return 0;
+        Object modifier=cameraEx.getClass().getMethod("createParametersModifier",Camera.Parameters.class).invoke(cameraEx,p);
+        Object value=modifier.getClass().getMethod("getMaxZoomSpeed").invoke(modifier);
+        return value==null?0:((Integer)value).intValue();
+    }
+    void startZoom(int direction,int speed)throws Exception{
+        try{cameraEx.getClass().getMethod("startZoom",int.class,int.class).invoke(cameraEx,Integer.valueOf(direction),Integer.valueOf(speed));}
+        catch(NoSuchMethodException e){throw new UnsupportedOperationException("CameraEx.startZoom unavailable",e);}
+        catch(java.lang.reflect.InvocationTargetException e){throw cause(e);}
+    }
+    void stopZoom()throws Exception{
+        try{cameraEx.getClass().getMethod("stopZoom").invoke(cameraEx);}
+        catch(NoSuchMethodException e){throw new UnsupportedOperationException("CameraEx.stopZoom unavailable",e);}
+        catch(java.lang.reflect.InvocationTargetException e){throw cause(e);}
+    }
+    private static Exception cause(java.lang.reflect.InvocationTargetException e){
+        Throwable cause=e.getCause();
+        return cause instanceof Exception?(Exception)cause:e;
+    }
     public void pause(int ms)throws InterruptedException{Thread.sleep(ms);}
     public long millis(){return android.os.SystemClock.uptimeMillis();}
     private void invoke(String name)throws Exception{

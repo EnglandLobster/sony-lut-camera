@@ -31,7 +31,7 @@ public final class JpegPreviewTest {
     private static void write(File f,byte[] data)throws IOException{FileOutputStream out=new FileOutputStream(f);try{out.write(data);}finally{out.close();}}
     /** SOI, APP1 EXIF (IFD0 orientation), optional APP2 MPF, a stand-in main
      * image ending in EOI, then the preview at the MP entry's offset. */
-    private static byte[] photo(boolean little,int orientation,byte[] preview,int type,boolean mpf)throws IOException{
+    static byte[] photo(boolean little,int orientation,byte[] preview,int type,boolean mpf)throws IOException{
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         out.write(0xff);out.write(0xd8);
         ByteArrayOutputStream exif=new ByteArrayOutputStream();exif.write("Exif\0\0".getBytes("ISO-8859-1"));

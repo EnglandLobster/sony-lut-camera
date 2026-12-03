@@ -217,6 +217,78 @@ public final class PhotoHudMotionTest {
         f.bitmap.recycle();
     }
 
+    /** The zoom bar (ZoomTelemetry → zoomChanged): every update redraws only
+     * its own box, allocates nothing, and the partial frame equals a full
+     * redraw. No bar under a list, the shift grid or the settings notice. */
+    static void zoomBar(int width)throws Exception{
+        String tag="zoom"+width;
+        Frames f=new Frames(width,480);PhotoHud hud=live(true),ref=live(false);
+        hud.layout(0,0,width,480);ref.layout(0,0,width,480);
+        long t=1000;
+        for(PhotoHud h:new PhotoHud[]{hud,ref}){h.zoom.crop(ZoomGauge.CROP_ONE_INCH);h.zoom.lens(88,257);h.zoom.focal(88,t);h.zoom.moving(100,false,t);}
+        f.full(hud,t);
+        Rect box=new Rect();
+        check(hud.zoomDirty(box),tag+": the bar has its box");
+        check(box.width()*box.height()<width*480/8&&box.right<=width&&box.left>width/2,tag+": a small box at the right edge, not "+box);
+        Frames reference=new Frames(width,480);
+        int[] focals={100,130,172,200,257,230,180,88};
+        hud.takeFrameAllocations();
+        for(int i=0;i<focals.length;i++){
+            t+=100;
+            // The telemetry's delivery: the gauge (and its label) change outside onDraw.
+            hud.zoom.focal(focals[i],t);ref.zoom.focal(focals[i],t);hud.zoomChanged();
+            check(hud.zoomDirty(box),tag+": box kept");
+            hud.testClock=t;f.canvas.save();f.canvas.clipRect(box);f.canvas.drawColor(0,PorterDuff.Mode.CLEAR);hud.draw(f.canvas);f.canvas.restore();
+            reference.full(ref,t);
+            int wrong=differing(pixels(f.bitmap),pixels(reference.bitmap));
+            check(wrong==0,tag+": partial zoom frame "+i+" differs from a full redraw in "+wrong+" pixels");
+            if(i==3)save(f.bitmap,tag+"-bar");
+        }
+        int allocations=hud.takeFrameAllocations();
+        check(allocations==0,tag+": zoom bar frames allocate nothing, got "+allocations);
+        // Lens stopped: the reading lingers, then its box is cleared.
+        hud.zoom.moving(100,true,t);ref.zoom.moving(100,true,t);t+=ZoomGauge.LINGER_MS+50;
+        hud.testClock=t;f.canvas.save();f.canvas.clipRect(box);f.canvas.drawColor(0,PorterDuff.Mode.CLEAR);hud.draw(f.canvas);f.canvas.restore();
+        reference.full(ref,t);
+        check(differing(pixels(f.bitmap),pixels(reference.bitmap))==0,tag+": the expired bar leaves nothing behind");
+        Frames bare=new Frames(width,480);PhotoHud plain=live(false);plain.layout(0,0,width,480);bare.full(plain,t);
+        check(differing(pixels(reference.bitmap),pixels(bare.bitmap))==0,tag+": hidden bar draws nothing");
+        // Room taken: a list card, the shift grid, the settings notice.
+        hud.zoom.moving(100,false,t);
+        hud.panelTitle="ISO";hud.panelRows=ISO;hud.panelSelected=3;hud.panelHint="";hud.finishMotion();
+        f.full(hud,t);check(!hud.zoomDirty(box),tag+": no bar beside the list card");
+        hud.panelTitle=null;hud.panelRows=null;hud.shiftGrid=new int[]{0,0,-7,7,-7,7};f.full(hud,t);
+        check(!hud.zoomDirty(box),tag+": no bar beside the shift grid");
+        hud.shiftGrid=null;hud.showSettingsNotice("已切换为单张拍摄");f.full(hud,t);
+        check(!hud.zoomDirty(box),tag+": no bar under the settings notice");
+        f.bitmap.recycle();reference.bitmap.recycle();bare.bitmap.recycle();
+        runs++;
+    }
+    /** Enlarged playback: arrows and the zoom readout redraw without
+     * allocating; no 原片 / LUT 成片 switch, no histogram. */
+    static void enlargedReview(int width)throws Exception{
+        String tag="enlarged"+width;
+        Frames f=new Frames(width,480);PhotoHud on=review(true,true);on.layout(0,0,width,480);
+        on.histogramEnabled=true;short[] bins=new short[128];for(int i=0;i<128;i++)bins[i]=(short)(40+i*3%97);fill(on.reviewHistogram,bins);
+        f.full(on,0);int[] normal=pixels(f.bitmap);
+        on.reviewZoom=true;on.zoomLabel="240%";on.zoomHint="● 恢复";
+        on.panEdges=ReviewZoom.EDGE_LEFT|ReviewZoom.EDGE_RIGHT|ReviewZoom.EDGE_TOP|ReviewZoom.EDGE_BOTTOM;on.update();
+        f.full(on,1000);check(!on.motionActive(),tag+": entering the zoom does not animate the switch");
+        int[] enlarged=pixels(f.bitmap);
+        check(differing(normal,enlarged)>0,tag+": the overlay changes");
+        // The compare switch area (PanelMotion.TOGGLE_*) is clear while enlarged.
+        int x=(int)((PanelMotion.TOGGLE_X+PanelMotion.TOGGLE_WIDTH/2)),y=(int)(PanelMotion.TOGGLE_Y+PanelMotion.TOGGLE_HEIGHT/2);
+        check(f.bitmap.getPixel(x,y)==0,tag+": no compare switch while enlarged");
+        save(f.bitmap,tag);
+        on.takeFrameAllocations();
+        for(int i=0;i<4;i++){
+            on.panEdges=i%2==0?ReviewZoom.EDGE_RIGHT|ReviewZoom.EDGE_BOTTOM:ReviewZoom.EDGE_LEFT|ReviewZoom.EDGE_TOP;
+            on.testClock=1100+i;f.canvas.save();f.canvas.clipRect(0,0,width,470);f.canvas.drawColor(0,PorterDuff.Mode.CLEAR);on.draw(f.canvas);f.canvas.restore();
+        }
+        check(on.takeFrameAllocations()==0,tag+": arrows reuse one Path");
+        f.bitmap.recycle();runs++;
+    }
+
     public static void main(String[] args){
         // An uncaught error in app_process ends in SIGKILL without a message: report it here.
         try{run(args);}catch(Throwable e){e.printStackTrace(System.out);System.out.println("FAIL_PHOTO_HUD_MOTION "+e);System.out.flush();System.exit(1);}
@@ -235,8 +307,10 @@ public final class PhotoHudMotionTest {
             liveLists(width,false);
             liveLists(width,true);
             reviewAndGallery(width);
+            zoomBar(width);
+            enlargedReview(width);
         }
         System.out.println("PASS_PHOTO_HUD_MOTION animated runs="+runs+" partial frames="+partialFrames
-            +": 0 allocations in animation frames, settled pictures identical to motion off at 640 and 720, finishMotion / unsteady / mode change land at once");
+            +": 0 allocations in animation frames, settled pictures identical to motion off at 640 and 720, finishMotion / unsteady / mode change land at once; zoom bar redraws its own box with 0 allocations; enlarged review reuses its Path");
     }
 }

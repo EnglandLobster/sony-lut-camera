@@ -121,6 +121,8 @@ final class ViewfinderControls {
     private void setHistogram(boolean value){if(value!=histogram){histogram=value;host.histogramChanged(value);}}
     Panel panel(){return panel;}
     boolean panelOpen(){return panel!=Panel.NONE;}
+    /** True when the camera applies this input itself (DSC lens ring). */
+    boolean cameraOwns(ControlLayout.Input input){return layout.cameraOwns(input);}
     /** Closes without writing: a pending value is dropped, the camera keeps
      * what was last written (exit, playback, controls no longer usable). */
     void closePanel(){

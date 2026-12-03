@@ -19,6 +19,8 @@
 - 菜单与生命周期、所选 LUT 的内容摘要和阶数、拟合、相机打开、参数能力、HDR/格式/画质/尺寸、预览与内存布局。
 - 拍摄、显影、完整 LUT 计算、保存通知、下一张待拍、参数恢复、正常退出。
 - 拍摄页和相册的界面动效：每次会话结束一条 `ui_motion`（`screen=capture|gallery`，按 enter／move／cursor／toggle 给出 `runs`、`frames`、动画帧 `avg_ms`／`max_ms`，另有最慢的整屏重画 `full_redraw_max_ms` 和 `degraded`）；动效因机身太慢被自动停用时立即记一条 `ui_motion_degraded`。只有播过动画才记。
+- 电动变焦（取景页）：`controls_ready` 带 `zoom_lever=`（Sony `device.zoom.lever`，读不到为 null）、`max_zoom_speed=`、`power_zoom=`（应用是否接管变焦拨杆）、`ring_owned=`（镜头环是否交给相机）；接管时记 `zoom_lever`／`zoom_stop`（`held_ms`、`why`）、`zoom_stop_failed`、`zoom_error`、`zoom_ignored`，变焦前写入还在等待的列表值时记 `control_write … before=zoom`。焦距条记 `zoom_crop`（型号与换算系数）、`zoom_supported`（`focal_notify`、`lens_info`）、`zoom_lens`（`wide`／`tele`，相机原始单位 0.1 mm）、`zoom_focal`（首个值和新的最小／最大值）、`zoom_listener`。
+- 相册放大：堆余量不够、改用普通预览时记 `gallery_zoom_skipped`（`needed`、`headroom` 字节）。
 - 可捕获 Java 错误及有限堆栈；拍摄进程异常返回时保留库页面的中断记录。
 
 原生进程突然结束时保留此前已写入的阶段，不承诺取得 native 堆栈。只有缺少 `closed` 时，应判断为“未记录正常结束”，再结合用户现象分析，不能直接认定崩溃。

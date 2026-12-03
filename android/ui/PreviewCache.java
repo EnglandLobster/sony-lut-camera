@@ -23,5 +23,15 @@ final class PreviewCache<T> {
         items.put(key,new Item<T>(value,bytes));used+=bytes;return true;
     }
     long bytes(){return used;}
+    /** Releases every entry except key (the photo on screen); returns the
+     * bytes released. Playback zoom makes room for its sharper copy. */
+    long retainOnly(String key){
+        long released=0;
+        for(Iterator<Map.Entry<String,Item<T>>> i=items.entrySet().iterator();i.hasNext();){
+            Map.Entry<String,Item<T>> entry=i.next();if(entry.getKey().equals(key)||entry.getKey().equals(pinned))continue;
+            released+=entry.getValue().bytes;used-=entry.getValue().bytes;disposal.release(entry.getValue().value);i.remove();
+        }
+        return released;
+    }
     void clear(){for(Item<T> item:items.values())disposal.release(item.value);items.clear();used=0;pinned=null;}
 }
