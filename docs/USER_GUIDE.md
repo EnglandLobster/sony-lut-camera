@@ -1,6 +1,6 @@
 # LUT Camera 新手安装与使用教程
 
-适用：支持安装 PMCA 的 Sony 相机；当前版本 **0.12.0**。A6300 / 固件 2.01 的保存路径、手动曝光与对焦控制已实拍验证；A6000 等旧机型的保存确认修复和新控制尚待这些机型实拍确认。其他机型的实拍范围见[机型范围](compatibility/README.md)。先用电脑通过 USB 安装一次，以后拍摄和调色都在相机内完成。
+适用：支持安装 PMCA 的 Sony 相机；当前版本 **0.12.0**；本说明已按测试版 [v0.12.1-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.1) 更新（三栏首页、分组与收藏、白平衡偏移、直方图、测光与 ISO AUTO），0.12.0 正式版的 LUT 库仍是 ← 相册、→ 导入、MENU「更多」。A6300 / 固件 2.01 的保存路径、手动曝光与对焦控制已实拍验证；A6000 等旧机型的保存确认修复和新控制尚待这些机型实拍确认。其他机型的实拍范围见[机型范围](compatibility/README.md)。先用电脑通过 USB 安装一次，以后拍摄和调色都在相机内完成。
 
 > **[直接下载 LUT Camera v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)**
 > [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
@@ -75,9 +75,9 @@ Windows 与 macOS 打开 PMCA 后，按钮名称相同：
 3. 首次启动会把预装 LUT 加入 SD 卡，等待 LUT 列表出现。
 4. 能看到 **Fuji C200** 等名称、右侧参考照片，并能用上下键切换，就完成了安装与首次启动检查。
 
-![A6300 上的 LUT Camera 选择页](images/lut-library.png)
+![LUT Camera 的 LUT 库首页（v0.12.1-beta.1 起的三栏布局）](images/lut-library.png)
 
-*实际 A6300 界面，已按 LCD 的 16:9 比例校正。截图中的 17 项包含这台相机此前自行导入的 LUT；新装应用预装 10 项。*
+*v0.12.1-beta.1 发行包在 640×480 模拟器上的截图，新装应用预装的 10 个 LUT；相机上的宽高比随屏幕不同。0.12.0 正式版的 LUT 库仍是左列表、右参考图的旧布局。*
 
 普通安装与使用不用 ADB、Telnet、“测试连接”或 Wi-Fi，也不需要先安装 OpenMemories: Tweak。PMCA 的 **Tweaks / updater mode / service mode** 不属于这次安装步骤。
 

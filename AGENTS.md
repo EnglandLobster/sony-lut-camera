@@ -50,7 +50,7 @@ bash scripts/build_android.sh
 
 ## 日常做法
 
-- 提交前把仓库本地的 `user.name` 设为 `EnglandLobster`，`user.email` 设为 `93986837+EnglandLobster@users.noreply.github.com`，`core.hooksPath` 设为 `.githooks`，并运行 `python3 scripts/check_git_identity.py`。
+- 维护者（EnglandLobster 本人及代为提交的助手）提交前把仓库本地的 `user.name` 设为 `EnglandLobster`，`user.email` 设为 `93986837+EnglandLobster@users.noreply.github.com`，`core.hooksPath` 设为 `.githooks`，并运行 `python3 scripts/check_git_identity.py`。这个身份只给维护者用：外部贡献者请用自己的 GitHub 用户名和自己的 noreply 邮箱（`<id>+<用户名>@users.noreply.github.com`），否则提交会被算到维护者名下。合并外部 PR 时保留原作者的提交（如 PR #15 的 `f530396`），不要改写作者。
 - 提交信息用 `fix(preview): …` 这类聚焦的写法。
 - SDK、APK、日志、用户照片、用户的 LUT 收藏、凭据和签名文件不入库。
 - 不清空 `out/`：`out/test.keystore` 是已安装应用的签名身份，丢了用户就得卸载重装。
