@@ -10,9 +10,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform: Sony PMCA](https://img.shields.io/badge/platform-Sony%20PMCA-black)](docs/compatibility/README.md)
 
-**[⬇ 下载 v0.11.1 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.1/SonyLutCamera-v0.11.1.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
-
-测试版 [v0.11.2-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.3)：修复拍摄失败后相机卡死、只能拔电池；修复 A7R 等机型久不开机后第一张停在「正在核验照片保存」；没有保存完成通知的机型不再为核验卡住，认不出的照片 4 秒后交给相机，[说明](docs/RELEASE.md)
+**[⬇ 下载 v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
 <img src="docs/images/lut-library.png" alt="A6300 上的 LUT Camera 选择页" width="720">
 
@@ -32,7 +30,7 @@
 
 ## 安装
 
-1. 从[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1)下载 `SonyLutCamera-v0.11.1.apk`。注意选 `.apk`，`Source code` 压缩包不是安装包。
+1. 从[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)下载 `SonyLutCamera-v0.12.0.apk`。注意选 `.apk`，`Source code` 压缩包不是安装包。
 2. 相机 USB 连接设为 MTP，用 [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 安装这个 APK。
 3. 在相机的应用程序列表里打开 **LUT Camera**。第一次打开时会把预装 LUT 写入 SD 卡，稍等片刻。
 
@@ -125,6 +123,13 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.0**
+
+- 新增删除键（垃圾桶）一键退出：在拍摄页或 LUT 库按一下，安全退出回到索尼原生拍摄（PR #12）。
+- 修复拍摄失败后相机卡死、只能拔电池：出错时已显影的照片按未调色补存，相机正常放开；提示改为「拍摄未完成」并说明存下了什么。
+- 修复 A7R 等老机身久不开机后第一张停在「正在核验照片保存」。
+- 没有保存完成通知的老机身不再为核验卡住：出成片后就能拍下一张，认不出的照片 4 秒后交给相机。
 
 **v0.11.1**
 

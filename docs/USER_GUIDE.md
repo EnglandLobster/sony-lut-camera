@@ -1,9 +1,9 @@
 # LUT Camera 新手安装与使用教程
 
-适用：支持安装 PMCA 的 Sony 相机；当前版本 **0.11.1**。A6300 / 固件 2.01 的保存路径、手动曝光与对焦控制已实拍验证；A6000 等旧机型的保存确认修复和新控制尚待这些机型实拍确认。其他机型的实拍范围见[机型范围](compatibility/README.md)。先用电脑通过 USB 安装一次，以后拍摄和调色都在相机内完成。
+适用：支持安装 PMCA 的 Sony 相机；当前版本 **0.12.0**。A6300 / 固件 2.01 的保存路径、手动曝光与对焦控制已实拍验证；A6000 等旧机型的保存确认修复和新控制尚待这些机型实拍确认。其他机型的实拍范围见[机型范围](compatibility/README.md)。先用电脑通过 USB 安装一次，以后拍摄和调色都在相机内完成。
 
-> **[直接下载 LUT Camera v0.11.1 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.1/SonyLutCamera-v0.11.1.apk)**
-> [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
+> **[直接下载 LUT Camera v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)**
+> [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
 
 **操作路线：准备 APK 和安装工具 → 相机设为 MTP → 连接电脑 → 选择本地 APK 安装 → 相机里打开 LUT Camera。**
 
@@ -89,14 +89,14 @@ Windows 与 macOS 打开 PMCA 后，按钮名称相同：
 Windows PowerShell：
 
 ```powershell
-.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.11.1.apk"
+.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.0.apk"
 ```
 
 macOS 终端：
 
 ```sh
 chmod +x ./pmca-console-v0.18-osx
-./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.11.1.apk"
+./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.0.apk"
 ```
 
 如果使用 PMCA 的 Python 源码，则先按其 README 安装 Python 3 和 `requirements.txt` 里的依赖，再执行 `python3 pmca-console.py install -f "安装包完整路径"`。这不是新手图形安装路径的必需步骤。
@@ -113,7 +113,7 @@ chmod +x ./pmca-console-v0.18-osx
 
 半按完成对焦，再全按拍摄。半按时暂时显示原色属于当前设计，用于隔离预览参数与成片。等待保存完成后查看成片，半按返回取景。0.11.0 及更早版本每次保存原片和调色成片两张 JPEG；**0.11.1 起**默认只保存一张调色成片（A6300 为 24MP JPEG）。在 LUT 库按 MENU →「保存方式」，按中央键在三种之间切换：「仅成片」；「＋原片」，每次快门另存一张未调色的 JPEG；「＋RAW」，每次快门另存相机 RAW，文件名与成片同编号（如 DSC00512.ARW 与 DSC00512.JPG），就像相机自带的 RAW+JPEG。RAW 不带 LUT 色彩，应用相册里不显示，用电脑软件打开；目前只在 A6300 上验证过。只存成片时出片最快：A6300 每张约快 0.7–1 秒，没有保存完成通知的机型（A7、A6000 等）省得更多；「＋RAW」在 A6300 上与只存成片相差不大。本版会选择机型支持的最高 JPEG 档位，并在取景信息栏显示：支持时为 EXTRA FINE；像反馈中只提供 50/25 的 A6000 则为 FINE，不需要寻找机身并不存在的额外精细选项。
 
-**0.11.1 起**，有保存完成通知的机型（如 A6300、A6500）在「仅成片」「＋RAW」下，出成片后就能拍下一张，写卡在后台完成，右上角显示「写入中」。写卡时按播放键或 MENU，会等写完再打开相册或返回 LUT 库，期间请保持相机开机。没有保存完成通知的机型（A7、A6000 等）在 0.11.1 中仍逐张等待写完；**v0.11.2-beta.1 测试版起**也是出成片后就能拍下一张，保存后 4 秒还认不出照片就交给相机，这张不进应用相册，原生回放里照常有。「＋原片」仍逐张等待，原片或成片认不出时同样到点交出。
+**0.11.1 起**，有保存完成通知的机型（如 A6300、A6500）在「仅成片」「＋RAW」下，出成片后就能拍下一张，写卡在后台完成，右上角显示「写入中」。写卡时按播放键或 MENU，会等写完再打开相册或返回 LUT 库，期间请保持相机开机。没有保存完成通知的机型（A7、A6000 等）在 0.11.1 中仍逐张等待写完；**0.12.0 起**也是出成片后就能拍下一张，保存后 4 秒还认不出照片就交给相机，这张不进应用相册，原生回放里照常有。「＋原片」仍逐张等待，原片或成片认不出时同样到点交出。
 
 ### 曝光、ISO、白平衡和对焦
 
@@ -219,7 +219,7 @@ TITLE "富士 3513 胶片"
 
 | 遇到的问题 | 按这个顺序检查 |
 | --- | --- |
-| Releases 页面只有源码、找不到 APK | 打开本页顶部的 v0.11.0 发行链接并展开 Assets，选择 `.apk`；不要把源码压缩包改名为 `.apk`。 |
+| Releases 页面只有源码、找不到 APK | 打开本页顶部的 v0.12.0 发行链接并展开 Assets，选择 `.apk`；不要把源码压缩包改名为 `.apk`。 |
 | PMCA 没有找到相机 | 确认相机已开机 → 拔线后确认 USB 连接是 MTP → 换支持数据的线 → 直连电脑 USB 口 → 退出占用相机的程序 → 重新点击 Get camera info。 |
 | 插线后相机菜单不能操作 | 先拔 USB 线，设置 MTP 后再连接。 |
 | Finder 中没有出现 SD 卡盘符 | MTP 不是普通 U 盘模式；以 PMCA 能否读取相机信息为准。复制 LUT 或照片时可以使用读卡器。 |

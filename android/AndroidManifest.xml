@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.englandlobster.lutcamera" android:versionCode="135" android:versionName="0.11.2-beta.3">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.englandlobster.lutcamera" android:versionCode="136" android:versionName="0.12.0">
   <uses-sdk android:minSdkVersion="10" android:targetSdkVersion="10" />
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
