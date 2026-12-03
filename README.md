@@ -12,7 +12,9 @@
 
 **[⬇ 下载 v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-<img src="docs/images/lut-library.png" alt="A6300 上的 LUT Camera 选择页" width="720">
+测试版 [v0.12.1-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.1)：全新三栏 LUT 库首页与分组收藏、白平衡偏移、直方图、测光与 ISO AUTO、按键即时响应、LUT 导入提速、界面动效，安装包小约 0.85 MB；LUT 库的 ←/→ 和 MENU 用法有变化，[说明](docs/RELEASE.md)
+
+<img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
 </div>
 
@@ -125,6 +127,12 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.1-beta.1**（预发行测试版）
+
+- LUT 库首页改为三栏（分组｜LUT｜参考图）：← 进分组栏，→ 打开当前 LUT 的选项（收藏、取景方式、删除），MENU 改为「应用设置」，相册用播放键。
+- 新增 LUT 分组（常用、收藏、胶片、仿机型、自定义）、白平衡偏移（A-B / G-M）、亮度直方图、测光模式与 ISO AUTO 上下限／最低快门。
+- ISO、白平衡列表按键即时响应；「全部导入」跳过已导入的文件（PR #15）；首页和拍摄页加入可关闭的界面动效；安装包小约 0.85 MB。
 
 **v0.12.0**
 
