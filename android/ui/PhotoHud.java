@@ -139,9 +139,13 @@ final class PhotoHud extends View {
         if(zoom.visible(now))postDelayed(this,Math.max(16,zoom.hideAt()-now+16));
         else if(!zoomDirty.isEmpty())invalidate(zoomDirty);
     }};
-    private String liveHint="",settingsNotice="";
+    private String liveHint="",settingsNotice="",settingsNoticeFooter="";
+    /** Footer under a notice of settings the session adjusted. */
+    static final String SETTINGS_NOTICE_FOOTER="仅本次拍摄生效，退出后恢复";
     private final Runnable clearSettingsNotice=new Runnable(){public void run(){settingsNotice="";invalidate();}};
-    void showSettingsNotice(String text){settingsNotice=text;removeCallbacks(clearSettingsNotice);postDelayed(clearSettingsNotice,10000);invalidate();}
+    void showSettingsNotice(String text){showSettingsNotice(text,SETTINGS_NOTICE_FOOTER);}
+    /** footer "" for a notice that only explains (拍摄底色 跟随相机, PP hint). */
+    void showSettingsNotice(String text,String footer){settingsNotice=text;settingsNoticeFooter=footer==null?"":footer;removeCallbacks(clearSettingsNotice);postDelayed(clearSettingsNotice,10000);invalidate();}
     private boolean attached;
     private final DevelopingPreview developingPreview=new DevelopingPreview();
     private boolean animationQueued,imageDirty,wasMoving,fullFramePending=true;
@@ -486,7 +490,7 @@ final class PhotoHud extends View {
         center(c,"LUT 成片",x+bw*3/4,y+24,16,UiMotion.color(CameraPage.MUTED,CameraPage.BG,at));
     }
     // 设置变更说明: wrapped once per text and width.
-    private String noticeWrapped;private float noticeWidth=-1;private final String[] noticeLines=new String[4];private int noticeCount;
+    private String noticeWrapped;private float noticeWidth=-1;private final String[] noticeLines=new String[6];private int noticeCount;
     private void wrapNotice(float width){
         if(settingsNotice==noticeWrapped&&width==noticeWidth)return;
         noticeWrapped=settingsNotice;noticeWidth=width;noticeCount=0;
@@ -566,7 +570,7 @@ final class PhotoHud extends View {
             if(settingsNotice.length()>0){
                 wrapNotice(w-72);
                 for(int line=0;line<noticeCount;line++)chip(c,noticeLines[line],24,78+line*30,w-48,17,false);
-                chip(c,"仅本次拍摄生效，退出后恢复",24,78+noticeCount*30,w-48,16,false);
+                if(settingsNoticeFooter.length()>0)chip(c,settingsNoticeFooter,24,78+noticeCount*30,w-48,16,false);
             }
             if(writing.length()>0)chip(c,writing,w-12,64,w/2,16,true);
             if(gridShown)shiftPanel(c);
