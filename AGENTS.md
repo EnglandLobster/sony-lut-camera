@@ -62,6 +62,8 @@ bash scripts/build_android.sh
 
 这些是事实记录，括号里是来源。新的观察按同样方式补充。
 
+- NEX-6 1.03（PF 1.1，beta.3，2026-12-05 NAS「nex6 1.03 测试版 v0.12.1-beta.3 卡拍照界面」）：两次会话均到达 `ready`，六次全按在 221–691 ms 后收到 `shutter status=1`，无 RAW。参数 `focus-mode=auto af-mode=af-s quick-af-values=afc_woaf`。SD 日志还没有 AF 通知，待真机复测证实是否为应用未发起 AF。首帧实时直方图为 128 个零，原日志未统计后续有效帧。两次退出等停止确认 1023／1031 ms 后释放，`stopped=false release_unlocked=false`。本次修复的真机结果待验收。
+
 - Android 的 `Build.MODEL` 在多数机身上是 `ScalarA`，真实型号要读 Sony 的 `PROP_MODEL_NAME`（用户日志的会话头）。
 - 内存映射随平台、像素数和修订号不同，取自相机固件里对应的文件；A6300 用 `MAP24R1`（`config/capture-maps.json`）。
 - 有的机身保存完成时会回调文件名，例如 A6300 2.01、A6500 1.05。有的没有，例如 A7 3.20，目前靠预测下一个 DCF 文件名确认（2026-11 用户日志）。
@@ -135,7 +137,7 @@ bash scripts/build_android.sh
 
 - 退出恢复光圈快门（2026-11-20 改）：只在读数跟上之后把光圈快门当作相机的手动值；退出时在能显示它们的档位里走回原值，必要时临时切到 M；转盘拨过档位也恢复。原生值和应用留下的值存在 `viewfinder_controls`，上次没恢复成的下次认出来再恢复。A6300 上验证过：A 档拨 3 格到 F4 后退出，走回 F5.6；会话中 `am force-stop` 结束应用，下次进入记录 `exposure_native_recovered [aperture=400->560]`，退出走回 F5.6，再进入时没有遗留记录。同日所有者用转盘 A→S，在 S 把快门从原生 1/250 调到 1/320 并改了 EV，再拨回 A 退出：S 档原生快门在读数跟上后记为 1/250；退出时临时切到 M，光圈走回 F5.6、快门走回 1/250，回到 A，读回一致。
 - 光圈环（2026-11-23，NAS「雁南飞RX1R2」，RX1R II 1.00，v0.11.1-beta.1）：`incrementAperture`/`decrementAperture` 调用不报错，读数一直是环上的值。6 次退出每次都在 `exposure_walk aperture target=350 from=200 steps: + 200@600ms - 200@600ms stopped` 上花 5.4–5.6 秒，按 MENU 到回到 LUT 库 7.6 秒。日志里的 `@600ms` 只计等待，不计读参数：RX1R II 和 A6300 上读一次参数约 60–80 ms，所以 600 ms 的等待实际约 2.4 秒。现在两个方向都拧不动、本次会话也从没拧动过时记 `exposure_fixed`，把当前值当原生值（`ManualExposure.NotSteppable`）。还没有上 RX1R II 验证。
-- 释放 CameraSequence 前交还快门（`handBackShutter`，日志 `shutter_handback`）：直通快门在运行就先停止并最多等 1 秒回调；确认停止后打开快门锁再释放。停止没有确认时保持锁定。A6300 上拍完退出、未拍退出两次都是 `release_unlocked=true wait_ms=5`，原生快门正常；直通快门仍在运行时退出的分支还没有上机走到。2026-11-17 改。
+- 释放 CameraSequence 前交还快门（日志 `shutter_handback`）：用 CameraEx 停止回调继续释放，UI Looper 可接收确认。确认后打开快门锁再释放。等待 1 秒仍未确认时保留锁，继续清理。旧实现的 A6300 快门已停止分支确认过原生快门正常。直通快门运行时的新退出路径待真机复测。
 - 删除键退出（PR #12）：键码 595（`UiKeyActions.exit`）。拍摄页走 MENU 的等写完路径，结果带 `exit_app`，LUT 库恢复后调用 `exitToCamera`，核验未完成时每 3 秒重试；拍摄页相册打开时不响应。日志 `exit_key`、`app_exit_requested`、`exit_from_capture`。
 
 细节见 `docs/ARCHITECTURE.md` 和各测试脚本。

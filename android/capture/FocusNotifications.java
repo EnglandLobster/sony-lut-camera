@@ -19,14 +19,18 @@ import java.util.List;
  * logged with its raw values so the frame coordinates can be checked on
  * each body. */
 final class FocusNotifications {
-    interface Observer { void changed(); }
+    interface Observer {
+        void started();
+        void done(int status);
+        void changed();
+    }
     private static final String TAG="LutFocus";
     private final Handler ui;
     private final FocusFeedback feedback;
     private final Observer observer;
     private final List<Method> registered=new ArrayList<Method>();
     private Object cameraEx;
-    private boolean closed;
+    private volatile boolean closed;
 
     FocusNotifications(Handler ui,FocusFeedback feedback,Observer observer){this.ui=ui;this.feedback=feedback;this.observer=observer;}
 
@@ -59,12 +63,12 @@ final class FocusNotifications {
         final Runnable update;
         if(kind.equals("AutoFocusStartListener")){
             Log.i(TAG,"af_start");
-            update=new Runnable(){public void run(){feedback.start();}};
+            update=new Runnable(){public void run(){observer.started();feedback.start();}};
         }else if(kind.equals("AutoFocusDoneListener")){
             final int status=((Integer)args[0]).intValue();
             final int[] indexes=args[1] instanceof int[]?((int[])args[1]).clone():null;
             Log.i(TAG,"af_done status="+status+" areas="+(indexes==null?"null":Arrays.toString(indexes)));
-            update=new Runnable(){public void run(){feedback.done(status,indexes);}};
+            update=new Runnable(){public void run(){observer.done(status);feedback.done(status,indexes);}};
         }else{
             final List<int[]> frames=frames(args[0]);
             Object mode=args[0]==null?null:args[0].getClass().getField("focusAreaMode").get(args[0]);
