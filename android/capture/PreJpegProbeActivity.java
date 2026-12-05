@@ -40,6 +40,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private FocusControls focus;
     private WhiteBalanceShift wbShift;
     private ExposureOptions exposureOptions;
+    /** 拍摄底色 (Creative Style / Picture Effect under the LUT); null when the body has neither. */
+    private CaptureBaseLook captureBase;
     private ViewfinderControls controls;
     private ZoomControl zoomControl;
     private ZoomTelemetry zoomTelemetry;
@@ -48,7 +50,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private boolean physicalDial,consumeBackRelease;
     private android.content.BroadcastReceiver modeDialReceiver;
     private int dialSyncRetries;
-    private final class ControlLog implements ManualExposure.Log,FocusControls.Log,WhiteBalanceShift.Log,ExposureOptions.Log,ZoomControl.Log {
+    private final class ControlLog implements ManualExposure.Log,FocusControls.Log,WhiteBalanceShift.Log,ExposureOptions.Log,CaptureBaseLook.Log,ZoomControl.Log {
         public void log(String name,String detail){event(name,detail);}
     }
     private final ViewfinderControls.Host controlHost=new ViewfinderControls.Host(){
@@ -132,7 +134,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private final Runnable retrySurface=new Runnable(){public void run(){open();}};
     private CaptureJpegQuality captureQuality;
     private Map<String,String> initialCaptureSettings;
-    private String settingsNotice="";
+    private String settingsNotice="",settingsNoticeFooter="";
     private boolean settingsNoticeShown;
     private CaptureStoreEvents storeEvents;
     private CaptureStoreCompletion storeCompletion;
@@ -693,7 +695,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("camera_open_begin","preview=false inherit_setting=default");cameraEx=cameraType.getMethod("open",int.class,openType).invoke(null,0,options);
             camera=(Camera)cameraType.getMethod("getNormalCamera").invoke(cameraEx);Camera.Parameters p=camera.getParameters();Camera.Size size=p.getPictureSize();
             if(productUi())initialCaptureSettings=new CameraExposureDriver(camera).read();
-            event("camera_parameters","drive="+p.get("drive-mode")+" storage="+p.get("storage-fmt")+" hdr="+p.get("hdr-mode")+" effect="+p.get("picture-effect")+" scene="+p.get("scene-mode")+" jpeg_quality="+p.get("jpeg-quality")+" size="+(size==null?"null":size.width+"x"+size.height));
+            event("camera_parameters","drive="+p.get("drive-mode")+" storage="+p.get("storage-fmt")+" hdr="+p.get("hdr-mode")+" effect="+p.get("picture-effect")+" scene="+p.get("scene-mode")+" jpeg_quality="+p.get("jpeg-quality")+" size="+(size==null?"null":size.width+"x"+size.height)
+                +" color_mode="+p.get("color-mode")+" contrast="+p.get("contrast")+" saturation="+p.get("saturation")+" sharpness="+p.get("sharpness")
+                +" picture_effect="+p.get("picture-effect")+" dro_mode="+p.get("dro-mode")+" dro_level="+p.get("dro-level")+" pro_color_mode="+p.get("pro-color-mode"));
             event("camera_zoom",zoomValues(p));
             event("camera_capabilities","drive="+p.get("drive-mode-values")+" sizes="+p.get("picture-size-values")
                 +" quality="+p.get("jpeg-quality-values")+" matrix="+p.get("rgb-matrix-supported")+" gamma="+p.get("extended-gamma-table-supported")+" apsc="+apscParameters(p));
@@ -900,7 +904,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(productUi()){
                 settingsNotice=CaptureSettingsNotice.between(initialCaptureSettings,new CameraExposureDriver(camera).read(),captureQuality);
                 initialCaptureSettings=null;
+                // 拍摄底色: what the standard look changed for this session.
+                String baseNotice=captureBase==null?"":captureBase.notice();
+                if(baseNotice.length()>0)settingsNotice=settingsNotice.length()>0?settingsNotice+" · "+baseNotice:"已自动调整："+baseNotice;
+                // The footer ("restored on exit") only when something was adjusted.
+                settingsNoticeFooter=settingsNotice.length()>0?PhotoHud.SETTINGS_NOTICE_FOOTER:"";
                 if(originalColorOnly)settingsNotice+=(settingsNotice.length()>0?" · ":"")+"本机使用原色取景，照片仍应用完整 LUT";
+                String followHint=captureBase==null?"":captureBase.followHint();
+                if(followHint.length()>0)settingsNotice+=(settingsNotice.length()>0?" · ":"")+followHint;
+                if(pictureProfileHintDue())settingsNotice+=(settingsNotice.length()>0?" · ":"")+CaptureBaseLook.PICTURE_PROFILE_HINT;
             }
             event("configured_unlock_begin","");sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,false);event("configured_unlock_done","");
             if(initOnly){gate.registered(true);initComplete("raw_registration");return;}
@@ -1674,7 +1686,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
         else if(entering&&productHud.liveInfoVisible&&controls!=null)productHud.showLiveHint(controls.hint());
         if(!settingsNoticeShown&&settingsNotice.length()>0){
-            settingsNoticeShown=true;productHud.showSettingsNotice(settingsNotice);
+            settingsNoticeShown=true;productHud.showSettingsNotice(settingsNotice,settingsNoticeFooter);
             event("settings_notice",settingsNotice);
         }
         productHud.update();
@@ -1694,8 +1706,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         NativeSettings.Pending nativeFocus=NativeSettings.Pending.decode(memory.getString(NATIVE_FOCUS,null),memory.getString(LEFT_FOCUS,null));
         NativeSettings.Pending nativeShift=NativeSettings.Pending.decode(memory.getString(NATIVE_WB_SHIFT,null),memory.getString(LEFT_WB_SHIFT,null));
         NativeSettings.Pending nativeOptions=NativeSettings.Pending.decode(memory.getString(NATIVE_OPTIONS,null),memory.getString(LEFT_OPTIONS,null));
-        if(nativeExposure!=null||nativeFocus!=null||nativeShift!=null||nativeOptions!=null)
-            event("native_settings_pending","exposure="+(nativeExposure!=null)+" focus="+(nativeFocus!=null)+" wb_shift="+(nativeShift!=null)+" options="+(nativeOptions!=null));
+        NativeSettings.Pending nativeBase=NativeSettings.Pending.decode(memory.getString(NATIVE_BASE,null),memory.getString(LEFT_BASE,null));
+        if(nativeExposure!=null||nativeFocus!=null||nativeShift!=null||nativeOptions!=null||nativeBase!=null)
+            event("native_settings_pending","exposure="+(nativeExposure!=null)+" focus="+(nativeFocus!=null)+" wb_shift="+(nativeShift!=null)+" options="+(nativeOptions!=null)+" base="+(nativeBase!=null));
         exposure=new ManualExposure(driver,log);
         try{exposure.open(ManualExposure.Memory.decode(memory.getString("exposure",null)),physicalDial,nativeExposure);}
         catch(Exception error){throw new IOException("exposure setting failed",error);}
@@ -1715,6 +1728,27 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         exposureOptions=new ExposureOptions(driver,log);
         try{if(!exposureOptions.open(ExposureOptions.Memory.decode(memory.getString(OPTIONS,null)),nativeOptions))exposureOptions=null;}
         catch(Exception error){event("exposure_options_unavailable",cause(error).toString());exposureOptions=null;}
+        // 拍摄底色 (owner 2026-12-03): after the exposure session opened (Sony
+        // inhibits the style in auto / scene modes, run here as P) and before
+        // the colour preview snapshots its protected baseline (the preview
+        // session opens only after the preview starts). Optional: a body
+        // without the keys, or a refused write, never blocks the camera.
+        captureBase=new CaptureBaseLook(driver,log);
+        String baseMode=CaptureBaseLook.mode(getIntent().getStringExtra(CaptureBaseLook.EXTRA));
+        try{
+            captureBase.open(baseMode,nativeBase,NativeSettings.decode(memory.getString(REQUESTED_BASE,null)),new CaptureBaseLook.Store(){
+                public boolean save(Map<String,String> original,Map<String,String> left,Map<String,String> requested){
+                    android.content.SharedPreferences.Editor edit=getSharedPreferences("viewfinder_controls",0).edit();
+                    if(original==null)edit.remove(NATIVE_BASE).remove(LEFT_BASE).remove(REQUESTED_BASE);
+                    else edit.putString(NATIVE_BASE,NativeSettings.encode(original))
+                        .putString(LEFT_BASE,NativeSettings.encode(left))
+                        .putString(REQUESTED_BASE,NativeSettings.encode(requested));
+                    boolean saved=edit.commit();
+                    if(!saved)event("native_settings_error","base commit failed");
+                    return saved;
+                }
+            });
+        }catch(Exception error){event("capture_base_unavailable",cause(error).toString());}
         controlDriver=driver;saveNativeSettings();
         // Power zoom (M1, 2026-12-03): the app drives the zoom lever only on a
         // body that has one (Sony's "device.zoom.lever", or on API10 a
@@ -1742,7 +1776,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         event("controls_ready","inputs="+CameraInputs.describe()+" zoom_lever="+zoomLever+" max_zoom_speed="+maxZoomSpeed+" power_zoom="+leverBody+" zoom_gauge="+zoomGauge+" ring_owned="+ownsRing
             +" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state())
             +(wbShift==null||!wbShift.available()?" wb_shift=none":" wb_shift="+wbShift.value())
-            +(exposureOptions==null?" options=none":" "+exposureOptions.state()));
+            +(exposureOptions==null?" options=none":" "+exposureOptions.state())
+            +" capture_base="+(captureBase==null?"none":captureBase.mode()+(captureBase.owned()?"/owned":"")));
         registerModeDial();
         if(physicalDial){
             int position=CameraInputs.dialPosition();
@@ -1921,6 +1956,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     /** Metering mode and ISO AUTO limits: native values, what the app left,
      * and the user's choices. */
     private static final String NATIVE_OPTIONS="native_exposure_options",LEFT_OPTIONS="left_exposure_options",OPTIONS="exposure_options";
+    /** 拍摄底色: the user's Creative Style / Picture Effect and what the app left. */
+    private static final String NATIVE_BASE="native_capture_base",LEFT_BASE="left_capture_base",REQUESTED_BASE="requested_capture_base";
+    /** The Picture Profile hint is shown once per install. */
+    private static final String PICTURE_PROFILE_HINT="picture_profile_hint";
     private static final long LEFT_SAVE_DELAY_MS=1000;
     private CameraControlDriver controlDriver;
     private final Runnable saveLeftSettings=new Runnable(){public void run(){saveLeftSettings(true);}};
@@ -1981,6 +2020,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(!edit.commit())event("native_settings_error","commit failed");
         if(!exposureRestored||!focusRestored||!shiftRestored||!optionsRestored)
             event("native_settings_kept","exposure="+!exposureRestored+" focus="+!focusRestored+" wb_shift="+!shiftRestored+" options="+!optionsRestored);
+    }
+    /** Picture Profile bodies get the PP hint once (the app cannot read PP). */
+    private boolean pictureProfileHintDue(){
+        if(!CaptureBaseLook.pictureProfileBody(captureModel))return false;
+        android.content.SharedPreferences prefs=getSharedPreferences("viewfinder_controls",0);
+        if(prefs.getBoolean(PICTURE_PROFILE_HINT,false))return false;
+        prefs.edit().putBoolean(PICTURE_PROFILE_HINT,true).commit();
+        event("picture_profile_hint","model="+captureModel);
+        return true;
     }
     private void saveControlMemory(){
         if(exposure==null||!exposure.ready())return;
@@ -2230,6 +2278,18 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     nativeOptions=exposureOptions.original();
                 }
                 exposureOptions=null;
+                // 拍摄底色 goes back after the colour preview restored its
+                // baseline (closed above) and while the camera is still in
+                // P/A/S/M: the style first, then its details, then the effect.
+                if(captureBase!=null){
+                    try{
+                        if(captureBase.owned()){
+                            captureBase.close();
+                            event("capture_base_restored","original settings readback matched");
+                        }
+                    }catch(Exception e){event("capture_base_restore_error",cause(e).toString());}
+                }
+                captureBase=null;
                 try{exposure.close();event("exposure_restored","original settings readback matched");}
                 catch(Exception e){exposureRestored=false;event("exposure_restore_error",cause(e).toString());
                     try{leftExposure=exposure.left();}catch(Exception error){event("native_settings_error","read "+cause(error));}}

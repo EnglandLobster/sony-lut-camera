@@ -93,3 +93,13 @@ Sony PMCA 框架（`WhiteBalanceController`）把每个预设的偏移存在应�
 
 每一部分只看 values 键：没有键、只有一个值或值列表配不上时该行不显示、不写，原生记录里也没有它；整机都没有时 `open` 返回 false，拍摄页把它当作不存在。原生值在 `ManualExposure.open` 之后读取（智能自动档下读到的测光可能是被强制的值），退出时在曝光恢复之前恢复（曝光恢复可能回到不接受这些写入的智能自动档）。原生记录用 `NativeSettings`，认领按三组联合键：`metering-mode`、`iso-auto-min+iso-auto-max`、`iso-auto-min-shut-speed-mode+nume+deno`。ISO AUTO 上下限总是一起写，保证下限不高于上限。
 
+## 拍摄底色
+
+`CaptureBaseLook`（纯 Java，`android/capture/`）管理拍摄期间相机的创意风格（`color-mode`，`contrast`／`saturation`／`sharpness` 及其 `min-`／`max-`）和照片效果（`picture-effect`）。原因：成片是 `DefaultDevelopFilter` 显影出的 8 位 UYVY 图再套完整 LUT，显影用相机当前的这些设置（A7R 用户反馈与 2026-12-03 排查）。所有者 2026-12-03 决定默认「拍摄底色：标准」，另有「跟随相机」。键和 `ParametersModifier.setColorMode`／`setContrast`／`setSaturation`／`setSharpness`／`setPictureEffect` 在 20 份固件里都有（含 A7R 3.20、NEX-5R/5T/6、HX60V/HX400V；NEX 的 `sharpness-gain` 等其他键不碰）；每一部分按运行时 `-values`／`min-`／`max-` 判断，没有就跳过，整机都没有时 `open` 返回 false。DRO 和 `pro-color-mode` 不碰；图片配置文件（PP）在任何固件里都没有参数键，只能按 `PROP_MODEL_NAME` 提示（`pictureProfileBody`）。写入走 `CameraControlDriver`：先完整参数写并读回，不对再走空参数＋Modifier（Sony `CreativeStyleController` 的写法）。
+
+顺序：进入在 `ManualExposure.open` 之后（Sony 在智能自动和场景档禁止设置风格，应用按 P 运行）、`CameraNativePreviewDriver.snapshot()` 之前（预览会话在取景开始后才打开，所以受保护基线里的 `color-mode`／`picture-effect` 就是标准底色），照片效果先关、再写风格、切到标准后再写细项；风格被拒绝时不动细项（不把用户风格的细项写成 0）。退出在预览恢复基线之后、`ExposureOptions` 恢复之后、曝光恢复之前：①相机还在标准时先写回标准档自己的细项（切到标准后读到的值）；②写回原 `color-mode`；③写回原细项（切过风格或写过标准档时全部重写一次，否则只写不同的），读回核对；④最后写回照片效果。Sony PMCA 框架把每种风格的细项存在应用自己的备份里，参数层只有一组当前值；主固件是否按风格各存一份不知道，①③保证两种情况都回到原状。黑白、棕褐色下 Sony 忽略饱和度（`getOptionAvailable`），这一项读回不一致只记日志。
+
+原生记录用 `NativeSettings`：`native_capture_base`／`left_capture_base`（`viewfinder_controls`），认领按两组联合键：`color-mode+contrast+saturation+sharpness`（按机身实际有的细项）和 `picture-effect`；标准档细项另存为 `standard.contrast` 等，只在风格那一组被认领时取用。第一次写入前通过 `Store` 回调先提交一次记录，写入后由拍摄页按与其他控制相同的时机更新。「跟随相机」不拥有任何设置，只在认出上次遗留时立即写回，写回成功就删掉记录。
+
+`CameraNativePreviewDriver` 的受保护键原来写的是 `d-range-optimizer`，20 份固件都没有这个键（两边都是 null，检查是空的），改为 `dro-mode`／`dro-level`。A6300 的 109 次读数在 DRO 自动下 `dro-level` 一直是 1，不随场景变化。
+

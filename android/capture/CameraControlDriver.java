@@ -10,7 +10,7 @@ import java.util.Map;
  * thread that owns the preview session, so a full-parameter write can never
  * interleave with a preview matrix write. Exact values are verified by the
  * pure session classes; this driver only chooses Sony's write path. */
-final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver,ExposureOptions.Driver {
+final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver,ExposureOptions.Driver,CaptureBaseLook.Driver {
     private final Object cameraEx;
     private final Camera camera;
     private final CameraExposureDriver parameters;
@@ -129,6 +129,36 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
             m.getClass().getMethod("setIsoAutoMinShutterSpeedMode",String.class).invoke(m,mode);
             if(speed)m.getClass().getMethod("setIsoAutoMinShutterSpeedValue",android.util.Pair.class)
                 .invoke(m,new android.util.Pair<Integer,Integer>(Integer.valueOf(nume),Integer.valueOf(deno)));
+        }});
+    }
+    /** 拍摄底色: Creative Style, its details and Picture Effect. The
+     * full-parameter write first, as for ISO; then Sony's own path, an empty
+     * Parameters object with ParametersModifier.setColorMode / setContrast /
+     * setSaturation / setSharpness / setPictureEffect (Sony's
+     * CreativeStyleController writes the style and its details this way).
+     * All 20 firmware images have these methods; CaptureBaseLook only asks
+     * for parts the body advertises and verifies by readback. */
+    public void setColorMode(final String mode)throws Exception{
+        if(writeKeys(one(CaptureBaseLook.COLOR,mode)))return;
+        modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+            m.getClass().getMethod("setColorMode",String.class).invoke(m,mode);
+        }});
+    }
+    public void setStyleDetails(final Map<String,Integer> details)throws Exception{
+        Map<String,String> patch=new LinkedHashMap<String,String>();
+        for(Map.Entry<String,Integer> e:details.entrySet())patch.put(e.getKey(),e.getValue().toString());
+        if(writeKeys(patch))return;
+        modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+            for(Map.Entry<String,Integer> e:details.entrySet()){
+                String name=e.getKey().equals(CaptureBaseLook.CONTRAST)?"setContrast":e.getKey().equals(CaptureBaseLook.SATURATION)?"setSaturation":"setSharpness";
+                m.getClass().getMethod(name,int.class).invoke(m,e.getValue());
+            }
+        }});
+    }
+    public void setPictureEffect(final String effect)throws Exception{
+        if(writeKeys(one(CaptureBaseLook.EFFECT,effect)))return;
+        modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+            m.getClass().getMethod("setPictureEffect",String.class).invoke(m,effect);
         }});
     }
     /** Full-parameter write; true when every key reads back as written. */
