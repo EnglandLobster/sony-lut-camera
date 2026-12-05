@@ -16,7 +16,9 @@ final class CameraNativePreviewDriver implements NativePreviewSession.Driver {
     private boolean attached;
     private static final String[] KEYS={"rgb-matrix-mode","rgb-matrix","jpeg-quality","picture-size",
         "storage-fmt","drive-mode","whitebalance","light-balance-for-white-balance","color-compensation-for-white-balance",
-        "color-mode","picture-effect","d-range-optimizer","noise-reduction"};
+        "color-mode","contrast","saturation","sharpness","picture-effect","dro-mode","dro-level","noise-reduction"};
+    // DRO keys are dro-mode / dro-level in all 20 firmware images; the
+    // earlier "d-range-optimizer" exists in none, so it compared null to null.
     CameraNativePreviewDriver(Object ex,Camera camera)throws Exception{
         cameraEx=ex;this.camera=camera;
         gammaType=Class.forName("com.sony.scalar.hardware.CameraEx$GammaTable");

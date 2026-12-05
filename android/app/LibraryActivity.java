@@ -180,6 +180,15 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.event("save_mode","value="+next);
         render();
     }
+    /** 拍摄底色 (应用设置, owner 2026-12-03): standard by default, so the
+     * LUT sees the standard look; 跟随相机 keeps the camera's own. */
+    private String captureBase(){return CaptureBaseLook.mode(getSharedPreferences(CaptureBaseLook.OPTIONS,0).getString(CaptureBaseLook.OPTION_KEY,null));}
+    private void cycleCaptureBase(){
+        String next=CaptureBaseLook.next(captureBase());
+        if(!getSharedPreferences(CaptureBaseLook.OPTIONS,0).edit().putString(CaptureBaseLook.OPTION_KEY,next).commit()){showNotice("设置未保存","请检查后重试。");return;}
+        SupportDiagnostics.event("capture_base","value="+next);
+        render();
+    }
     /** 界面动效 (应用设置): on by default; off draws every change at once. */
     private boolean motionEnabled(){return getSharedPreferences(UiMotion.OPTIONS,0).getBoolean(UiMotion.OPTION_ENABLED,true);}
     private void toggleMotion(){
@@ -256,6 +265,7 @@ public final class LibraryActivity extends Activity {
                 if(item.equals("导入 LUT"))rows.add(new CameraPage.Row(item,"从 SD 卡 LUTS 文件夹加入色彩","打开"));
                 else if(item.equals("应用内相册"))rows.add(new CameraPage.Row(item,"本应用拍摄的照片 · 也可按 PLAY 键","打开"));
                 else if(item.equals("保存方式"))rows.add(new CameraPage.Row(item,saveOriginal()?"另存一张未调色的 JPEG 原片":saveRaw()?"另存相机 RAW（同编号 ARW），用电脑软件后期":"只存 LUT 成片，出片最快、最省空间",saveModeBadge(saveMode())));
+                else if(item.equals("拍摄底色"))rows.add(new CameraPage.Row(item,CaptureBaseLook.modeDetail(captureBase()),CaptureBaseLook.modeLabel(captureBase())));
                 else if(item.equals("界面动效"))rows.add(new CameraPage.Row(item,motionEnabled()?"焦点滑动、右栏展开和页面过渡":"所有画面立即切换，不播放过渡",motionEnabled()?"开":"关"));
                 else if(item.equals("导出诊断日志"))rows.add(new CameraPage.Row(item,"出问题后导出日志包，交给开发者分析","导出"));
                 else if(item.equals("使用说明"))rows.add(new CameraPage.Row(item,"色彩输入、按键和保存方式","查看"));
@@ -296,6 +306,8 @@ public final class LibraryActivity extends Activity {
             rows.add(saveOriginal()?new CameraPage.Row("一次快门，两张 JPEG","原片和 LUT 成片都保存在 DCIM","保存")
                 :saveRaw()?new CameraPage.Row("一次快门，LUT 成片 + RAW","RAW 是同编号的 ARW，不带 LUT 色彩","保存")
                 :new CameraPage.Row("一次快门，一张 LUT 成片","需要原片或 RAW：MENU → 保存方式","保存"));
+            rows.add(CaptureBaseLook.MODE_FOLLOW.equals(captureBase())?new CameraPage.Row("拍摄底色：跟随相机","相机的创意风格、照片效果会叠加在成片里","底色")
+                :new CameraPage.Row("拍摄底色：标准","拍摄时临时用标准风格、关照片效果，退出恢复；PP 需在相机里关闭","底色"));
             rows.add(new CameraPage.Row("分组与 LUT 选项","← 左栏分组；选中 LUT 按 → 收藏、取景方式、删除","分组"));
             rows.add(new CameraPage.Row("快速对照与继续拍摄",saveOriginal()?"左右翻图，中央键对照，半按返回取景":"左右翻图，半按返回取景","回看"));
             rows.add(new CameraPage.Row("删除键退出","拍摄页和 LUT 库按删除键，安全返回原生拍摄","退出"));
@@ -437,6 +449,8 @@ public final class LibraryActivity extends Activity {
                     .putExtra("save_raw",saveRaw())
                     // 界面动效 for the capture process: it never reads the preference file.
                     .putExtra(UiMotion.EXTRA_ENABLED,motionEnabled())
+                    // 拍摄底色 for the capture process, like 界面动效.
+                    .putExtra(CaptureBaseLook.EXTRA,captureBase())
                     .putExtra("motion_probe",getIntent().getBooleanExtra("motion_probe",false))
                     .putExtra("store_test",getIntent().getStringExtra("store_test")),CAPTURE_REQUEST);
     }
@@ -529,6 +543,7 @@ public final class LibraryActivity extends Activity {
             else if(row.equals("应用内相册")){gallery();return;}else if(row.equals("退出应用")){exitToCamera();return;}
             else if(row.equals("测试连接")){openDebugHelper();return;}
             else if(row.equals("保存方式")){cycleSaveMode();return;}
+            else if(row.equals("拍摄底色")){cycleCaptureBase();return;}
             else if(row.equals("界面动效")){toggleMotion();return;}
             else if(row.equals("导出诊断日志")){exportDiagnostics();return;}
             render();
