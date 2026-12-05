@@ -1,3 +1,7 @@
+# 未发布修复
+
+Issue #9 的 JPEG 画质修复已进入候选代码。NEX-5R／5T／6 的 PF 1.1 固件缺少档位列表时，拍摄沿用机身当前的 JPEG 档位。临时提档只使用机身广告且可恢复的档位，退出核对恢复结果。下方历史发行包仍对应原版本。见[机型证据和测试范围](compatibility/JPEG_QUALITY.md)。
+
 # v0.12.1-beta.2 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.2/SonyLutCamera-v0.12.1-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.2) · [安装教程](USER_GUIDE.md)

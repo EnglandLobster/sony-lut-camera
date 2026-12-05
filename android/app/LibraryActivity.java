@@ -223,7 +223,7 @@ public final class LibraryActivity extends Activity {
     private void showNotice(String title,String detail){previous=mode.equals("notice")?previous:mode;mode="notice";selection=0;notice=detail;render();page.title=title;page.invalidate();}
     private void render(){if(destroyed||busy)return;List<CameraPage.Row> rows=new ArrayList<CameraPage.Row>();
         page.home=null;page.section=mode.equals("library")?"LUT 库 · "+luts.size():"LUT CAMERA";page.title="选择你的色彩";page.subtitle="方向键 / 拨轮选择 · 中央键开始拍摄";page.empty="还没有 LUT";
-        page.note=saveOriginal()?"全尺寸 · 本机最高 JPEG 画质 · 原片与成片分别保存":saveRaw()?"全尺寸 · 本机最高 JPEG 画质 · LUT 成片 + RAW":"全尺寸 · 本机最高 JPEG 画质 · 保存 LUT 成片";page.footer="↑↓ 选择   ● 确认   MENU 返回";
+        page.note=saveOriginal()?"全尺寸 · 原片与成片分别保存":saveRaw()?"全尺寸 · LUT 成片 + RAW":"全尺寸 · 保存 LUT 成片";page.footer="↑↓ 选择   ● 确认   MENU 返回";
         page.emptyDetail="MENU → 导入 LUT";
         if(mode.equals("library")){
             page.section="LUT 库";page.title=home.group();page.home=homeView();groupShown=home.group();
