@@ -16,6 +16,8 @@ final class CaptureStartupError {
             return new CaptureStartupError("取景界面连接中断","相机启动后取景界面已被销毁。","请按 MENU 返回 LUT 库后重新进入。\n若仍发生，请提供诊断文件。");
         if(text.contains("preview surface callbacks unavailable"))
             return new CaptureStartupError("取景界面尚未就绪","没有收到相机取景界面的就绪通知。","请按 MENU 返回 LUT 库后重新进入。\n若仍发生，请提供诊断文件。");
+        if(text.contains("JPEG quality restore"))
+            return new CaptureStartupError("无法恢复原生 JPEG 画质","尚未读回拍摄前的机身设置。","请返回 LUT 库后重试。\n若仍发生，请提供诊断文件。");
         if(text.contains("JPEG quality")&&!text.contains("EXTRA FINE"))
             return new CaptureStartupError("无法设置 JPEG 画质","相机未能提供或保持已选的 JPEG 画质。","请退出应用，选择机内支持的最高 JPEG 画质。\n若仍发生，请提供诊断文件。");
         if(text.contains("capture HDR enabled"))
