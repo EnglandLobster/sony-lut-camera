@@ -1699,14 +1699,19 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         captureBase=new CaptureBaseLook(driver,log);
         String baseMode=CaptureBaseLook.mode(getIntent().getStringExtra(CaptureBaseLook.EXTRA));
         try{
-            if(!captureBase.open(baseMode,nativeBase,new CaptureBaseLook.Store(){
-                public void save(Map<String,String> original,Map<String,String> left){
-                    if(!getSharedPreferences("viewfinder_controls",0).edit().putString(NATIVE_BASE,NativeSettings.encode(original)).putString(LEFT_BASE,NativeSettings.encode(left)).commit())
-                        event("native_settings_error","base commit failed");
+            captureBase.open(baseMode,nativeBase,NativeSettings.decode(memory.getString(REQUESTED_BASE,null)),new CaptureBaseLook.Store(){
+                public boolean save(Map<String,String> original,Map<String,String> left,Map<String,String> requested){
+                    android.content.SharedPreferences.Editor edit=getSharedPreferences("viewfinder_controls",0).edit();
+                    if(original==null)edit.remove(NATIVE_BASE).remove(LEFT_BASE).remove(REQUESTED_BASE);
+                    else edit.putString(NATIVE_BASE,NativeSettings.encode(original))
+                        .putString(LEFT_BASE,NativeSettings.encode(left))
+                        .putString(REQUESTED_BASE,NativeSettings.encode(requested));
+                    boolean saved=edit.commit();
+                    if(!saved)event("native_settings_error","base commit failed");
+                    return saved;
                 }
-            })){settleFollowBase(nativeBase,true);captureBase=null;}
-            else if(!captureBase.owned())settleFollowBase(nativeBase,captureBase.pendingSettled());
-        }catch(Exception error){event("capture_base_unavailable",cause(error).toString());captureBase=null;}
+            });
+        }catch(Exception error){event("capture_base_unavailable",cause(error).toString());}
         controlDriver=driver;saveNativeSettings();
         // Power zoom (M1, 2026-12-03): the app drives the zoom lever only on a
         // body that has one (Sony's "device.zoom.lever", or on API10 a
@@ -1915,7 +1920,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * and the user's choices. */
     private static final String NATIVE_OPTIONS="native_exposure_options",LEFT_OPTIONS="left_exposure_options",OPTIONS="exposure_options";
     /** 拍摄底色: the user's Creative Style / Picture Effect and what the app left. */
-    private static final String NATIVE_BASE="native_capture_base",LEFT_BASE="left_capture_base";
+    private static final String NATIVE_BASE="native_capture_base",LEFT_BASE="left_capture_base",REQUESTED_BASE="requested_capture_base";
     /** The Picture Profile hint is shown once per install. */
     private static final String PICTURE_PROFILE_HINT="picture_profile_hint";
     private static final long LEFT_SAVE_DELAY_MS=1000;
@@ -1930,8 +1935,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(w!=null)edit.putString(NATIVE_WB_SHIFT,NativeSettings.encode(w));
         Map<String,String> o=exposureOptions==null?null:exposureOptions.original();
         if(o!=null)edit.putString(NATIVE_OPTIONS,NativeSettings.encode(o));
-        Map<String,String> b=captureBase==null?null:captureBase.original();
-        if(b!=null)edit.putString(NATIVE_BASE,NativeSettings.encode(b));
         if(!edit.commit())event("native_settings_error","commit failed");
         saveLeftSettings(false);
     }
@@ -1951,8 +1954,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(w!=null)edit.putString(NATIVE_WB_SHIFT,NativeSettings.encode(w)).putString(LEFT_WB_SHIFT,NativeSettings.encode(wbShift.left()));
         Map<String,String> o=exposureOptions==null?null:exposureOptions.original();
         if(o!=null)edit.putString(NATIVE_OPTIONS,NativeSettings.encode(o)).putString(LEFT_OPTIONS,NativeSettings.encode(NativeSettings.project(now,o.keySet())));
-        Map<String,String> b=captureBase==null?null:captureBase.original();
-        if(b!=null)edit.putString(NATIVE_BASE,NativeSettings.encode(b)).putString(LEFT_BASE,NativeSettings.encode(captureBase.left(now)));
         if(async)edit.apply();else if(!edit.commit())event("native_settings_error","commit failed");
     }
     /** After an exit restore: a part that matched is done; a part that did
@@ -1982,27 +1983,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(!edit.commit())event("native_settings_error","commit failed");
         if(!exposureRestored||!focusRestored||!shiftRestored||!optionsRestored)
             event("native_settings_kept","exposure="+!exposureRestored+" focus="+!focusRestored+" wb_shift="+!shiftRestored+" options="+!optionsRestored);
-    }
-    /** 拍摄底色 after its exit restore: a matched restore is done; otherwise
-     * the user's look stays on disk with what stayed in the camera. */
-    private void finishBaseSettings(Map<String,String> nativeBase,boolean restored){
-        if(nativeBase==null)return;
-        android.content.SharedPreferences.Editor edit=getSharedPreferences("viewfinder_controls",0).edit();
-        if(restored)edit.remove(NATIVE_BASE).remove(LEFT_BASE);
-        else try{
-            Map<String,String> now=controlDriver.read(),left=new java.util.LinkedHashMap<String,String>();
-            for(String k:nativeBase.keySet())if(!k.startsWith(CaptureBaseLook.SLOT)&&now.get(k)!=null)left.put(k,now.get(k));
-            edit.putString(NATIVE_BASE,NativeSettings.encode(nativeBase)).putString(LEFT_BASE,NativeSettings.encode(left));
-        }catch(Exception error){event("native_settings_error","read "+cause(error));return;}
-        if(!edit.commit())event("native_settings_error","commit failed");
-        if(!restored)event("native_settings_kept","capture_base=true");
-    }
-    /** 跟随相机 (or a body without the keys): an earlier session's record is
-     * dropped once nothing of it is left to put back. */
-    private void settleFollowBase(NativeSettings.Pending pending,boolean settled){
-        if(pending==null)return;
-        if(!settled){event("native_settings_kept","capture_base=true follow=true");return;}
-        if(!getSharedPreferences("viewfinder_controls",0).edit().remove(NATIVE_BASE).remove(LEFT_BASE).commit())event("native_settings_error","commit failed");
     }
     /** Picture Profile bodies get the PP hint once (the app cannot read PP). */
     private boolean pictureProfileHintDue(){
@@ -2265,10 +2245,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 // baseline (closed above) and while the camera is still in
                 // P/A/S/M: the style first, then its details, then the effect.
                 if(captureBase!=null){
-                    boolean baseRestored=true;
-                    try{captureBase.close();if(captureBase.original()!=null)event("capture_base_restored","original settings readback matched");}
-                    catch(Exception e){baseRestored=false;event("capture_base_restore_error",cause(e).toString());}
-                    if(controlDriver!=null)finishBaseSettings(captureBase.original(),baseRestored);
+                    try{
+                        if(captureBase.owned()){
+                            captureBase.close();
+                            event("capture_base_restored","original settings readback matched");
+                        }
+                    }catch(Exception e){event("capture_base_restore_error",cause(e).toString());}
                 }
                 captureBase=null;
                 try{exposure.close();event("exposure_restored","original settings readback matched");}
