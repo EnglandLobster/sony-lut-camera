@@ -10,8 +10,8 @@ package io.github.englandlobster.lutcamera;
  *   coloured preview. The half-press clears it before the preview is
  *   restored and restarted for capture; it returns with the coloured preview.
  *   The release is locked in that state, so no exposure can overlap the call.
- * - Original-colour preview: DirectShutter owns half and full press, so the
- *   app has no moment before an exposure. Registration then stays through
+ * - Original-colour preview: DirectShutter may release without an app-controlled
+ *   barrier. Registration stays through
  *   the shot, as in Sony's app, and the data is ignored until live view
  *   returns. It is cleared only at idle points (history, DISP, setting off).
  * Every session end (pause, history, close) clears it before the camera is
@@ -19,23 +19,33 @@ package io.github.englandlobster.lutcamera;
 final class HistogramGate {
     /** At most one live update per interval (~5 per second). */
     static final long INTERVAL_MS=200;
+    /** Allow transient empty frames during exposure settling (~2 seconds). */
+    static final int EMPTY_FRAME_LIMIT=10;
     /** Remembered in viewfinder_controls. */
     static final String PREFERENCE="histogram";
     /** The owner's request (2026-12-01): Sony screens make exposure hard to judge. */
     static final boolean DEFAULT_ENABLED=true;
 
     private long last;private boolean primed;
-    private int accepted,dropped;
+    private int accepted,dropped,valid,consecutiveEmpty;
 
     /** Throttle: true when an update arriving at now should be used. */
-    boolean accept(long now){
+    synchronized boolean accept(long now){
         if(primed&&now>=last&&now-last<INTERVAL_MS){dropped++;return false;}
         primed=true;last=now;accepted++;return true;
     }
     /** After re-registering, the first update is used at once. */
-    void reset(){primed=false;}
-    int accepted(){return accepted;}
-    int dropped(){return dropped;}
+    synchronized void reset(){primed=false;consecutiveEmpty=0;}
+    synchronized int accepted(){return accepted;}
+    synchronized int dropped(){return dropped;}
+
+    /** Count actual displayed samples independently of the callback throttle. */
+    boolean sample(boolean validFrame,boolean emptyFrame){
+        if(validFrame)valid++;
+        if(!emptyFrame){consecutiveEmpty=0;return false;}
+        return ++consecutiveEmpty==EMPTY_FRAME_LIMIT;
+    }
+    int valid(){return valid;}
 
     static boolean decode(String value){
         if("on".equals(value))return true;
