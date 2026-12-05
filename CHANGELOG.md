@@ -1,5 +1,7 @@
 # Unreleased
 
+- 修复 NEX-5R／5T／6 等机身缺少 JPEG 画质能力列表时无法进入拍摄（#9）。按机身实时广告选择可恢复的最高档，缺表时保留当前档。会话退出验证原生格式和画质，异常重开时按机身实际留值认领恢复记录。
+
 # v0.12.1-beta.2
 
 - 修复格式化存储卡或换卡后报「操作未完成」「`/mnt/sdcard/SONYLUT/LIBRARY/CHOICE.TMP (No such file or directory)`」。原因：从 LUT Camera 退回原生相机后，Sony 不结束 LUT 库进程；在原生菜单里格式化或换卡后再打开应用，Sony 只把原来的 LUT 库页面恢复到前台（只走 `onResume`，不走 `onCreate`），应用继续用格式化前缓存的 LUT 列表，进入拍摄时往已经不存在的 `LIBRARY/` 写 `CHOICE.TMP`。从 0.9.0 起就是这样，不是近期回归；0.11.1-beta.2 加了列表缓存后报错才变成 CHOICE.TMP。

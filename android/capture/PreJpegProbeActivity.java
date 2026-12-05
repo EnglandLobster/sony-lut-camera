@@ -130,7 +130,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private final CaptureSurfaceGate surfaceGate=new CaptureSurfaceGate();
     private long surfaceWaitStarted=-1;
     private final Runnable retrySurface=new Runnable(){public void run(){open();}};
-    private int captureQuality=95;
+    private CaptureJpegQuality captureQuality;
+    private Map<String,String> initialCaptureSettings;
     private String settingsNotice="";
     private boolean settingsNoticeShown;
     private CaptureStoreEvents storeEvents;
@@ -282,7 +283,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private boolean lutApplied;private Bitmap sourceReference;
     private PhotoFiles photoFiles;
     private Object retainedImage;private long lutCache;private Bitmap lutReview;
-    private File originalFile,gradedFile;private String originalQuality;
+    private File originalFile,gradedFile;
     /** Legacy +原片: that store was handed off unconfirmed (CaptureStoreCompletion.handOff). */
     private boolean originalHandedOff,gradedHandedOff;
     private ReviewView review;private boolean awaitFirstFrame;
@@ -691,7 +692,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             openType.getMethod("setPreview",boolean.class).invoke(options,false);
             event("camera_open_begin","preview=false inherit_setting=default");cameraEx=cameraType.getMethod("open",int.class,openType).invoke(null,0,options);
             camera=(Camera)cameraType.getMethod("getNormalCamera").invoke(cameraEx);Camera.Parameters p=camera.getParameters();Camera.Size size=p.getPictureSize();
-            java.util.Map<String,String> initialSettings=productUi()?new CameraExposureDriver(camera).read():null;
+            if(productUi())initialCaptureSettings=new CameraExposureDriver(camera).read();
             event("camera_parameters","drive="+p.get("drive-mode")+" storage="+p.get("storage-fmt")+" hdr="+p.get("hdr-mode")+" effect="+p.get("picture-effect")+" scene="+p.get("scene-mode")+" jpeg_quality="+p.get("jpeg-quality")+" size="+(size==null?"null":size.width+"x"+size.height));
             event("camera_zoom",zoomValues(p));
             event("camera_capabilities","drive="+p.get("drive-mode-values")+" sizes="+p.get("picture-size-values")
@@ -699,8 +700,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(productUi()){
                 captureGeometry=CaptureGeometry.select(p.get("picture-size-values"),size==null?null:size.width+"x"+size.height,
                     captureMap.entry.memory,captureMap.entry.pixels);
-                captureSetup=new CaptureSetup(new CameraExposureDriver(camera),captureGeometry);
-                event("capture_settings_begin","single/jpeg/"+captureGeometry);captureSetup.open();
+                event("capture_settings_begin","single/jpeg/"+captureGeometry);
+                openCaptureSetup(true);
                 p=camera.getParameters();size=p.getPictureSize();event("capture_settings_ready","single/jpeg/"+captureGeometry);
             }
             if(!"single".equals(p.get("drive-mode"))||!"jpeg".equals(p.get("storage-fmt")))throw new IOException("probe requires existing single/JPEG settings");
@@ -720,7 +721,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // close restored quality50 but force-stop left smart zoom disabled.
             // Run within this proven Activity lifecycle, never app_process.
             if(getIntent().getBooleanExtra("restore_smart_zoom",false)){
-                if(p.getJpegQuality()!=50||!"false".equals(p.get("super-resolution-zoom"))||!"false".equals(p.get("precision-zoom"))
+                if(!"50".equals(p.get(CaptureJpegQuality.KEY))||!"false".equals(p.get("super-resolution-zoom"))||!"false".equals(p.get("precision-zoom"))
                         ||(!"true".equals(p.get("smart-zoom"))&&!"false".equals(p.get("smart-zoom"))))
                     throw new IOException("recovery preconditions differ from recorded original settings");
                 if(!"true".equals(p.get("smart-zoom"))){
@@ -730,7 +731,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(!"true".equals(camera.getParameters().get("smart-zoom")))throw new IOException("smart zoom restore readback failed");
                 event("recorded_zoom_restore_done",zoomValues(camera.getParameters()));
             }
-            if("develop".equals(phase)&&p.getJpegQuality()!=50)throw new IOException("accepted Fine control requires jpeg-quality=50; current="+p.getJpegQuality());
+            if("develop".equals(phase)&&!"50".equals(p.get(CaptureJpegQuality.KEY)))throw new IOException("accepted Fine control requires jpeg-quality=50; current="+p.get(CaptureJpegQuality.KEY));
             if(normalizeZoom){
                 for(String key:ZOOM_KEYS){String value=p.get(key);
                     if(value==null){if(productUi()){event("zoom_unavailable",key);continue;}throw new IOException("missing zoom capability "+key);}
@@ -743,14 +744,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 }
             }
             if(managedJpegQuality()){
-                String supported=p.get("jpeg-quality-values");event("quality_capabilities","values="+supported);
-                captureQuality=CaptureJpegQuality.select(supported);
-                if(!productUi()&&captureQuality!=95)throw new IOException("EXTRA FINE not advertised; diagnostic skipped");
-                originalQuality=p.get("jpeg-quality");if(originalQuality==null)throw new IOException("missing original JPEG quality");
-                try{p.setJpegQuality(captureQuality);camera.setParameters(p);}
-                catch(Exception error){throw new IOException("JPEG quality setting failed: "+CaptureJpegQuality.label(captureQuality),error);}
-                CaptureJpegQuality.verify(captureQuality,camera.getParameters().getJpegQuality());
-                event("quality_applied","jpeg_quality="+captureQuality+" label="+CaptureJpegQuality.label(captureQuality)+" original="+originalQuality);
+                if(captureSetup==null)openCaptureSetup(false);
+                captureQuality=captureSetup.configureQuality(!productUi());
+                event("quality_capabilities","values="+captureQuality.advertised);
+                event("quality_configured",captureQuality.detail());
             }
             if(productUi()){
                 // The camera's own picture review ("自动检视") stays as the user set
@@ -759,8 +756,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 // after the graded store (ILCE-6300 2.01, 2026-11-16).
                 // v0.10.1-beta.1 switched it off for the session.
                 openControls();
-                settingsNotice=CaptureSettingsNotice.between(initialSettings,new CameraExposureDriver(camera).read());
-                if(originalColorOnly)settingsNotice+=(settingsNotice.length()>0?" · ":"")+"本机使用原色取景，照片仍应用完整 LUT";
             }
             registerCameraListeners();
             if(productUi()){
@@ -795,6 +790,39 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 failure("preview_start_timeout",new IOException("no native preview notification; RAW registration skipped"));close();
             }}},5000);
         }catch(Throwable e){failure("open",e);close();}
+    }
+    private void openCaptureSetup(boolean product)throws Exception{
+        final android.content.SharedPreferences memory=getSharedPreferences("viewfinder_controls",0);
+        CaptureSetup.Journal journal=new CaptureSetup.Journal(){
+            public boolean save(CaptureSetup.Recovery recovery){
+                android.content.SharedPreferences.Editor edit=memory.edit();
+                if(recovery==null)edit.remove("capture_native").remove("capture_left").remove("capture_requested").remove("capture_jpeg_original");
+                else edit.putString("capture_native",NativeSettings.encode(recovery.original))
+                    .putString("capture_left",NativeSettings.encode(recovery.left))
+                    .putString("capture_requested",NativeSettings.encode(recovery.requested))
+                    .putString("capture_jpeg_original",recovery.jpegOriginal);
+                boolean saved=edit.commit();
+                if(!saved)event("native_settings_error","capture settings commit failed");
+                return saved;
+            }
+        };
+        CaptureSetup.Recovery pending=CaptureSetup.Recovery.decode(
+            memory.getString("capture_native",null),memory.getString("capture_left",null),
+            memory.getString("capture_requested",null),memory.getString("capture_jpeg_original",null));
+        if(pending!=null)event("capture_settings_recovery","checking native format and JPEG readback");
+        captureSetup=new CaptureSetup(new CameraExposureDriver(camera),captureGeometry,journal);
+        captureSetup.open(product,pending);
+        if(captureSetup.recoveryIssue()!=null)event("capture_settings_recovery_deferred",captureSetup.recoveryIssue());
+    }
+
+    private void observeCaptureQuality(String stage)throws Exception{
+        if(captureQuality==null)return;
+        captureQuality=captureSetup.observeQuality();
+        event(stage,captureQuality.detail());
+    }
+
+    private String captureQualityDisplay(){
+        return captureQuality==null?"JPEG 跟随相机":captureQuality.display();
     }
     private void onPreviewStarted(){
         event("preview_started","state="+gate.state());
@@ -863,14 +891,18 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             optionsType.getMethod("setOption",String.class,boolean.class).invoke(options,"AUTO_RELEASE_LOCK_ENABLED",true);
             event("register_begin","two-stage map="+mapRevision+" exposure=1 record="+(paired()?2:1)+" automatic release lock");
             sequenceType.getMethod("setShutterSequenceCallback",callback,optionsType).invoke(sequence,rawListener,options);event("register_done","");
-            event("configured_unlock_begin","");sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,false);event("configured_unlock_done","");
+            observeCaptureQuality("quality_after_register");
             if(managedJpegQuality()){
-                int quality=camera.getParameters().getJpegQuality();event("quality_after_register","jpeg_quality="+quality);
-                CaptureJpegQuality.verify(captureQuality,quality);
                 Camera.Size registeredSize=camera.getParameters().getPictureSize();
                 if(registeredSize==null)throw new IOException("picture-size unavailable after registration");
                 captureGeometry.verify(registeredSize.width,registeredSize.height);
             }
+            if(productUi()){
+                settingsNotice=CaptureSettingsNotice.between(initialCaptureSettings,new CameraExposureDriver(camera).read(),captureQuality);
+                initialCaptureSettings=null;
+                if(originalColorOnly)settingsNotice+=(settingsNotice.length()>0?" · ":"")+"本机使用原色取景，照片仍应用完整 LUT";
+            }
+            event("configured_unlock_begin","");sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,false);event("configured_unlock_done","");
             if(initOnly){gate.registered(true);initComplete("raw_registration");return;}
             if(develops())prepareFilter();
             if(previewIsolationProbe()){
@@ -881,8 +913,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
             gate.registered(false);cameraType.getMethod("startDirectShutter").invoke(cameraEx);directShutterRunning=true;
             sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,false);
-            event("ready","phase="+phase+" continuous="+continuous);message(paired()?(continuous?"按快门拍照 · 连续会话\n成片后半按返回取景，继续拍下一张。\n原片保留 · "+captureGeometry+" · "+CaptureJpegQuality.label(captureQuality):"编码前 LUT 单次测试\n请正常半按对焦、全按拍一张。\n保留原片，两张均为 "+CaptureJpegQuality.label(captureQuality)+"。"):
-                ("handoff".equals(phase)?"接口验证 1：RAW 交还相机保存":(managedJpegQuality()?"单张 EXTRA FINE 保存验证":"接口验证 2：索尼显影后直接保存"))+"\n请正常半按对焦、全按拍一张。\n本次不添加 LUT。");
+            event("ready","phase="+phase+" continuous="+continuous);
+            if(lutSession()){
+                String files=paired()?"原片与成片分别保存":rawPaired()?"保存成片与 RAW":"保存 LUT 成片";
+                message("按快门拍照 · "+files+" · "+captureGeometry+" · "+captureQualityDisplay());
+            }else message(("handoff".equals(phase)?"接口验证 1：RAW 交还相机保存":
+                (managedJpegQuality()?"单张 EXTRA FINE 保存验证":"接口验证 2：索尼显影后直接保存"))
+                +"\n请正常半按对焦、全按拍一张。\n本次不添加 LUT。");
             maybeOpenGallery();
         }catch(Throwable e){failure("configure_sequence",e);close();}
     }
@@ -897,7 +934,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         isolationBarrier=new PreviewCaptureBarrier(new PreviewCaptureBarrier.Driver(){
             public void restoreAndVerify()throws Exception{
                 isolationPreview.restore();isolationPreview.requireBaseline();
-                event("isolation_baseline_restored","direct_shutter=false native_lock=true quality="+camera.getParameters().getJpegQuality());
+                event("isolation_baseline_restored","direct_shutter=false native_lock=true quality="+camera.getParameters().get(CaptureJpegQuality.KEY));
             }
             public void restartPreview()throws Exception{
                 camera.stopPreview();event("isolation_preview_restart","direct_shutter=false native_lock=true");camera.startPreview();
@@ -953,7 +990,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
             public void restore()throws Exception{
                 event("auto_preview_restore_begin","");isolationPreview.restore();isolationPreview.requireBaseline();
-                event("auto_preview_restored","direct_shutter=false native_lock=true quality="+camera.getParameters().getJpegQuality());
+                event("auto_preview_restored","direct_shutter=false native_lock=true quality="+camera.getParameters().get(CaptureJpegQuality.KEY));
             }
             public void restartPreview()throws Exception{
                 camera.stopPreview();camera.startPreview();watchAutomaticTransition();
@@ -1568,7 +1605,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             boolean originalDone=!paired()||((originalFile!=null||originalHandedOff)&&(originalFile==null||!originalFile.equals(gradedFile)));
             if(workerActive||retainedImage!=null||!gradedDone||!originalDone)
                 throw new IllegalStateException("cannot rearm before the declared records complete and buffers transfer");
-            CaptureJpegQuality.verify(captureQuality,camera.getParameters().getJpegQuality());
+            observeCaptureQuality("quality_before_rearm");
             Camera.Size current=camera.getParameters().getPictureSize();
             if(current==null)throw new IOException("picture-size unavailable on rearm");
             captureGeometry.verify(current.width,current.height);
@@ -1609,7 +1646,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void showViewfinder(){
         if(!reviewing||gate.state()!=PreJpegGate.State.READY)return;
         reviewing=false;review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);
-        ui.removeCallbacks(hideReviewStatus);status.setVisibility(View.VISIBLE);status.setText("按快门拍照 · 原片保留 · "+CaptureJpegQuality.label(captureQuality));
+        ui.removeCallbacks(hideReviewStatus);status.setVisibility(View.VISIBLE);status.setText("按快门拍照 · "+captureQualityDisplay());
         clearOriginalReview();if(productHud!=null){status.setVisibility(View.GONE);productLive();}
         event("viewfinder_revealed","since_ready_ms="+(SystemClock.elapsedRealtime()-nextReadyAt));
     }
@@ -1619,7 +1656,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // A confirmation from the previous shot never carries into a new view.
         if(entering){focusFeedback.clear();productHud.focusState=PhotoHud.FOCUS_NONE;productHud.focusFrames=new java.util.ArrayList<int[]>();}
         productHud.setVisibility(View.VISIBLE);productHud.mode="live";
-        productHud.qualityLabel="JPEG "+CaptureJpegQuality.label(captureQuality)+" · 本机最高画质";
+        productHud.qualityLabel=captureQualityDisplay();
         productHud.liveExposure=controls==null?"自动曝光":controls.modeName();
         fillControls();
         productHud.detail=productHud.liveExposure;
@@ -2211,10 +2248,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(controlDriver!=null)finishNativeSettings(nativeExposure,leftExposure,exposureRestored,nativeFocus,focusRestored,nativeShift,leftShift,shiftRestored,nativeOptions,optionsRestored);
                 controlDriver=null;
             }
-            if(value==cameraEx&&originalQuality!=null){try{
-                Camera.Parameters restore=camera.getParameters();restore.set("jpeg-quality",originalQuality);camera.setParameters(restore);
-                event("quality_restored","jpeg_quality="+camera.getParameters().get("jpeg-quality"));originalQuality=null;
-            }catch(Throwable e){event("quality_restore_error",cause(e).toString());}}
             if(value==cameraEx&&!originalZoom.isEmpty()){
                 try{
                     Camera.Parameters restore=camera.getParameters();for(Map.Entry<String,String> entry:originalZoom.entrySet())restore.set(entry.getKey(),entry.getValue());
@@ -2223,7 +2256,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 }catch(Throwable e){event("zoom_restore_error",cause(e).toString());}
             }
             if(value==cameraEx&&captureSetup!=null)try{
-                captureSetup.close();captureSetup=null;event("capture_settings_restored","original settings readback matched");
+                captureSetup.close();
+                if(captureSetup.restoredQuality())event("quality_restored","original JPEG readback matched");
+                captureSetup=null;event("capture_settings_restored","capture format verified on close");
             }catch(Exception e){event("capture_settings_restore_error",cause(e).toString());}
             if(value==sequence)handBackShutter();
             try{
