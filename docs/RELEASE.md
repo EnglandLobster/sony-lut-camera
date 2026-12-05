@@ -1,3 +1,15 @@
+# v0.12.1-beta.4 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.4/SonyLutCamera-v0.12.1-beta.4.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.4) · [安装教程](USER_GUIDE.md)
+
+code140，预发行测试包。正式版为 [v0.12.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)。
+
+- NEX-5R／5T／6 所用的 PF 1.x 平台在直通取景时由应用发起半按 AF，直接全按时补发一次。手动对焦沿用机身设置。
+- 退出时异步等直通快门停止，有确认才解锁再释放相机。SD 日志汇总每拍的对焦状态，未合焦时给出具体的取消提示。
+- 实时直方图连续 10 次采到全零后在本次会话停用，照片回看和相册直方图继续使用。
+
+主机测试、Release 构建和 API 10 模拟器三套门禁通过。安装包和 v0.12.0 使用同一签名。NEX 真机的合焦、成片保存以及退出后的原生快门仍待验证。[快门兼容性说明](compatibility/README.md#直通快门与自动对焦)
+
 # v0.12.1-beta.3 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.3/SonyLutCamera-v0.12.1-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.3) · [安装教程](USER_GUIDE.md)

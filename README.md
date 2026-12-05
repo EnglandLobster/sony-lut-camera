@@ -12,7 +12,7 @@
 
 **[⬇ 下载 v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.1-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.3) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.3/SonyLutCamera-v0.12.1-beta.3.apk)。修复 NEX-5R／5T／6 进拍摄的 JPEG 画质错误，新增默认标准的「拍摄底色」，可在应用设置中切换「跟随相机」。
+测试版 [v0.12.1-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.4) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.4/SonyLutCamera-v0.12.1-beta.4.apk)。修复 PF 1.x 机身直通取景未发起半按对焦的问题，改进退出时的快门交还和取消提示。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -127,6 +127,11 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.1-beta.4**（预发行测试版）
+
+- PF 1.x 机身在直通取景时由应用发起半按 AF，直接全按时补发。SD 日志记录每拍的 AF 摘要和快门取消信息。
+- 退出时异步确认直通快门已停止再解锁。实时直方图持续采到全零时停用，照片回看仍显示直方图。
 
 **v0.12.1-beta.3**（预发行测试版）
 
