@@ -29,6 +29,9 @@ public final class CaptureBaseLookTest {
         /** Per-style detail triples, when the body keeps them. */
         final Map<String,int[]> slots=new HashMap<String,int[]>();
         boolean perStyleSlots,effectInhibitsStyle=true,refuseColor,refuseRestoreColor,monoNoSaturation=true;
+        boolean refuseSlotRestore,failReadOnce,failReadAfterColor;
+        int dieAfterWrite,dieAfterDetail;
+        Store verifyJournal;
         int writes;
         final StringBuilder trace=new StringBuilder();
         Camera put(String key,String value){values.put(key,value);return this;}
@@ -49,7 +52,13 @@ public final class CaptureBaseLookTest {
         }
         int[] triple(){return new int[]{Integer.parseInt(values.get("contrast")),Integer.parseInt(values.get("saturation")),Integer.parseInt(values.get("sharpness"))};}
         void load(int[] t){values.put("contrast",""+t[0]);values.put("saturation",""+t[1]);values.put("sharpness",""+t[2]);}
-        public Map<String,String> read(){return new LinkedHashMap<String,String>(values);}
+        public Map<String,String> read()throws IOException{
+            if(failReadOnce){failReadOnce=false;throw new IOException("read failed after camera mutation");}
+            return new LinkedHashMap<String,String>(values);
+        }
+        void mutationDone(){
+            if(dieAfterWrite==writes)throw new ProcessDeath();
+        }
         public void write(Map<String,String> patch){writes++;values.putAll(patch);}
         public void setColorMode(String mode){
             writes++;trace.append("color=").append(mode).append(' ');
@@ -59,31 +68,52 @@ public final class CaptureBaseLookTest {
             if(!Arrays.asList(values.get("color-mode-values").split(",")).contains(mode))throw new RuntimeException("bad color mode");
             if(perStyleSlots){slots.put(values.get("color-mode"),triple());int[] t=slots.get(mode);load(t==null?new int[]{0,0,0}:t);}
             values.put("color-mode",mode);
+            if(failReadAfterColor){failReadOnce=true;failReadAfterColor=false;}
+            mutationDone();
         }
         public void setStyleDetails(Map<String,Integer> details){
             writes++;trace.append("details=").append(details).append(' ');
+            if(verifyJournal!=null&&"standard".equals(values.get("color-mode"))&&details.containsValue(Integer.valueOf(0)))
+                check("1".equals(verifyJournal.original.get("standard.contrast"))&&"-1".equals(verifyJournal.original.get("standard.sharpness")),
+                    "complete slot in journal before zeroing");
+            if(refuseSlotRestore&&"standard".equals(values.get("color-mode"))&&details.containsValue(Integer.valueOf(1)))return;
+            int written=0;
             for(Map.Entry<String,Integer> e:details.entrySet()){
                 String k=e.getKey();int v=e.getValue().intValue();
                 if(values.get("min-"+k)==null)throw new RuntimeException("no "+k);
                 if(v<Integer.parseInt(values.get("min-"+k))||v>Integer.parseInt(values.get("max-"+k)))throw new RuntimeException("range "+k);
                 if(k.equals("saturation")&&monoNoSaturation&&("mono".equals(values.get("color-mode"))||"sepia".equals(values.get("color-mode"))))continue;
                 values.put(k,Integer.toString(v));
+                if(perStyleSlots)slots.put(values.get("color-mode"),triple());
+                if(++written==dieAfterDetail)throw new ProcessDeath();
             }
-            if(perStyleSlots)slots.put(values.get("color-mode"),triple());
+            mutationDone();
         }
         public void setPictureEffect(String effect){
             writes++;trace.append("effect=").append(effect).append(' ');
             if(!Arrays.asList(values.get("picture-effect-values").split(",")).contains(effect))throw new RuntimeException("bad effect");
             values.put("picture-effect",effect);
+            mutationDone();
         }
     }
     static final class Log implements CaptureBaseLook.Log {
         final StringBuilder text=new StringBuilder();
         public void log(String name,String detail){text.append(name).append(' ').append(detail).append('\n');}
     }
+    static final class ProcessDeath extends Error {}
     static final class Store implements CaptureBaseLook.Store {
-        Map<String,String> original,left;int saves;
-        public void save(Map<String,String> o,Map<String,String> l){original=new LinkedHashMap<String,String>(o);left=new LinkedHashMap<String,String>(l);saves++;}
+        Map<String,String> original,left,requested;
+        int saves,rejectFrom=Integer.MAX_VALUE;
+        public boolean save(Map<String,String> o,Map<String,String> l,Map<String,String> r){
+            if(++saves>=rejectFrom)return false;
+            original=o==null?null:NativeSettings.decode(NativeSettings.encode(o));
+            left=l==null?null:NativeSettings.decode(NativeSettings.encode(l));
+            requested=r==null?null:NativeSettings.decode(NativeSettings.encode(r));
+            return true;
+        }
+        NativeSettings.Pending pending(){
+            return NativeSettings.Pending.decode(NativeSettings.encode(original),NativeSettings.encode(left));
+        }
     }
     /** Repository source, or null where it is absent (the API10 emulator run). */
     static String source(String path)throws IOException{
@@ -93,7 +123,7 @@ public final class CaptureBaseLookTest {
         finally{in.close();}
     }
     /** What the activity keeps on disk after a session opened: native record and what the app left. */
-    static NativeSettings.Pending persisted(CaptureBaseLook b,Camera c){
+    static NativeSettings.Pending persisted(CaptureBaseLook b,Camera c)throws IOException{
         return NativeSettings.Pending.decode(NativeSettings.encode(b.original()),NativeSettings.encode(b.left(c.read())));
     }
 
@@ -151,13 +181,13 @@ public final class CaptureBaseLookTest {
             check(b.open("standard",null,store),"open");
             check(c.values.get("color-mode").equals("standard")&&c.values.get("contrast").equals("0")&&c.values.get("saturation").equals("0")&&c.values.get("sharpness").equals("0"),
                 "standard 0/0/0 for the session ("+perStyle+") "+c.values);
-            check(store.saves==1&&"mono".equals(store.original.get("color-mode"))&&"2".equals(store.original.get("contrast"))&&"standard".equals(store.left.get("color-mode")),
+            check(store.saves>=2&&"mono".equals(store.original.get("color-mode"))&&"2".equals(store.original.get("contrast"))&&"standard".equals(store.left.get("color-mode")),
                 "record persisted before the first write "+store.original+" "+store.left);
             check(b.notice().equals("创意风格 黑白 → 标准"),"notice: "+b.notice());
             check(b.followHint().equals(""),"no follow hint in 标准");
             Map<String,String> rec=b.original();
             check(rec.get("color-mode").equals("mono")&&rec.get("contrast").equals("2"),"record: user's look "+rec);
-            if(perStyle)check("1".equals(rec.get("standard.contrast"))&&"-1".equals(rec.get("standard.sharpness"))&&!rec.containsKey("standard.saturation"),"standard slot recorded "+rec);
+            if(perStyle)check("1".equals(rec.get("standard.contrast"))&&"-1".equals(rec.get("standard.sharpness"))&&"0".equals(rec.get("standard.saturation")),"standard slot recorded "+rec);
             check(!b.left(c.read()).containsKey("standard.contrast")&&b.left(c.read()).get("color-mode").equals("standard"),"left without slot keys");
             c.trace.setLength(0);
             b.close();
@@ -317,6 +347,69 @@ public final class CaptureBaseLookTest {
             check(back.equals(b.original()),"negative values and slot keys are valid tokens "+back);
             b.close();
         }
+        recoveryBoundaries();
         System.out.println("CaptureBaseLookTest passed");
     }
+    private static void recoveryBoundaries()throws Exception{
+        Camera camera=Camera.monoPlus2(true).put("picture-effect","pop-color");
+        Store store=new Store();
+        store.rejectFrom=1;
+        CaptureBaseLook base=new CaptureBaseLook(camera,new Log());
+        base.open("standard",null,store);
+        check(camera.writes==0&&!base.owned(),"failed initial commit does not mutate camera");
+
+        camera=Camera.monoPlus2(true);
+        store=new Store();
+        store.rejectFrom=2;
+        base=new CaptureBaseLook(camera,new Log());
+        base.open("standard",null,store);
+        check(camera.writes==1&&camera.values.get("contrast").equals("1")&&base.owned(),"rejecting the slot commit leaves its values intact");
+        store.rejectFrom=Integer.MAX_VALUE;
+        base.close();
+        check("mono".equals(camera.values.get("color-mode"))&&store.pending()==null,"close recovers the earlier style switch");
+
+        for(int failAt=1;failAt<=3;failAt++){
+            camera=Camera.monoPlus2(true).put("picture-effect","pop-color");
+            store=new Store();
+            camera.verifyJournal=store;
+            if(failAt==3)camera.dieAfterDetail=1;else camera.dieAfterWrite=failAt;
+            try{
+                new CaptureBaseLook(camera,new Log()).open("standard",null,store);
+                throw new AssertionError("expected interruption "+failAt);
+            }catch(ProcessDeath expected){}
+            camera.dieAfterWrite=0;camera.dieAfterDetail=0;camera.verifyJournal=null;
+            CaptureBaseLook restarted=new CaptureBaseLook(camera,new Log());
+            restarted.open("follow",store.pending(),store.requested,store);
+            check("mono".equals(camera.values.get("color-mode"))&&"2".equals(camera.values.get("contrast"))
+                &&"pop-color".equals(camera.values.get("picture-effect"))&&store.pending()==null,"recover transition "+failAt+" "+camera.trace);
+            check(Arrays.equals(camera.slots.get("standard"),new int[]{1,0,-1}),"standard slot survives interruption "+failAt);
+        }
+
+        camera=Camera.monoPlus2(true);
+        store=new Store();
+        camera.failReadAfterColor=true;
+        base=new CaptureBaseLook(camera,new Log());
+        try{
+            base.open("standard",null,store);
+            throw new AssertionError("expected read failure");
+        }catch(IOException expected){check(base.owned(),"failed read after style write retains owner");}
+        base.close();
+        check("mono".equals(camera.values.get("color-mode"))&&store.pending()==null,"same object restored after failed read");
+
+        camera=Camera.monoPlus2(true);
+        store=new Store();
+        base=new CaptureBaseLook(camera,new Log());
+        base.open("standard",null,store);
+        camera.refuseSlotRestore=true;
+        try{
+            base.close();
+            throw new AssertionError("expected slot restore failure");
+        }catch(IOException expected){check(expected.getMessage().contains("standard.contrast"),"slot mismatch reported "+expected);}
+        check("standard".equals(camera.values.get("color-mode"))&&store.pending()!=null,"retain context and record for retry");
+        camera.refuseSlotRestore=false;
+        new CaptureBaseLook(camera,new Log()).open("follow",store.pending(),store.requested,store);
+        check("mono".equals(camera.values.get("color-mode"))&&store.pending()==null
+            &&Arrays.equals(camera.slots.get("standard"),new int[]{1,0,-1}),"verified slot recovery on retry");
+    }
+
 }

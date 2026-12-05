@@ -56,9 +56,10 @@ final class CaptureBaseLook {
         void setPictureEffect(String effect) throws Exception;
     }
     interface Log { void log(String name,String detail); }
-    /** Persists the native record before the first write, so a session killed
-     * between the write and the activity's own save is still recognised. */
-    interface Store { void save(Map<String,String> original,Map<String,String> left); }
+    /** Commits both sides of a pending write. Null original clears a settled record. */
+    interface Store {
+        boolean save(Map<String,String> original,Map<String,String> left,Map<String,String> requested);
+    }
 
     static final String COLOR="color-mode",COLOR_VALUES="color-mode-values";
     static final String EFFECT="picture-effect",EFFECT_VALUES="picture-effect-values";
@@ -102,6 +103,7 @@ final class CaptureBaseLook {
     private final List<String> details=new ArrayList<String>();
     private final Map<String,String> slot=new LinkedHashMap<String,String>();
     private Map<String,String> original,closedOriginal;
+    private Store store;
     private final List<String> refused=new ArrayList<String>();
     private boolean detailsChanged;
 
@@ -131,96 +133,166 @@ final class CaptureBaseLook {
     }
 
     // ---- lifecycle ----------------------------------------------------------------
-    /** Reads the camera after the exposure session opened and, in the
-     * standard mode, switches to the standard look. Never throws for a
-     * refused write: what the body refused stays as it was and is reported by
-     * {@link #notice}. In 跟随相机 nothing is written, except putting back
-     * what an unfinished earlier session left.
-     * @param pending native values an earlier session did not restore, or null
-     * @param store called before the first write; may be null
-     * @return false when the body offers neither part */
-    boolean open(String settingMode,NativeSettings.Pending pending,Store store)throws Exception{
+    boolean open(String settingMode,NativeSettings.Pending pending,Store journal)throws Exception{
+        return open(settingMode,pending,null,journal);
+    }
+
+    /** The caller retains this object through close, including after a failed readback. */
+    boolean open(String settingMode,NativeSettings.Pending pending,Map<String,String> requested,Store journal)throws Exception{
         if(opened)throw new IllegalStateException("capture base already open");
         mode=mode(settingMode);
-        Map<String,String> p=driver.read();
-        colorAvailable=p.get(COLOR)!=null&&values(p.get(COLOR_VALUES)).contains(STANDARD);
-        details.clear();
-        if(colorAvailable)for(String k:DETAILS)if(detailAvailable(p,k))details.add(k);
-        effectAvailable=p.get(EFFECT)!=null&&values(p.get(EFFECT_VALUES)).contains(OFF);
+        store=journal;
+        Map<String,String> now=driver.read();
+        colorAvailable=now.get(COLOR)!=null&&values(now.get(COLOR_VALUES)).contains(STANDARD);
+        if(colorAvailable)for(String key:DETAILS)if(detailAvailable(now,key))details.add(key);
+        effectAvailable=now.get(EFFECT)!=null&&values(now.get(EFFECT_VALUES)).contains(OFF);
+        pendingSettled=pending==null;
         if(!colorAvailable&&!effectAvailable){
-            log("capture_base_unavailable","mode="+mode+" color="+p.get(COLOR)+" values="+p.get(COLOR_VALUES)+" effect="+p.get(EFFECT)+" values="+p.get(EFFECT_VALUES));
-            pendingSettled=pending==null;
+            log("capture_base_unavailable","mode="+mode+" "+state(now));
             return false;
         }
-        Map<String,String> saved=new LinkedHashMap<String,String>();
-        if(colorAvailable){saved.put(COLOR,p.get(COLOR));for(String k:details)saved.put(k,p.get(k));}
-        if(effectAvailable)saved.put(EFFECT,p.get(EFFECT));
-        String look=lookKey();
-        List<String> adopted=NativeSettings.adopt(saved,pending,look,EFFECT);
-        boolean lookAdopted=false;
-        for(String a:adopted)if(a.startsWith(look+"="))lookAdopted=true;
-        slot.clear();
-        // The standard style's own details from the unfinished session: the
-        // camera still holds the zeros that session left.
-        if(lookAdopted)for(String k:details){String s=pending.original.get(SLOT+k);if(number(s)!=null)slot.put(k,s);}
-        original=saved;opened=true;
-        if(!adopted.isEmpty())log("capture_base_native_recovered",adopted.toString());
-        if(MODE_FOLLOW.equals(mode)){
-            // Nothing of the user's is changed; leftovers go back now.
-            if(!adopted.isEmpty()){
-                List<String> differs=restore(saved,p);
-                pendingSettled=differs.isEmpty();
-                log("capture_base_follow_restored","native="+NativeSettings.encode(saved)+" failed="+differs);
+        original=new LinkedHashMap<String,String>();
+        if(colorAvailable){
+            original.put(COLOR,now.get(COLOR));
+            for(String key:details)original.put(key,now.get(key));
+        }
+        if(effectAvailable)original.put(EFFECT,now.get(EFFECT));
+        opened=true;
+        Map<String,String> observed=NativeSettings.project(now,original.keySet());
+        NativeSettings.Pending comparable=pending;
+        if(pending!=null&&requested!=null&&!requested.isEmpty()){
+            Map<String,String> left=new LinkedHashMap<String,String>(pending.left);
+            if(matchesLook(observed,left,requested)){
+                for(String key:details)if(observed.containsKey(key))left.put(key,observed.get(key));
+                if(observed.containsKey(COLOR))left.put(COLOR,observed.get(COLOR));
             }
-            log("capture_base_open","mode=follow "+state(driver.read())+" native="+NativeSettings.encode(saved));
+            if(observed.get(EFFECT)!=null&&observed.get(EFFECT).equals(requested.get(EFFECT)))
+                left.put(EFFECT,observed.get(EFFECT));
+            comparable=new NativeSettings.Pending(pending.original,left);
+        }
+        List<String> adopted=NativeSettings.adopt(original,comparable,lookKey(),EFFECT);
+        boolean lookAdopted=!equal(original.get(COLOR),observed.get(COLOR));
+        for(String key:details)if(!equal(original.get(key),observed.get(key)))lookAdopted=true;
+        if(lookAdopted)for(String key:details){
+            String value=pending.original.get(SLOT+key);
+            if(number(value)!=null)slot.put(key,value);
+        }
+
+        if(!adopted.isEmpty()){
+            owned=true;
+            log("capture_base_native_recovered",adopted.toString());
+        }else if(pending!=null){
+            // A missing live key cannot prove that an earlier change has settled.
+            for(String key:pending.original.keySet()){
+                if(!key.startsWith(SLOT)&&!observed.containsKey(key)){
+                    log("native_settings_kept","capture_base=true key="+key);
+                    return true;
+                }
+            }
+            if(!clearRecord())return true;
+            pendingSettled=true;
+        }
+        if(MODE_FOLLOW.equals(mode)){
+            if(owned)close();
+            log("capture_base_open","mode=follow "+state(driver.read())+" native="+NativeSettings.encode(original));
             return true;
         }
-        Map<String,String> target=target();
-        if(store!=null)store.save(record(),target);
-        refused.clear();detailsChanged=false;
-        // 1. Picture Effect off: Sony greys out the style while one is on.
-        if(effectAvailable&&!OFF.equals(p.get(EFFECT))){
+
+        if(effectAvailable&&!OFF.equals(now.get(EFFECT))){
+            if(!stage(now,EFFECT,OFF))return true;
             try{driver.setPictureEffect(OFF);}catch(Exception e){log("capture_base_write_error","picture-effect "+e);}
-            if(!OFF.equals(driver.read().get(EFFECT)))refused.add(EFFECT);
+            now=driver.read();
+            if(!OFF.equals(now.get(EFFECT)))refused.add(EFFECT);
+        }
+        if(colorAvailable&&!STANDARD.equals(now.get(COLOR))){
+            if(!stage(now,COLOR,STANDARD))return true;
+            try{driver.setColorMode(STANDARD);}catch(Exception e){log("capture_base_write_error","color-mode "+e);}
+            now=driver.read();
         }
         if(colorAvailable){
-            // 2. The standard style.
-            if(!STANDARD.equals(p.get(COLOR))){
-                try{driver.setColorMode(STANDARD);}catch(Exception e){log("capture_base_write_error","color-mode "+e);}
-            }
-            Map<String,String> now=driver.read();
             if(!STANDARD.equals(now.get(COLOR)))refused.add(COLOR);
             else{
-                // 3. Its details at 0. Only once in standard: a refused style
-                // keeps the user's own details too.
-                if(!lookAdopted)for(String k:details)slot.put(k,now.get(k));
                 Map<String,Integer> zero=new LinkedHashMap<String,Integer>();
-                for(String k:details)if(!"0".equals(now.get(k)))zero.put(k,Integer.valueOf(0));
+                for(String key:details){
+                    String value=now.get(key);
+                    if(number(value)==null){refused.add(key);continue;}
+                    if(!slot.containsKey(key))slot.put(key,value);
+                    if(!"0".equals(value))zero.put(key,Integer.valueOf(0));
+                }
                 if(!zero.isEmpty()){
+                    // Reading another style's details requires selecting it.
+                    // Commit the observed slot before replacing any of its values.
+                    if(!stageDetails(now,zero))return true;
                     try{driver.setStyleDetails(zero);}catch(Exception e){log("capture_base_write_error","details "+e);}
-                    Map<String,String> after=driver.read();
-                    for(String k:zero.keySet())if(!"0".equals(after.get(k)))refused.add(k);
+                    now=driver.read();
+                    for(String key:zero.keySet())if(!"0".equals(now.get(key)))refused.add(key);
                     detailsChanged=true;
                 }
             }
         }
+        boolean changed=owned;
         owned=true;
-        log("capture_base_open","mode=standard "+state(driver.read())+" native="+NativeSettings.encode(saved)+" standard_slot="+slot+" refused="+refused);
+        if(changed)save(now,null);
+        log("capture_base_open","mode=standard "+state(now)+" native="+NativeSettings.encode(original)+" standard_slot="+slot+" refused="+refused);
         return true;
     }
 
-    /** What the standard mode leaves in the camera. */
-    private Map<String,String> target(){
-        Map<String,String> t=new LinkedHashMap<String,String>();
-        if(colorAvailable){t.put(COLOR,STANDARD);for(String k:details)t.put(k,"0");}
-        if(effectAvailable)t.put(EFFECT,OFF);
-        return t;
+    /** Recognize a style switch or a partial detail batch from a committed intent. */
+    private boolean matchesLook(Map<String,String> now,Map<String,String> left,Map<String,String> requested){
+        String color=now.get(COLOR),target=requested.get(COLOR);
+        if(color==null||!color.equals(target))return false;
+        if(!equal(now.get(EFFECT),requested.get(EFFECT)))return false;
+        for(String key:details){
+            String value=now.get(key),want=requested.get(key);
+            if(value==null)return false;
+            if(want==null&&!color.equals(left.get(COLOR)))continue; // another style loads its own details
+            if(!value.equals(want)&&!value.equals(left.get(key)))return false;
+        }
+        return true;
     }
-    /** The native record: the user's look, and the standard style's own
-     * details when they differ from what the session leaves. */
+
+    private boolean stage(Map<String,String> now,String key,String value){
+        Map<String,String> requested=NativeSettings.project(now,original.keySet());
+        requested.put(key,value);
+        if(COLOR.equals(key))for(String detail:details)requested.remove(detail);
+        return prepareWrite(now,requested);
+    }
+
+    private boolean stageDetails(Map<String,String> now,Map<String,Integer> values){
+        Map<String,String> requested=NativeSettings.project(now,original.keySet());
+        for(Map.Entry<String,Integer> detail:values.entrySet())
+            requested.put(detail.getKey(),detail.getValue().toString());
+        return prepareWrite(now,requested);
+    }
+
+    private boolean prepareWrite(Map<String,String> now,Map<String,String> requested){
+        if(!save(now,requested))return false;
+        owned=true;
+        return true;
+    }
+
+    private boolean save(Map<String,String> now,Map<String,String> requested){
+        Map<String,String> nativeRecord=record();
+        Map<String,String> left=NativeSettings.project(now,original.keySet());
+        boolean complete=left.size()==original.size()&&roundTrips(nativeRecord)&&roundTrips(left)
+            &&(requested==null||roundTrips(requested));
+        boolean saved=complete&&(store==null||store.save(nativeRecord,left,requested));
+        if(!saved)log("capture_base_journal_unavailable","settings preserved before the next write");
+        return saved;
+    }
+
+    private static boolean roundTrips(Map<String,String> values){
+        return NativeSettings.decode(NativeSettings.encode(values)).equals(values);
+    }
+
+    private boolean clearRecord(){
+        return store==null||store.save(null,null,null);
+    }
+
+    /** The native look and the observed values of the standard slot. */
     private Map<String,String> record(){
         Map<String,String> r=new LinkedHashMap<String,String>(original);
-        for(Map.Entry<String,String> e:slot.entrySet())if(!"0".equals(e.getValue()))r.put(SLOT+e.getKey(),e.getValue());
+        for(Map.Entry<String,String> e:slot.entrySet())r.put(SLOT+e.getKey(),e.getValue());
         return r;
     }
 
@@ -292,11 +364,13 @@ final class CaptureBaseLook {
      * @throws IOException naming each part whose readback differs */
     void close()throws Exception{
         if(!owned)return;
-        owned=false;
-        closedOriginal=record();
         List<String> differs=restore(original,driver.read());
-        log("capture_base_close","native="+NativeSettings.encode(original)+" standard_slot="+slot+" failed="+differs+" "+state(driver.read()));
+        log("capture_base_close","native="+NativeSettings.encode(original)+" standard_slot="+slot+" failed="+differs);
         if(!differs.isEmpty())throw new IOException("capture base restore differs: "+differs);
+        if(!clearRecord())throw new IOException("capture base recovery record could not be cleared");
+        pendingSettled=true;
+        closedOriginal=record();
+        owned=false;
     }
     /** Standard style's own details while still in standard, then the style,
      * then its details, then the Picture Effect; returns the parts whose
@@ -311,13 +385,21 @@ final class CaptureBaseLook {
                 Map<String,Integer> put=new LinkedHashMap<String,Integer>();
                 for(Map.Entry<String,String> e:slot.entrySet())if(!equal(e.getValue(),now.get(e.getKey())))put.put(e.getKey(),number(e.getValue()));
                 if(!put.isEmpty()){
+                    if(!stageDetails(now,put))throw new IOException("capture base journal unavailable during standard slot restore");
                     try{driver.setStyleDetails(put);}catch(Exception e){log("capture_base_restore_error","standard_slot "+e);}
-                    log("capture_base_slot_restored","values="+put+" readback="+state(driver.read()));
+                    now=driver.read();
+                    for(Map.Entry<String,String> detail:slot.entrySet())
+                        if(!equal(detail.getValue(),now.get(detail.getKey())))differs.add(SLOT+detail.getKey());
+                    if(!STANDARD.equals(now.get(COLOR)))differs.add(COLOR);
+                    log("capture_base_slot_restore","values="+put+" failed="+differs+" readback="+state(now));
+                    if(!differs.isEmpty())return differs;
                     rewrite=true;
                 }
             }
             // 2. The user's style.
-            if(!c.equals(driver.read().get(COLOR))){
+            now=driver.read();
+            if(!c.equals(now.get(COLOR))){
+                if(!stage(now,COLOR,c))throw new IOException("capture base journal unavailable during style restore");
                 try{driver.setColorMode(c);}catch(Exception e){log("capture_base_restore_error","color-mode "+e);}
                 rewrite=true;
             }
@@ -330,6 +412,7 @@ final class CaptureBaseLook {
                 Map<String,Integer> put=new LinkedHashMap<String,Integer>();
                 for(String k:details){String v=saved.get(k);if(v!=null&&(rewrite||!v.equals(after.get(k)))&&number(v)!=null)put.put(k,number(v));}
                 if(!put.isEmpty()){
+                    if(!stageDetails(after,put))throw new IOException("capture base journal unavailable during detail restore");
                     try{driver.setStyleDetails(put);}catch(Exception e){log("capture_base_restore_error","details "+e);}
                     after=driver.read();
                 }
@@ -342,8 +425,11 @@ final class CaptureBaseLook {
             }
         }
         // 4. The Picture Effect last: an effect greys out the style.
+        if(!differs.isEmpty())return differs;
         String e=saved.get(EFFECT);
-        if(e!=null&&!e.equals(driver.read().get(EFFECT))){
+        now=driver.read();
+        if(e!=null&&!e.equals(now.get(EFFECT))){
+            if(!stage(now,EFFECT,e))throw new IOException("capture base journal unavailable during effect restore");
             try{driver.setPictureEffect(e);}catch(Exception error){log("capture_base_restore_error","picture-effect "+error);}
             if(!e.equals(driver.read().get(EFFECT)))differs.add(EFFECT);
         }
