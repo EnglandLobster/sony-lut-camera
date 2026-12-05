@@ -12,7 +12,7 @@
 
 **[⬇ 下载 v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.1-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.2)：在 beta.1（三栏 LUT 库首页与分组收藏、白平衡偏移、直方图、测光与 ISO AUTO、界面动效）上加入电动变焦机身支持与相册放大（PR #16，按全部 27 款机型分层），并修复格式化存储卡或换卡后报「操作未完成 / CHOICE.TMP」。
+测试版 [v0.12.1-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.3) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.3/SonyLutCamera-v0.12.1-beta.3.apk)。修复 NEX-5R／5T／6 进拍摄的 JPEG 画质错误，新增默认标准的「拍摄底色」，可在应用设置中切换「跟随相机」。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -127,6 +127,11 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.1-beta.3**（预发行测试版）
+
+- 修复 NEX-5R／5T／6 的画质设置启动错误（#9）。机身缺少画质列表时使用当前档位。
+- 新增「拍摄底色」标准／跟随相机选项和原生风格恢复，支持 PP 的机型首次进入拍摄时显示提示。
 
 **v0.12.1-beta.2**（预发行测试版）
 
