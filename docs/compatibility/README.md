@@ -27,6 +27,16 @@ rc.10 解除旧协议机型（A6000 等）原片等索引、索引等成片的�
 
 PF 1.1 的 NEX-5R／5T／6 没有导出 JPEG 档位列表。v0.12.1-beta.3 允许沿用机身当前档进入拍摄，具备有效列表的机身仍可自动提档。见 [JPEG 画质能力与恢复](JPEG_QUALITY.md)。
 
+## 直通快门与自动对焦
+
+NEX-6 1.03 在 beta.3 的两次会话中均已完成取景和 RAW 序列注册，六次全按都返回 `shutter status=1`，没有收到 RAW。NEX-5R 1.00 的社区版本也有同样的取消现象（#9）。这些日志里的 AF 通知只进 logcat。结合 Sony Picture Effect+ 的 `ShootingStateKeyHandler` 和 `SpinalExecutor`，现有证据指向 PF 1.x 的直通快门需要应用在半按时发起 AF。NEX 实拍仍需验证这条因果链。
+
+应用按 `version.platform` 的 HW 主版本和当前快门路径选择 AF 驱动。HW=1 的直通路径按半键请求 AF，直接全按时补一次，MF 跳过。HW ≥ 2、平台值无法解析和近似取景继续由固件对焦。应用只调用公开的 `Camera.autoFocus` 与 `cancelAutoFocus`，沿用机身的 AF/AE 行为设置。每拍 SD 日志最多汇总一条 `af_start` 和一条末次 `af_done`。取消记录含 AF 驱动、是否已请求和最后状态。
+
+退出时先请求停止直通快门，CameraEx 的确认回到打开相机的 Looper 后，再解锁并释放 CameraSequence 与 CameraEx。相册与近似取景已经请求停止时，退出复用这次请求。等满 1 秒仍未确认就保留快门锁并释放，日志记录回调线程和交还结果。实时直方图连续 10 次采到全零数据会在本次会话停用，回看及相册仍从照片计算。
+
+主机和 API 10 Dalvik 测试覆盖 27 款机型的驱动分层、MF／DMF／AF-S／AF-C、取消与迟到回调。真机验收关注 NEX 的合焦、RAW 到达与 JPEG／ARW 落盘，以及退出后原生快门能否拍照。
+
 ## 逐机型结果
 
 “新”指具名保存通知 / `getPhysicalMemoryInfo`；“旧”指索引与完整文件确认 / 内存属性。内存标识来自固件备份配置字符串，不是本轮运行时读数。完整的方法、字段缺项及输入摘要在 [firmware-audit.json](firmware-audit.json)。
