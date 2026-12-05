@@ -1,6 +1,15 @@
-# 未发布修复
+# v0.12.1-beta.3 测试包
 
-Issue #9 的 JPEG 画质修复已进入候选代码。NEX-5R／5T／6 的 PF 1.1 固件缺少档位列表时，拍摄沿用机身当前的 JPEG 档位。临时提档只使用机身广告且可恢复的档位，退出核对恢复结果。下方历史发行包仍对应原版本。见[机型证据和测试范围](compatibility/JPEG_QUALITY.md)。
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.3/SonyLutCamera-v0.12.1-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.3) · [安装教程](USER_GUIDE.md)
+
+code139，预发行测试包。正式版仍为 v0.12.0，使用相同的应用包名和签名。
+
+- 修复 Issue #9。NEX-5R／5T／6 缺少 JPEG 档位列表时按当前档进入拍摄。相机提供能力表时，选择可恢复的最高档位，并在退出时读回核对原生设置。[兼容性及验证边界](compatibility/JPEG_QUALITY.md)
+- 默认「拍摄底色：标准」。拍摄时临时使用标准创意风格、归零支持的细项并关闭照片效果，退出恢复。希望把机身风格叠加到 LUT 之下时，在「应用设置 → 拍摄底色」选「跟随相机」。
+- 支持 PP 的机型初次拍摄时提示在相机菜单关闭 PP。诊断记录实际创意风格、细项、照片效果和 DRO 参数。
+- 底色恢复保留每次写入前的记录，标准槽位的细项在归零前保存，部分写失败或异常退出后可核验并重试。
+
+Issue #9 已在本版修复代码路径，等待 NEX 机主回传真机验证。API 10 回归使用录制参数验证启动、再就绪和退出状态，真机显影、JPEG／ARW 落盘与旧索引时序仍待回传。
 
 # v0.12.1-beta.2 测试包
 
