@@ -1,3 +1,15 @@
+# v0.12.1-beta.6 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.6/SonyLutCamera-v0.12.1-beta.6.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.6) · [安装教程](USER_GUIDE.md)
+
+code142，预发行测试包。正式版为 [v0.12.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)。
+
+- NEX-5R／5T／6 改用相机原生快门。直接按快门即可拍照，应用自动为全尺寸成片套用完整 3D LUT，无需额外设置。
+- 进入拍摄页无需等待快门切换。选择「＋原片」时仍可另存原片，成片保留原有 EXIF，缩略图与成片色彩一致。
+- 修复 NEX 的「广域」对焦选项。其他 24 款机型沿用原有拍摄流程。
+
+签名与 v0.12.0 相同，可覆盖安装。NEX 真机拍摄仍待机主回传验证。
+
 # v0.12.1-beta.5 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.5/SonyLutCamera-v0.12.1-beta.5.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.5) · [安装教程](USER_GUIDE.md)
