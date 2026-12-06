@@ -12,7 +12,7 @@
 
 **[⬇ 下载 v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.1-beta.5](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.5) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.5/SonyLutCamera-v0.12.1-beta.5.apk)。NEX-5R／5T／6 快门兼容修复，内置自动兼容快门兜底，无需手动设置。
+测试版 [v0.12.1-beta.6](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.6) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.6/SonyLutCamera-v0.12.1-beta.6.apk)。NEX-5R／5T／6 可用相机原生快门直拍，成片自动套用完整 3D LUT。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -127,6 +127,11 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.1-beta.6**（预发行测试版）
+
+- NEX-5R／5T／6 改用相机原生快门。直接按快门即可拍照，应用自动为全尺寸成片套用完整 3D LUT，无需额外设置。
+- 修复 NEX 的「广域」对焦选项。其他 24 款机型沿用原有拍摄流程。
 
 **v0.12.1-beta.5**（预发行测试版）
 
