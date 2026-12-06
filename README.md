@@ -12,7 +12,7 @@
 
 **[⬇ 下载 v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.1-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.4) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.4/SonyLutCamera-v0.12.1-beta.4.apk)。修复 PF 1.x 机身直通取景未发起半按对焦的问题，改进退出时的快门交还和取消提示。
+测试版 [v0.12.1-beta.5](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.5) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.5/SonyLutCamera-v0.12.1-beta.5.apk)。NEX-5R／5T／6 快门兼容修复，内置自动兼容快门兜底，无需手动设置。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -127,6 +127,11 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.1-beta.5**（预发行测试版）
+
+- NEX-5R／5T／6 按 Sony 自家应用的方式启动快门。首次全按被相机取消时自动切换兼容快门，提示后再按一次即可，并记住这台机身的选择。
+- 其他 24 款机型的快门不变。
 
 **v0.12.1-beta.4**（预发行测试版）
 
