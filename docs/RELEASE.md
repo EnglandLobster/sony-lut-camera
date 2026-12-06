@@ -1,3 +1,15 @@
+# v0.12.1-beta.5 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.5/SonyLutCamera-v0.12.1-beta.5.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.5) · [安装教程](USER_GUIDE.md)
+
+code141，预发行测试包。正式版为 [v0.12.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)。
+
+- NEX-5R／5T／6 所用的 PF 1.x 平台按 Sony Picture Effect+ 的方式打开相机和启动直通快门：设好取景与保存介质，拍摄期间把相机自带的照片检视时间设为 0，退出时恢复。
+- 自动兼容快门：本机身还没拍出过照片、首次真实全按就被相机取消时，应用在后台改用软件快门并提示「已自动切换兼容快门，请再按一次」。选择按应用版本和相机固件记住；升级任一项后重新尝试直通快门。没有新菜单或开关。
+- 其他 24 款机型的快门调用不变。SD 日志记录快门方式、切换过程、快门锁调用和对焦结果。
+
+主机测试、Release 构建和 API 10 模拟器门禁通过。安装包和 v0.12.0 使用同一签名。NEX 真机的直通快门、自动切换和成片保存仍待机主回传验证。
+
 # v0.12.1-beta.4 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.4/SonyLutCamera-v0.12.1-beta.4.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.4) · [安装教程](USER_GUIDE.md)
