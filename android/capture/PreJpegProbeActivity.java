@@ -1517,9 +1517,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
             // Match Sony ImagingAdapterImpl.enableNextCapture: release the
             // automatic shutter lock after cancellation, retaining the filter.
+            // HW==1 with nothing ever exposed: switch to the software shutter
+            // instead (started below, once the viewfinder is back).
             boolean switchShutter=shutterProtocol.canceled(firmwareCanceled,"physical_full_press".equals(timingOrigin));
-            if(switchShutter)beginShutterSwitch();
-            else if(autoPreview==null&&shutterProtocol.unlockAfterCancel())setReleaseLock(false,"cancel");
+            if(!switchShutter&&autoPreview==null&&shutterProtocol.unlockAfterCancel())setReleaseLock(false,"cancel");
             endProcessing();reviewing=false;clearOriginalReview();
             review.setImageBitmap(null);review.setVisibility(View.INVISIBLE);
             if(active)review.showGraphicsOutput();
@@ -1530,6 +1531,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 productHud.detail=message;productHud.showLiveHint(message);productHud.update();}
             else{status.setText(warning?message:"拍摄已取消 · 可重新拍摄");status.setVisibility(View.VISIBLE);}
             event("shutter_canceled","ready=true filter_preserved=true "+af+(switchShutter?" pf1_shutter_switch=true":""));
+            if(switchShutter)beginShutterSwitch();
             if(autoPreview!=null)autoPreview.shotCanceled();
             maybeOpenGallery();
         }catch(Throwable e){failure("cancel_recovery",e);}
