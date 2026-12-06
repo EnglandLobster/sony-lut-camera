@@ -64,8 +64,9 @@ void Lut::load(const std::string& path) {
     for(int c=0;c<3;++c) std::copy(axes[c],axes[c]+256,axes_[c]);
 }
 
-void Lut::apply(uint8_t* rgb,size_t pixels) const {
+void Lut::apply(uint8_t* rgb,size_t pixels,int strength) const {
     if(!n_) throw std::runtime_error("no LUT loaded");
+    if(strength==0)return;
     for(size_t x=0;x<pixels;++x,rgb+=3) {
         const Axis& r=axes_[0][rgb[0]];const Axis& g=axes_[1][rgb[1]];const Axis& b=axes_[2][rgb[2]];
         const int base=r.base+g.base+b.base;
@@ -85,7 +86,8 @@ void Lut::apply(uint8_t* rgb,size_t pixels) const {
             // Non-negative weights sum to 16384; [-16,16] Q12 vertices fit int32.
             int sum=values_[base+c]*w0+values_[p1+c]*w1+values_[p2+c]*w2+values_[p3+c]*w3;
             int q=sum<=0?0:sum>=67108864?4096:(sum+8192)>>14;
-            rgb[c]=uint8_t((q*255+2048)>>12);
+            const int graded=(q*255+2048)>>12;
+            rgb[c]=uint8_t(strength==100?graded:(rgb[c]*(100-strength)+graded*strength+50)/100);
         }
     }
 }
@@ -115,7 +117,7 @@ Pool::~Pool() {
 }
 void Pool::range(int id) {
     for(int y=rowsCount_*id/count_;y<rowsCount_*(id+1)/count_;++y)
-        lut_->apply(rows_+size_t(y)*stride_,width_);
+        lut_->apply(rows_+size_t(y)*stride_,width_,strength_);
 }
 void* Pool::entry(void* arg) {
     Worker* worker=static_cast<Worker*>(arg);Pool& p=*worker->pool;unsigned seen=0;
@@ -130,14 +132,14 @@ void* Pool::entry(void* arg) {
     }
     pthread_mutex_unlock(&p.mutex_);return nullptr;
 }
-void Pool::run(const Lut& lut,uint8_t* rows,int width,int count,size_t stride) {
-    if(lut.size()==0 || !rows || width<1 || count<0 || stride<size_t(width)*3) throw std::runtime_error("invalid row batch");
+void Pool::run(const Lut& lut,uint8_t* rows,int width,int count,size_t stride,int strength) {
+    if(lut.size()==0 || !rows || width<1 || count<0 || stride<size_t(width)*3 || strength<0 || strength>100) throw std::runtime_error("invalid row batch");
     pthread_mutex_lock(&runMutex_);
     if(count_<2 || count<count_*4) {
-        for(int y=0;y<count;++y) lut.apply(rows+size_t(y)*stride,width);
+        for(int y=0;y<count;++y) lut.apply(rows+size_t(y)*stride,width,strength);
     } else {
         pthread_mutex_lock(&mutex_);
-        lut_=&lut;rows_=rows;width_=width;rowsCount_=count;stride_=stride;remaining_=started_;
+        lut_=&lut;rows_=rows;width_=width;rowsCount_=count;stride_=stride;strength_=strength;remaining_=started_;
         ++generation_;pthread_cond_broadcast(&wake_);pthread_mutex_unlock(&mutex_);
         range(0);
         pthread_mutex_lock(&mutex_);
