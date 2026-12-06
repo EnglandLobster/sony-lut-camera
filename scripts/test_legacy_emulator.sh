@@ -31,7 +31,7 @@ PY_CLEAN
     -cp "out/apk/classes:$sdk/platforms/android-36/android.jar" \
     -d out/legacy-smoke/classes android-tests/LegacyRuntimeSmoke.java \
     android-tests/CaptureSurfaceGateTest.java android-tests/CaptureJpegQualityTest.java android-tests/CaptureStoreEventsTest.java android-tests/CapturePipelineTest.java android-tests/CapturePairCompletionTest.java android-tests/LegacyDcfPredictionTest.java android-tests/CaptureReceiptPipelineTest.java android-tests/CaptureMemoryMapTest.java android-tests/CaptureStoreRpcTest.java android-tests/IndexedStoreTest.java android-tests/PhotoIndexTest.java android-tests/CaptureStartupErrorTest.java android-tests/DevelopingPreviewTest.java android-tests/JpegTailTest.java android-tests/ShutterConfirmationTest.java android-tests/ManualExposureTest.java android-tests/ViewfinderControlsTest.java android-tests/WhiteBalanceShiftTest.java android-tests/ExposureOptionsTest.java android-tests/CaptureBaseLookTest.java android-tests/JpegPreviewTest.java android-tests/PhotoDeleteTargetTest.java android-tests/CaptureGeometryTest.java android-tests/LutScanIndexTest.java android-tests/LutLibraryTest.java android-tests/LutCategoryTest.java android-tests/LibraryHomeTest.java android-tests/UiMotionTest.java android-tests/PanelMotionTest.java android-tests/PhotoHudMotionTest.java android-tests/HistogramTest.java android-tests/HistogramGraphicsTest.java \
-    android-tests/HalfPressFocusTest.java android-tests/Pf1ShutterProtocolTest.java android-tests/FocusShotSummaryTest.java android-tests/DirectShutterStopTest.java \
+    android-tests/HalfPressFocusTest.java android-tests/Pf1ShutterProtocolTest.java android-tests/Pf1JpegCaptureTest.java android-tests/Pf1NativeJpegSmoke.java android-tests/FocusShotSummaryTest.java android-tests/DirectShutterStopTest.java \
     android-tests/ZoomControlTest.java android-tests/ZoomGaugeTest.java android-tests/ReviewZoomTest.java android-tests/ReviewZoomMemoryTest.java
 find out/legacy-smoke/classes -name '*.class' > out/legacy-smoke/classes.txt
 "$java_home/bin/jar" cf out/legacy-smoke/app-classes.jar -C out/apk/classes .
@@ -51,13 +51,15 @@ python3 scripts/stage_capture_maps.py out/legacy-smoke/maps
 "$adb" -s "$serial" push out/legacy-smoke/maps /data/local/tmp/lut-map-fixtures
 # One guest shell avoids repeatedly forking the legacy adbd for every suite.
 # Keep output on the guest as well, so a lost host channel is distinguishable.
-python3 - "$apk" <<'PY_RUNNER'
+digest="$(python3 scripts/test_pf1_jpeg.py --fixture out/legacy-smoke/pf1)"
+"$adb" -s "$serial" push out/legacy-smoke/pf1 /data/local/tmp/pf1-fixtures
+python3 - "$apk" "$digest" <<'PY_RUNNER'
 from pathlib import Path
 import sys
-apk=sys.argv[1]
+apk,digest=sys.argv[1:]
 lines=['#!/system/bin/sh','set -e','export CLASSPATH=/data/local/tmp/legacy-smoke.jar:'+apk,
        'app_process -Xmx24m -Djava.library.path=/data/data/io.github.englandlobster.lutcamera/lib /system/bin io.github.englandlobster.lutcamera.LegacyRuntimeSmoke /mnt/sdcard/SONYLUT/LIBRARY']
-for suite in ['CaptureSurfaceGateTest','CaptureJpegQualityTest','CaptureStoreEventsTest','CapturePipelineTest','CapturePairCompletionTest','LegacyDcfPredictionTest','CaptureReceiptPipelineTest','CaptureStoreRpcTest','IndexedStoreTest','PhotoIndexTest','CaptureStartupErrorTest','DevelopingPreviewTest','JpegTailTest','ShutterConfirmationTest','ManualExposureTest','WhiteBalanceShiftTest','ExposureOptionsTest','CaptureBaseLookTest','JpegPreviewTest','PhotoDeleteTargetTest','CaptureGeometryTest','LutScanIndexTest','LutCategoryTest','LibraryHomeTest','UiMotionTest','PanelMotionTest','HistogramTest','HalfPressFocusTest','Pf1ShutterProtocolTest','FocusShotSummaryTest','DirectShutterStopTest','HistogramGraphicsTest','ZoomControlTest','ZoomGaugeTest','ReviewZoomTest']:
+for suite in ['CaptureSurfaceGateTest','CaptureJpegQualityTest','CaptureStoreEventsTest','CapturePipelineTest','CapturePairCompletionTest','LegacyDcfPredictionTest','CaptureReceiptPipelineTest','CaptureStoreRpcTest','IndexedStoreTest','PhotoIndexTest','CaptureStartupErrorTest','DevelopingPreviewTest','JpegTailTest','ShutterConfirmationTest','ManualExposureTest','WhiteBalanceShiftTest','ExposureOptionsTest','CaptureBaseLookTest','JpegPreviewTest','PhotoDeleteTargetTest','CaptureGeometryTest','LutScanIndexTest','LutCategoryTest','LibraryHomeTest','UiMotionTest','PanelMotionTest','HistogramTest','HalfPressFocusTest','Pf1ShutterProtocolTest','Pf1JpegCaptureTest','FocusShotSummaryTest','DirectShutterStopTest','HistogramGraphicsTest','ZoomControlTest','ZoomGaugeTest','ReviewZoomTest']:
     lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.'+suite+' /data/local/tmp')
 # FAVS.DAT / RECENT.DAT replacement on the emulator's vfat card, as on the camera SD card.
 lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.LutCategoryTest /mnt/sdcard')
@@ -71,6 +73,7 @@ lines.append('app_process -Xmx24m -Djava.io.tmpdir=/data/local/tmp /system/bin i
 lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.PhotoHudMotionTest /data/local/tmp/hud-motion')
 # Playback zoom of portrait photos on the 24 MiB heap: 400 %, pan, page turns, no OOM or leak.
 lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.ReviewZoomMemoryTest /data/local/tmp')
+lines.append('app_process -Xmx24m -Djava.library.path=/data/data/io.github.englandlobster.lutcamera/lib /system/bin io.github.englandlobster.lutcamera.Pf1NativeJpegSmoke /data/local/tmp/pf1-fixtures /mnt/sdcard '+digest)
 lines.append('echo PASS_ALL_API10_SUITES')
 Path('out/legacy-smoke/run.sh').write_text('\n'.join(lines)+'\n')
 PY_RUNNER

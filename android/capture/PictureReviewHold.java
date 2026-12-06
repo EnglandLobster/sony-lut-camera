@@ -3,9 +3,7 @@ package io.github.englandlobster.lutcamera;
 /** CameraEx.AutoPictureReviewControl for a HW==1 session: attached with a
  * review time of 0 before the shutter goes live (Picture Effect+
  * ShootingExecutor.prepare attaches one; JPEG.CAM sets 0), and put back and
- * detached on close. The native time is also kept in the app's preferences
- * until restored, so a session that ended without restoring it (crash,
- * battery pull) is repaired by the next one. */
+ * detached on close. */
 final class PictureReviewHold {
     interface Driver {
         int time()throws Exception;
@@ -16,12 +14,10 @@ final class PictureReviewHold {
     private Driver driver;
     private int original=-1;
 
-    /** pending: a native time left by an earlier session, or -1. Returns the
-     * native time to keep until {@link #restore()}. */
-    int disable(Driver driver,int pending)throws Exception{
+    int disable(Driver driver)throws Exception{
         this.driver=driver;
         int now=driver.time();
-        original=pending>0?pending:now;
+        original=now;
         if(now!=0)driver.set(0);
         return original;
     }

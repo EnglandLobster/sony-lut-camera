@@ -179,9 +179,24 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     };
     private String platformVersion;
     private HalfPressFocus halfPressFocus=new HalfPressFocus(HalfPressFocus.Driver.FIRMWARE);
-    private boolean halfPressHeld;
+    private boolean halfPressHeld,pf1AfConfirmed;
     /** HW>=2: the shipped protocol. HW==1: Picture Effect+ (see Pf1ShutterProtocol). */
-    private volatile Pf1ShutterProtocol shutterProtocol=Pf1ShutterProtocol.unknown();
+    private Pf1ShutterProtocol pf1Shutter;
+    private Pf1JpegCapture pf1Photos;
+    private long pf1Engine;
+    private Runnable pf1StopTimeout,pf1ExposureTimeout;
+    private int pf1Orientation=1;
+    private volatile int pf1Status=-1;
+    private String pf1Look="";
+    private volatile boolean pf1SourceFound;
+    private final Pf1JpegCapture.Clock pf1Clock=new Pf1JpegCapture.Clock(){
+        public long now(){return SystemClock.elapsedRealtime();}
+        public void sleep(long ms)throws InterruptedException{
+            if(pf1Status>0)throw new InterruptedException("camera ended the take: status "+pf1Status);
+            Thread.sleep(ms);
+        }
+    };
+    private boolean pf1Native(){return pf1Shutter!=null;}
     private final ReleaseLockTracker releaseLocks=new ReleaseLockTracker();
     private PictureReviewHold pictureReview;
     /** Sony's live luminance analysis; see {@link HistogramGate} for when it is registered. */
@@ -472,6 +487,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     /** What of a failed shot reached the card: {HUD line, library dialog text}. */
     private String[] shotOutcome(){
+        if(pf1Native()&&pf1SourceFound&&gradedFile==null)return new String[]{"这张已存为未调色的照片","这张没能完成调色，原片仍在存储卡上。"};
         if(failureRecordsStored>0)return failureRecordsGraded?new String[]{"照片已存到卡上","照片已存到卡上。"}
             :new String[]{"这张已存为未调色的照片","这张没能完成调色，已存为未调色的照片。"};
         if(gradedFile!=null||gradedHandedOff)return new String[]{"照片已存到卡上","照片已存到卡上。"};
@@ -595,7 +611,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }});
     }catch(Throwable e){failure("review_file",e);}
     }
-    private String captureModel,captureFirmware;
+    private String captureModel,capturePixels;
     private void prepare(){captureWorkerTid=android.os.Process.myTid();try{
         if(closed||destroyed)return;
         if(productUi()){
@@ -603,7 +619,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(recoveryFence.blocked())throw new IOException("上一张照片仍在保存核验，请先返回 LUT 库");
         }
         sd=Environment.getExternalStorageDirectory();run=productUi()?null:RunFiles.create(sd);event("prepare","phase="+phase+" save_original="+saveOriginal+" save_raw="+saveRaw+" init_only="+initOnly+" init_stage="+initStage+" run="+run+" pid="+android.os.Process.myPid()+" fresh_session="+getIntent().getBooleanExtra("fresh_session",false)+" continuous="+continuous+" verify_payloads="+verifyPayloads+" overlap_original="+overlapOriginal+" source_reference="+sourceReferenceEnabled+" probe_token="+getIntent().getStringExtra("probe_token"));
-        if(!initOnly)photoFiles=new PhotoFiles(sd,"handoff".equals(phase)?PhotoFiles.Format.ARW:PhotoFiles.Format.JPEG,!develops());
         Class<?> props=Class.forName("com.sony.scalar.sysutil.ScalarProperties");Method get=props.getMethod("getString",String.class);
         String memory=(String)get.invoke(null,"device.memory"),pixels=(String)get.invoke(null,"mem.rawimage.size.in.mega.pixel");
         event("platform","memory="+memory+" pixels="+pixels);
@@ -613,37 +628,42 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             else platformVersion=value;
             event("platform_property",field+"="+value);
         }catch(Exception unavailable){event("platform_property",field+" unavailable="+cause(unavailable));}
-        try{captureFirmware=String.valueOf(props.getMethod("getFirmwareVersion").invoke(null));event("firmware",captureFirmware);}
+        try{event("firmware",String.valueOf(props.getMethod("getFirmwareVersion").invoke(null)));}
         catch(Exception unavailable){event("firmware","unavailable="+cause(unavailable));}
-        selectShutterProtocol();
-        File map;
-        if(productUi()){
-            InputStream catalog=getAssets().open("CAPMAP.TXT");
-            try{captureMap=CaptureMemoryMap.select(CaptureMemoryMap.read(catalog),memory,pixels,new File("/system/etc/memmap"),
-                new CaptureMemoryMap.Bundled(){public File extract(String name)throws IOException{
-                    return Assets.extract(new File(getApplicationInfo().sourceDir),name,getCacheDir());
-                }});
-            }finally{catalog.close();}
-            map=captureMap.file;mapRevision="selected_"+captureMap.entry.revision;
-            event("memory_map_selected","memory="+memory+" pixels="+pixels+" revision="+captureMap.entry.revision
-                +" source="+(captureMap.firmware?"firmware":"bundled")+" reviewed_fingerprint="+captureMap.reviewed+" sha256="+captureMap.entry.sha256);
-        }else if("reference01".equals(mapRevision)){
-            if(!"ILDCSC_MUSASHI8Gb".equals(memory)||!"24".equals(pixels))throw new IOException("当前内存布局尚未适配：diagnostic "+memory+"/"+pixels);
-            // These bytes are the original exact-platform reference asset.
-            // They are data consumed by Sony's map loader, not a shared library.
-            map=Assets.extract(new File(getApplicationInfo().sourceDir),"MAP24R1.BIN",getCacheDir());
-            if(map.length()!=1860)throw new IOException("reference map size mismatch");
-        }else{
-            if(!"ILDCSC_MUSASHI8Gb".equals(memory)||!"24".equals(pixels))throw new IOException("当前内存布局尚未适配：diagnostic "+memory+"/"+pixels);
-            map=new File("/system/etc/memmap/libILDCSC_MUSASHI8Gb24m_PictureEffectPlus_00_00.so");
-            if(!map.isFile()||map.length()!=1020)throw new IOException("validated firmware map unavailable");
-        }
-        // Sony AV service resolves native paths outside the Android chroot.
-        mapPath="/android"+map.getPath();event("profile","memory="+memory+" pixels="+pixels+" map_revision="+mapRevision+" map="+mapPath);
-        cameraType=Class.forName("com.sony.scalar.hardware.CameraEx");sequenceType=Class.forName("com.sony.scalar.hardware.CameraSequence");
-        rawType=Class.forName("com.sony.scalar.hardware.CameraSequence$RawData");imageType=Class.forName("com.sony.scalar.graphics.OptimizedImage");
-        if(develops())checkPostCaptureApi();
-        if(lutSession()&&!initOnly)event("device_memory_api",Native.devicePreflight());
+        if(Pf1ShutterProtocol.path(platformVersion)==Pf1ShutterProtocol.Path.NATIVE_JPEG)pf1Shutter=new Pf1ShutterProtocol();
+        if(!pf1Native()){
+            File map;
+            if(!initOnly)photoFiles=new PhotoFiles(sd,"handoff".equals(phase)?PhotoFiles.Format.ARW:PhotoFiles.Format.JPEG,!develops());
+            if(productUi()){
+                InputStream catalog=getAssets().open("CAPMAP.TXT");
+                try{captureMap=CaptureMemoryMap.select(CaptureMemoryMap.read(catalog),memory,pixels,new File("/system/etc/memmap"),
+                    new CaptureMemoryMap.Bundled(){public File extract(String name)throws IOException{
+                        return Assets.extract(new File(getApplicationInfo().sourceDir),name,getCacheDir());
+                    }});
+                }finally{catalog.close();}
+                map=captureMap.file;mapRevision="selected_"+captureMap.entry.revision;
+                event("memory_map_selected","memory="+memory+" pixels="+pixels+" revision="+captureMap.entry.revision
+                    +" source="+(captureMap.firmware?"firmware":"bundled")+" reviewed_fingerprint="+captureMap.reviewed+" sha256="+captureMap.entry.sha256);
+            }else if("reference01".equals(mapRevision)){
+                if(!"ILDCSC_MUSASHI8Gb".equals(memory)||!"24".equals(pixels))throw new IOException("当前内存布局尚未适配：diagnostic "+memory+"/"+pixels);
+                // These bytes are the original exact-platform reference asset.
+                // They are data consumed by Sony's map loader, not a shared library.
+                map=Assets.extract(new File(getApplicationInfo().sourceDir),"MAP24R1.BIN",getCacheDir());
+                if(map.length()!=1860)throw new IOException("reference map size mismatch");
+            }else{
+                if(!"ILDCSC_MUSASHI8Gb".equals(memory)||!"24".equals(pixels))throw new IOException("当前内存布局尚未适配：diagnostic "+memory+"/"+pixels);
+                map=new File("/system/etc/memmap/libILDCSC_MUSASHI8Gb24m_PictureEffectPlus_00_00.so");
+                if(!map.isFile()||map.length()!=1020)throw new IOException("validated firmware map unavailable");
+            }
+            // Sony AV service resolves native paths outside the Android chroot.
+            mapPath="/android"+map.getPath();event("profile","memory="+memory+" pixels="+pixels+" map_revision="+mapRevision+" map="+mapPath);
+            sequenceType=Class.forName("com.sony.scalar.hardware.CameraSequence");
+            rawType=Class.forName("com.sony.scalar.hardware.CameraSequence$RawData");imageType=Class.forName("com.sony.scalar.graphics.OptimizedImage");
+            if(develops())checkPostCaptureApi();
+            if(lutSession()&&!initOnly)event("device_memory_api",Native.devicePreflight());
+        }else event("pf1_capture_path","platform="+platformVersion+" path=native_jpeg");
+        cameraType=Class.forName("com.sony.scalar.hardware.CameraEx");
+        capturePixels=pixels;
         if(lutSession()&&!initOnly){
             File custom=RunFiles.file(RunFiles.file(sd,"SONYLUT"),"CUSTOM.CUB");
             File lut;
@@ -658,19 +678,24 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             long loadStart=SystemClock.elapsedRealtime();
             if(productUi()){
                 LutBinaryCache.verifySource(selectedLut);
-                originalColorOnly=!NativePreviewCapability.available();
+                originalColorOnly=pf1Native()||!NativePreviewCapability.available();
                 if(originalColorOnly)event("preview_capability","original_colour_only; full_saved_LUT=true");
-                else if(shutterProtocol.originalColourOnly()){originalColorOnly=true;event("preview_capability","pf1_original_colour_only; full_saved_LUT=true");}
                 if(automaticNativePreview()&&!originalColorOnly&&PreviewProfileStore.choice(selectedLut).enabled){
                     automaticProfile=PreviewProfileStore.load(selectedLut);
                     if(automaticProfile==null)throw new IOException("请返回 LUT 库生成近似预览");
                     event("preview_profile_loaded","fit_version="+automaticProfile.fitVersion+" mae="+automaticProfile.mae+" warning="+automaticProfile.largeError());
                 }
                 event("lut_source_verified","ms="+(SystemClock.elapsedRealtime()-loadStart));
-                event("lut_load_begin","workers="+captureMap.workers()+" cache_mib="+captureMap.cacheMiB());
-                lutCache=Native.prepareDeviceLutBudget(lut.getPath(),LutBinaryCache.binary(lut).getPath(),selectedLut.id,captureMap.workers(),captureMap.cacheMiB());
-            }else lutCache=Native.prepareDeviceLut(lut.getPath(),4);
-            event("lut_load",Native.deviceLutLoadInfo(lutCache)+" source_and_load_ms="+(SystemClock.elapsedRealtime()-loadStart));
+                if(pf1Native()){
+                    pf1Engine=Native.createCompiled(lut.getPath(),LutBinaryCache.binary(lut).getPath(),selectedLut.id,1);
+                    event("lut_load","workers=1 source_and_load_ms="+(SystemClock.elapsedRealtime()-loadStart));
+                }else{
+                    event("lut_load_begin","workers="+captureMap.workers()+" cache_mib="+captureMap.cacheMiB());
+                    lutCache=Native.prepareDeviceLutBudget(lut.getPath(),LutBinaryCache.binary(lut).getPath(),selectedLut.id,captureMap.workers(),captureMap.cacheMiB());
+                }
+            }else if(pf1Native())pf1Engine=Native.create(lut.getPath(),1);
+            else lutCache=Native.prepareDeviceLut(lut.getPath(),4);
+            if(!pf1Native())event("lut_load",Native.deviceLutLoadInfo(lutCache)+" source_and_load_ms="+(SystemClock.elapsedRealtime()-loadStart));
             event("lut_prepared","file="+lut);
         }
         prepared=true;ui.post(new Runnable(){public void run(){open();}});
@@ -713,9 +738,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // lost during open(). Retain the user's existing shooting settings.
             event("camera_api_lookup","CameraEx.OpenOptions");
             Class<?> openType=Class.forName("com.sony.scalar.hardware.CameraEx$OpenOptions");Object options=openType.newInstance();
-            openType.getMethod("setPreview",boolean.class).invoke(options,shutterProtocol.previewAtOpen());
-            String openDetail=shutterProtocol.pf1?pf1OpenOptions(openType,options):"preview=false inherit_setting=default";
-            event("camera_open_begin",openDetail);cameraEx=cameraType.getMethod("open",int.class,openType).invoke(null,0,options);
+            openType.getMethod("setPreview",boolean.class).invoke(options,false);
+            event("camera_open_begin","preview=false inherit_setting=default");cameraEx=cameraType.getMethod("open",int.class,openType).invoke(null,0,options);
             camera=(Camera)cameraType.getMethod("getNormalCamera").invoke(cameraEx);Camera.Parameters p=camera.getParameters();Camera.Size size=p.getPictureSize();
             if(productUi())initialCaptureSettings=new CameraExposureDriver(camera).read();
             event("camera_parameters","drive="+p.get("drive-mode")+" storage="+p.get("storage-fmt")+" hdr="+p.get("hdr-mode")+" effect="+p.get("picture-effect")+" scene="+p.get("scene-mode")+" jpeg_quality="+p.get("jpeg-quality")+" size="+(size==null?"null":size.width+"x"+size.height)
@@ -726,16 +750,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 +" quality="+p.get("jpeg-quality-values")+" matrix="+p.get("rgb-matrix-supported")+" gamma="+p.get("extended-gamma-table-supported")+" apsc="+apscParameters(p));
             if(productUi()){
                 captureGeometry=CaptureGeometry.select(p.get("picture-size-values"),size==null?null:size.width+"x"+size.height,
-                    captureMap.entry.memory,captureMap.entry.pixels);
-                event("capture_settings_begin","single/jpeg/"+captureGeometry);
+                    pf1Native()?"unknown":captureMap.entry.memory,pf1Native()?Integer.parseInt(capturePixels):captureMap.entry.pixels);
+                event("capture_settings_begin","single/"+captureStorage()+"/"+captureGeometry);
                 openCaptureSetup(true);
-                p=camera.getParameters();size=p.getPictureSize();event("capture_settings_ready","single/jpeg/"+captureGeometry);
+                p=camera.getParameters();size=p.getPictureSize();event("capture_settings_ready","single/"+captureStorage()+"/"+captureGeometry);
             }
-            if(!"single".equals(p.get("drive-mode"))||!"jpeg".equals(p.get("storage-fmt")))throw new IOException("probe requires existing single/JPEG settings");
+            if(!"single".equals(p.get("drive-mode"))||!captureStorage().equals(p.get("storage-fmt")))throw new IOException("probe requires existing single/JPEG settings");
             if(size==null)throw new IOException("picture-size unavailable");
             captureGeometry.verify(size.width,size.height);
             advertisedSizes=p.get("picture-size-values");developedGeometry=captureGeometry;
             if(photoFiles!=null)photoFiles.expect(captureGeometry);
+            if(pf1Native())pf1Photos=new Pf1JpegCapture(sd,captureGeometry);
             if(lutSession()&&!initOnly){
                 lutReview=Bitmap.createBitmap(captureGeometry.reviewWidth(),captureGeometry.reviewHeight(),Bitmap.Config.ARGB_8888);
                 if(sourceReferenceEnabled||productUi())sourceReference=Bitmap.createBitmap(captureGeometry.reviewWidth(),captureGeometry.reviewHeight(),Bitmap.Config.ARGB_8888);
@@ -815,12 +840,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 liveHistogram.open(cameraEx,p.get("preview-analize-supported"));
             }
             event("preview_request_begin","");camera.setPreviewDisplay(holder);camera.startPreview();event("preview_request_done","");
-            if(shutterProtocol.previewNoticeOptional())ui.postDelayed(assumePreviewNotice,PREVIEW_NOTICE_GRACE_MS);
             ui.postDelayed(new Runnable(){public void run(){if(!closed&&gate.state()==PreJpegGate.State.NEW){
                 failure("preview_start_timeout",new IOException("no native preview notification; RAW registration skipped"));close();
             }}},5000);
         }catch(Throwable e){failure("open",e);close();}
     }
+    private String captureStorage(){return pf1Native()&&rawPaired()?CaptureSetup.RAW_JPEG:"jpeg";}
+
     private void openCaptureSetup(boolean product)throws Exception{
         final android.content.SharedPreferences memory=getSharedPreferences("viewfinder_controls",0);
         CaptureSetup.Journal journal=new CaptureSetup.Journal(){
@@ -840,8 +866,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             memory.getString("capture_native",null),memory.getString("capture_left",null),
             memory.getString("capture_requested",null),memory.getString("capture_jpeg_original",null));
         if(pending!=null)event("capture_settings_recovery","checking native format and JPEG readback");
-        captureSetup=new CaptureSetup(new CameraExposureDriver(camera),captureGeometry,journal);
-        captureSetup.open(product,pending);
+        captureSetup=new CaptureSetup(new CameraExposureDriver(camera),captureGeometry,journal,pf1Native());
+        captureSetup.open(product,pending,captureStorage());
         if(captureSetup.recoveryIssue()!=null)event("capture_settings_recovery_deferred",captureSetup.recoveryIssue());
     }
 
@@ -880,7 +906,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.post(new Runnable(){public void run(){
             if(!active||closed)return;
             if("preview".equals(phase)){initComplete("camera_only");return;}
-            configureSequence();
+            if(pf1Native())configureNativeCapture();else configureSequence();
         }});
     }
     private void initComplete(String scope){
@@ -899,13 +925,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             Class<?> optionsType=Class.forName("com.sony.scalar.hardware.CameraSequence$Options");
             Class<?> callback=Class.forName("com.sony.scalar.hardware.CameraSequence$ShutterSequenceCallback");
             Object rawListener=rawListener(callback);
-            releaseLocks.opened();releaseLocks.registered(shutterProtocol.autoReleaseLock());
+            releaseLocks.opened();releaseLocks.registered(true);
             // Match ImagingAdapterImpl.prepare(): first default registration and
             // unlock. The device wrapper disables the old mode before the second
             // callback registration. Keep both calls visible in the SD journal.
-            // Software shutter (CaptureImagingAdapterImpl): no options at all.
-            Object defaults=sequenceDefaults(optionsType,shutterProtocol.mode());
-            event("default_register_begin",defaults!=null?"no memory map; automatic release lock; shutter disabled":"no memory map; no automatic release lock; shutter disabled");
+            Object defaults=sequenceDefaults(optionsType);
+            event("default_register_begin","no memory map; automatic release lock; shutter disabled");
             sequenceType.getMethod("setShutterSequenceCallback",callback,optionsType).invoke(sequence,rawListener,defaults);
             gate.defaultRegistered();event("default_register_done","");
             event("default_unlock_begin","");setReleaseLock(false,"default_unlock");
@@ -916,8 +941,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             optionsType.getMethod("setOption",String.class,String.class).invoke(options,"MEMORY_MAP_FILE",mapPath);
             optionsType.getMethod("setOption",String.class,int.class).invoke(options,"EXPOSURE_COUNT",1);
             optionsType.getMethod("setOption",String.class,int.class).invoke(options,"RECORD_COUNT",paired()?2:1);
-            if(shutterProtocol.autoReleaseLock())optionsType.getMethod("setOption",String.class,boolean.class).invoke(options,"AUTO_RELEASE_LOCK_ENABLED",true);
-            event("register_begin","two-stage map="+mapRevision+" exposure=1 record="+(paired()?2:1)+(shutterProtocol.autoReleaseLock()?" automatic release lock":" no automatic release lock"));
+            optionsType.getMethod("setOption",String.class,boolean.class).invoke(options,"AUTO_RELEASE_LOCK_ENABLED",true);
+            event("register_begin","two-stage map="+mapRevision+" exposure=1 record="+(paired()?2:1)+" automatic release lock");
             sequenceType.getMethod("setShutterSequenceCallback",callback,optionsType).invoke(sequence,rawListener,options);event("register_done","");
             observeCaptureQuality("quality_after_register");
             if(managedJpegQuality()){
@@ -925,19 +950,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(registeredSize==null)throw new IOException("picture-size unavailable after registration");
                 captureGeometry.verify(registeredSize.width,registeredSize.height);
             }
-            if(productUi()){
-                settingsNotice=CaptureSettingsNotice.between(initialCaptureSettings,new CameraExposureDriver(camera).read(),captureQuality);
-                initialCaptureSettings=null;
-                // 拍摄底色: what the standard look changed for this session.
-                String baseNotice=captureBase==null?"":captureBase.notice();
-                if(baseNotice.length()>0)settingsNotice=settingsNotice.length()>0?settingsNotice+" · "+baseNotice:"已自动调整："+baseNotice;
-                // The footer ("restored on exit") only when something was adjusted.
-                settingsNoticeFooter=settingsNotice.length()>0?PhotoHud.SETTINGS_NOTICE_FOOTER:"";
-                if(originalColorOnly)settingsNotice+=(settingsNotice.length()>0?" · ":"")+"本机使用原色取景，照片仍应用完整 LUT";
-                String followHint=captureBase==null?"":captureBase.followHint();
-                if(followHint.length()>0)settingsNotice+=(settingsNotice.length()>0?" · ":"")+followHint;
-                if(pictureProfileHintDue())settingsNotice+=(settingsNotice.length()>0?" · ":"")+CaptureBaseLook.PICTURE_PROFILE_HINT;
-            }
+            buildSettingsNotice();
             event("configured_unlock_begin","");setReleaseLock(false,"configured_unlock");event("configured_unlock_done","");
             if(initOnly){gate.registered(true);initComplete("raw_registration");return;}
             if(develops())prepareFilter();
@@ -949,14 +962,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 configureHalfPressFocus(false);
                 gate.registered(false);prepareAutomaticPreview();return;
             }
-            // The original-colour path: on HW==1 the app drives AF for both shutters.
             configureHalfPressFocus(true);
             gate.registered(false);
-            // HW>=2: startDirectShutter, then unlock. HW==1 (Picture Effect+):
-            // review control, then startDirectShutter and no further unlock, or
-            // only the review control for the software shutter.
-            runShutterSteps(shutterProtocol.shutterStart(),"after_start_direct");
-            if(shutterProtocol.pf1)event("pf1_shutter_ready",shutterProtocol.describe()+" "+releaseLocks.summary());
+            startDirectShutter();
+            setReleaseLock(false,"after_start_direct");
             event("ready","phase="+phase+" continuous="+continuous);
             if(lutSession()){
                 String files=paired()?"原片与成片分别保存":rawPaired()?"保存成片与 RAW":"保存 LUT 成片";
@@ -966,6 +975,21 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 +"\n请正常半按对焦、全按拍一张。\n本次不添加 LUT。");
             maybeOpenGallery();
         }catch(Throwable e){failure("configure_sequence",e);close();}
+    }
+    private void buildSettingsNotice(){
+        if(productUi()){
+            settingsNotice=CaptureSettingsNotice.between(initialCaptureSettings,new CameraExposureDriver(camera).read(),captureQuality);
+            initialCaptureSettings=null;
+            // 拍摄底色: what the standard look changed for this session.
+            String baseNotice=captureBase==null?"":captureBase.notice();
+            if(baseNotice.length()>0)settingsNotice=settingsNotice.length()>0?settingsNotice+" · "+baseNotice:"已自动调整："+baseNotice;
+            // The footer ("restored on exit") only when something was adjusted.
+            settingsNoticeFooter=settingsNotice.length()>0?PhotoHud.SETTINGS_NOTICE_FOOTER:"";
+            if(originalColorOnly)settingsNotice+=(settingsNotice.length()>0?" · ":"")+"本机使用原色取景，照片仍应用完整 LUT";
+            String followHint=captureBase==null?"":captureBase.followHint();
+            if(followHint.length()>0)settingsNotice+=(settingsNotice.length()>0?" · ":"")+followHint;
+            if(pictureProfileHintDue())settingsNotice+=(settingsNotice.length()>0?" · ":"")+CaptureBaseLook.PICTURE_PROFILE_HINT;
+        }
     }
     private void prepareIsolationPreview()throws Exception{
         // DirectShutter has never been started in this branch. Keep the native
@@ -1063,6 +1087,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(closed||cameraEx!=owner)return null;
                 if(kind.equals("ShutterListener")){
                     int status=((Integer)args[0]).intValue();event("shutter","status="+status);
+                    if(pf1Native()){nativeShutterStatus(status);return null;}
                     // CameraEx.ShutterListener: OK=0, CANCELED=1, ERROR=2.
                     if(status==0){arm("shutter_callback");shutterNoticed=true;ui.removeCallbacks(unfiredPress);noteExposure();}
                     else if(status==1)cancelShutter("拍摄已取消 · 可重新半按对焦后拍摄",true);
@@ -1076,6 +1101,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }});
             cameraType.getMethod("set"+kind,Class.forName(name)).invoke(cameraEx,value);
         }
+        if(pf1Native())return;
         storeEvents=new CaptureStoreEvents(owner,new CaptureStoreEvents.Sink(){
             public void named(final int receiptId,final String directory,final String file){
                 if(closed||cameraEx!=owner)return;
@@ -1239,91 +1265,30 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 productHud.footer=storeCompletion.overdue(storeCompletion.token(),SystemClock.elapsedRealtime())?"MENU 返回 LUT 库，后台继续核验":"MENU 完成本次保存后返回";productHud.update();}
         }});
     }
-    // ---- Shutter protocol (Pf1ShutterProtocol). HW>=2 runs the shipped calls. ----
-    private static final long PREVIEW_NOTICE_GRACE_MS=1500,SHUTTER_SWITCH_STOP_MS=2000;
-    /** Every setReleaseLock goes through here; HW==1 journals each call and its count. */
     private void setReleaseLock(boolean lock,String site)throws Exception{
         sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,lock);
-        String detail=releaseLocks.call(lock,site);
-        if(shutterProtocol.pf1)event("release_lock",detail);
+        releaseLocks.call(lock,site);
     }
-    /** Worker thread, after the platform and firmware are read. */
-    private void selectShutterProtocol(){
-        int versionCode=-1;
-        try{versionCode=getPackageManager().getPackageInfo(getPackageName(),0).versionCode;}
-        catch(Exception unavailable){event("shutter_protocol_version_unavailable",cause(unavailable).toString());}
-        String key=Pf1ShutterProtocol.memoryKey(versionCode,captureFirmware);
-        android.content.SharedPreferences memory=getSharedPreferences(Pf1ShutterProtocol.PREFERENCES,0);
-        shutterProtocol=Pf1ShutterProtocol.select(platformVersion,key,
-            memory.getString(Pf1ShutterProtocol.SOFTWARE_FOR,null),memory.getString(Pf1ShutterProtocol.DIRECT_OK_FOR,null));
-        if(shutterProtocol.pf1)event("pf1_shutter_selected",shutterProtocol.describe()
-            +" remembered_software="+memory.getString(Pf1ShutterProtocol.SOFTWARE_FOR,null)
-            +" remembered_direct="+memory.getString(Pf1ShutterProtocol.DIRECT_OK_FOR,null));
-    }
-    /** HW==1 OpenOptions as ExecutorCreator.InitRunnable (PF API < 3). Each
-     * option that the body refuses is skipped and journalled. */
-    private String pf1OpenOptions(Class<?> openType,Object options){
-        StringBuilder detail=new StringBuilder("preview=true");
-        try{openType.getMethod("setInheritSetting",boolean.class).invoke(options,shutterProtocol.inheritSetting().booleanValue());detail.append(" inherit_setting=false");}
-        catch(Throwable error){detail.append(" inherit_setting=default inherit_error=").append(cause(error));}
-        String[] media=null;
-        try{media=targetMedia();}catch(Throwable error){detail.append(" target_media_error=").append(cause(error));}
-        if(media==null)detail.append(" target_media=unset");
-        else try{openType.getMethod("setTargetMedia",String.class).invoke(options,media[1]);detail.append(" target_media=").append(media[1]).append(" from=").append(media[0]);}
-        catch(Throwable error){detail.append(" target_media=unset target_error=").append(cause(error));}
-        return detail.toString();
-    }
-    /** {getter, id}: ExecutorCreator.getMediaId (the card, else the virtual medium), or null. */
-    private static String[] targetMedia()throws Exception{
-        Class<?> store=Class.forName("com.sony.scalar.provider.AvindexStore");
-        for(String getter:new String[]{"getExternalMediaIds","getVirtualMediaIds"}){
-            Method method;
-            try{method=store.getMethod(getter);}catch(NoSuchMethodException absent){continue;}
-            Object ids=method.invoke(null);
-            if(ids instanceof String[]&&((String[])ids).length>0&&((String[])ids)[0]!=null)return new String[]{getter,((String[])ids)[0]};
-        }
-        return null;
-    }
-    /** HW==1 opens with EE already running, so its PreviewStart notice can be
-     * gone before the listener exists. Picture Effect+ registers the sequence
-     * right after open without waiting; do the same after a short grace. */
-    private final Runnable assumePreviewNotice=new Runnable(){public void run(){
-        if(!active||closed||closing||gate.state()!=PreJpegGate.State.NEW)return;
-        event("preview_notice_assumed","open_preview=true grace_ms="+PREVIEW_NOTICE_GRACE_MS);
-        onPreviewStarted();
-    }};
     private Object rawListener(Class<?> callback)throws Exception{
         return listener(callback.getName(),new InvocationHandler(){public Object invoke(Object proxy,Method method,Object[] args){
             if(method.getDeclaringClass()==Object.class)return objectMethod(proxy,method,args);
             if(!closed&&method.getName().equals("onShutterSequence"))receiveRaw(args[0]);return null;
         }});
     }
-    /** ImagingAdapterImpl.setOptions(null): AUTO_RELEASE_LOCK for DirectShutter;
-     * CaptureImagingAdapterImpl: no options. */
-    private static Object sequenceDefaults(Class<?> optionsType,Pf1ShutterProtocol.Mode mode)throws Exception{
-        if(!Pf1ShutterProtocol.autoReleaseLock(mode))return null;
+    private static Object sequenceDefaults(Class<?> optionsType)throws Exception{
         Object defaults=optionsType.newInstance();
         optionsType.getMethod("setOption",String.class,boolean.class).invoke(defaults,"AUTO_RELEASE_LOCK_ENABLED",true);
         return defaults;
     }
-    private void runShutterSteps(java.util.List<Pf1ShutterProtocol.Step> steps,String unlockSite)throws Exception{
-        for(Pf1ShutterProtocol.Step step:steps){
-            switch(step){
-                case REVIEW_OFF:disablePictureReview();break;
-                case START_DIRECT:
-                    cameraType.getMethod("startDirectShutter").invoke(cameraEx);directShutterRunning=true;
-                    if(shutterProtocol.pf1)event("direct_shutter_started",releaseLocks.summary());
-                    break;
-                case UNLOCK:setReleaseLock(false,unlockSite);break;
-                default:throw new IllegalStateException("unexpected shutter step "+step);
-            }
-        }
+
+    private void startDirectShutter()throws Exception{
+        cameraType.getMethod("startDirectShutter").invoke(cameraEx);
+        directShutterRunning=true;
     }
+
     /** HW==1: CameraEx.AutoPictureReviewControl with no review time. */
     private void disablePictureReview(){
         if(pictureReview!=null&&pictureReview.attached())return;
-        android.content.SharedPreferences memory=getSharedPreferences(Pf1ShutterProtocol.PREFERENCES,0);
-        int pending=memory.getInt("review_native",-1);
         try{
             final Class<?> type=Class.forName("com.sony.scalar.hardware.CameraEx$AutoPictureReviewControl");
             final Object control=type.newInstance(),owner=cameraEx;
@@ -1333,9 +1298,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 public int time()throws Exception{return ((Integer)type.getMethod("getPictureReviewTime").invoke(control)).intValue();}
                 public void set(int seconds)throws Exception{type.getMethod("setPictureReviewTime",int.class).invoke(control,seconds);}
                 public void detach()throws Exception{cameraType.getMethod("setAutoPictureReviewControl",type).invoke(owner,(Object)null);}
-            },pending);
-            if(original>0&&original!=pending)memory.edit().putInt("review_native",original).commit();
-            event("picture_review","attached=true review_seconds=0 native_seconds="+original+" pending="+pending);
+            });
+            event("picture_review","attached=true review_seconds=0 native_seconds="+original);
         }catch(Throwable error){event("picture_review_error","attached="+(pictureReview!=null)+" "+cause(error));}
     }
     private void restorePictureReview(){
@@ -1343,117 +1307,250 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(hold==null)return;
         try{
             boolean written=hold.restore();
-            getSharedPreferences(Pf1ShutterProtocol.PREFERENCES,0).edit().remove("review_native").commit();
             event("picture_review_restored","native_seconds="+hold.original()+" written="+written+" detached=true");
         }catch(Throwable error){event("picture_review_restore_error",cause(error).toString());}
     }
-    /** Shutter OK or RAW, any thread. */
-    private void noteExposure(){
-        releaseLocks.exposure();
-        String verified=shutterProtocol.exposed();
-        if(verified!=null){
-            getSharedPreferences(Pf1ShutterProtocol.PREFERENCES,0).edit().putString(Pf1ShutterProtocol.DIRECT_OK_FOR,verified).commit();
-            event("pf1_direct_verified","key="+verified);
+    private void configureNativeCapture(){
+        try{
+            if(initOnly){initComplete("camera_only");return;}
+            if(pf1Engine==0)throw new IOException("selected LUT is unavailable");
+            buildSettingsNotice();
+            configureHalfPressFocus(true);
+            disablePictureReview();
+            snapshotForNativeShutter(0);
+        }catch(Throwable error){failure("native_shutter_setup",error);close();}
+    }
+
+    /** Capture the card baseline before letting either shutter expose. Sony's
+     * DirectShutter can expose before Android delivers the S2 key event. */
+    private void snapshotForNativeShutter(final long rearmShot){
+        workerActive=true;
+        work.post(new Runnable(){public void run(){
+            Throwable problem=null;
+            try{pf1Photos.snapshot();}catch(Throwable error){problem=error;}
+            final Throwable result=problem;
+            ui.post(new Runnable(){public void run(){
+                workerActive=false;
+                if(!active||destroyed||closing){close();return;}
+                if(gate.state()==PreJpegGate.State.FAILED){close();return;}
+                if(result!=null){failure("native_photo_snapshot",result);close();return;}
+                if(exitAfterWrites){recordPair();finishAfterWrites();return;}
+                try{
+                    Camera.Parameters p=camera.getParameters();
+                    pf1Look=" dro_mode="+p.get("dro-mode")+" picture_effect="+p.get("picture-effect");
+                    if(!pf1Shutter.software())startDirectShutter();
+                    if(rearmShot!=0)completeRearm(rearmShot);
+                    else{
+                        gate.nativeReady();
+                        event("ready","phase="+phase+" continuous="+continuous);
+                        message("按快门拍照 · "+captureQualityDisplay());
+                        maybeOpenGallery();
+                    }
+                }catch(Throwable error){failure("native_shutter_start",error);close();}
+            }});
+        }});
+    }
+
+    private void nativeShutterStatus(final int shutterStatus){
+        // Use the opening looper for both key and CameraEx events.
+        if(android.os.Looper.myLooper()!=ui.getLooper()){
+            final Object owner=cameraEx;
+            ui.post(new Runnable(){public void run(){if(owner==cameraEx&&!closed)nativeShutterStatus(shutterStatus);}});
+            return;
+        }
+        PreJpegGate.State state=gate.state();
+        event("pf1_native_capture","shutter_status="+shutterStatus+" state="+state+pf1Look);
+        if(shutterStatus==0){
+            if(state==PreJpegGate.State.NATIVE_JPEG&&pf1Shutter.software()){
+                pf1Status=0;pf1Shutter.exposed();
+                return; // the fallback is already watching the card
+            }
+            if(state==PreJpegGate.State.READY&&directShutterRunning)arm("shutter_callback");
+            if(gate.state()!=PreJpegGate.State.ARMED)return;
+            pf1Status=0;
+            pf1Shutter.exposed();
+            observeNativePhoto(Pf1JpegCapture.WRITE_TIMEOUT_MS);
+            if(!closing)stopNativeDirect(false);
+            return;
+        }
+        if(state==PreJpegGate.State.NATIVE_JPEG&&pf1Shutter.software()&&pf1Status!=0){
+            pf1Status=shutterStatus;
+            pf1Shutter.takeEnded();
+            return;
+        }
+        if(state!=PreJpegGate.State.ARMED||pf1Shutter.switching())return;
+        pf1Status=shutterStatus;
+        if(shutterStatus==1){
+            pf1Shutter.takeEnded();
+            boolean qualified=Pf1ShutterProtocol.qualifiesCancellation(SystemClock.elapsedRealtime()-pressAt,focusMode(),pf1AfConfirmed);
+            if(active&&pf1Shutter.canceled("physical_full_press".equals(timingOrigin),qualified)){
+                clearNativeExposureTimeout();
+                stopNativeDirect(true);
+                return;
+            }
+            clearNativeExposureTimeout();
+            cancelShutter("拍摄已取消 · 可重新半按对焦后拍摄",true);
+            if(exitAfterWrites)finishAfterWrites();
+        }else{
+            clearNativeExposureTimeout();
+            failure("native_shutter",new IOException("status "+shutterStatus));close();
         }
     }
-    /** UI thread, from cancelShutter: Picture Effect+'s executor change from
-     * SpinalExecutor to NormalExecutor (ExecutorCreator._myUpdateSequence).
-     * Stop DirectShutter asynchronously (its acknowledgement comes on this
-     * looper, as in beta.4), then release and re-register the sequence. */
-    private void beginShutterSwitch(){
-        event("pf1_shutter_switch_begin",shutterProtocol.describe()+" "+releaseLocks.summary()+" steps="+Pf1ShutterProtocol.switchSteps());
-        final Object owner=cameraEx;
-        final Runnable timeout=new Runnable(){public void run(){
-            if(cameraEx!=owner||closed||closing||!shutterProtocol.switching())return;
+
+    /** One stop slot for the fallback retry and the normal between-shots
+     * pause. A successful shutter event racing the stop wins over the retry. */
+    private void stopNativeDirect(boolean fallback){
+        if(!directShutterRunning||pf1StopTimeout!=null)return;
+        pf1StopTimeout=new Runnable(){public void run(){
+            pf1StopTimeout=null;
             directShutterStop.abandon();
-            abandonShutterSwitch("stop_timeout_ms="+SHUTTER_SWITCH_STOP_MS);
+            if(!closed){
+                failure("native_shutter_stop",new IOException("camera did not acknowledge the shutter stop"));
+                close();
+            }
         }};
-        ui.postDelayed(timeout,SHUTTER_SWITCH_STOP_MS);
+        ui.postDelayed(pf1StopTimeout,2000);
         try{
             stopDirectShutter(new Runnable(){public void run(){
-                ui.removeCallbacks(timeout);
-                if(cameraEx!=owner||closed||closing||!shutterProtocol.switching())return;
-                finishShutterSwitch();
+                ui.removeCallbacks(pf1StopTimeout);pf1StopTimeout=null;
+                if(closing||closed)return;
+                if(pf1Shutter.switching()){
+                    ui.post(new Runnable(){public void run(){
+                        if(closed||!pf1Shutter.stopped()||gate.state()!=PreJpegGate.State.ARMED)return;
+                        if(!active||exitAfterWrites){
+                            cancelShutter("",false);
+                            if(exitAfterWrites)finishAfterWrites();
+                            return;
+                        }
+                        event("pf1_native_fallback","shutter_status=1 retry=same_press call=Camera.takePicture"+pf1Look);
+                        takeNativePicture();
+                    }});
+                }else deliverNativeShot();
             }});
         }catch(Throwable error){
-            ui.removeCallbacks(timeout);
-            abandonShutterSwitch("stop "+cause(error));
+            ui.removeCallbacks(pf1StopTimeout);pf1StopTimeout=null;
+            if(fallback)event("pf1_native_fallback","stop_error="+cause(error));
+            failure("native_shutter_stop",error);close();
         }
     }
-    /** DirectShutter did not stop: stay on it, with the cancel unlock the switch skipped. */
-    private void abandonShutterSwitch(String reason){
-        shutterProtocol.switchAbandoned();
-        event("pf1_shutter_switch_failed","reason="+reason+" "+releaseLocks.summary());
-        try{setReleaseLock(false,"cancel");}catch(Throwable error){failure("pf1_shutter_switch",error);return;}
-        if(productHud!=null&&!closed){productHud.detail="拍摄已取消 · 请再按一次快门";productHud.showLiveHint(productHud.detail);productHud.update();}
-        maybeOpenGallery();
+
+    private void clearNativeExposureTimeout(){
+        if(pf1ExposureTimeout!=null){ui.removeCallbacks(pf1ExposureTimeout);pf1ExposureTimeout=null;}
     }
-    private void finishShutterSwitch(){
-        try{
-            Object old=sequence;sequence=null;
-            event("pf1_sequence_release_begin",releaseLocks.summary());
-            old.getClass().getMethod("release").invoke(old);
-            event("pf1_sequence_release_done","");
-            Class<?> optionsType=Class.forName("com.sony.scalar.hardware.CameraSequence$Options");
-            Class<?> callback=Class.forName("com.sony.scalar.hardware.CameraSequence$ShutterSequenceCallback");
-            Pf1ShutterProtocol.Mode mode=Pf1ShutterProtocol.Mode.SOFTWARE;
-            sequence=sequenceType.getMethod("open",cameraType).invoke(null,cameraEx);event("pf1_sequence_open_done","");
-            releaseLocks.opened();releaseLocks.registered(Pf1ShutterProtocol.autoReleaseLock(mode));
-            Object rawListener=rawListener(callback);
-            // CaptureImagingAdapterImpl.prepare: setOptions(null), then EffectProcess.prepare.
-            sequenceType.getMethod("setShutterSequenceCallback",callback,optionsType).invoke(sequence,rawListener,sequenceDefaults(optionsType,mode));
-            event("pf1_default_register_done","no memory map; no automatic release lock");
-            setReleaseLock(false,"switch_default_unlock");
-            Object options=optionsType.newInstance();
-            optionsType.getMethod("setOption",String.class,String.class).invoke(options,"MEMORY_MAP_FILE",mapPath);
-            optionsType.getMethod("setOption",String.class,int.class).invoke(options,"EXPOSURE_COUNT",1);
-            optionsType.getMethod("setOption",String.class,int.class).invoke(options,"RECORD_COUNT",paired()?2:1);
-            sequenceType.getMethod("setShutterSequenceCallback",callback,optionsType).invoke(sequence,rawListener,options);
-            event("pf1_register_done","map="+mapRevision+" exposure=1 record="+(paired()?2:1)+" no automatic release lock");
-            setReleaseLock(false,"switch_configured_unlock");
-            if(managedJpegQuality()){
-                Camera.Size registeredSize=camera.getParameters().getPictureSize();
-                if(registeredSize==null)throw new IOException("picture-size unavailable after registration");
-                captureGeometry.verify(registeredSize.width,registeredSize.height);
-            }
-            String remembered=shutterProtocol.switched();
-            boolean saved=getSharedPreferences(Pf1ShutterProtocol.PREFERENCES,0).edit().putString(Pf1ShutterProtocol.SOFTWARE_FOR,remembered).commit();
-            disablePictureReview();
-            event("pf1_shutter_switched",shutterProtocol.describe()+" remembered="+saved+" "+releaseLocks.summary());
-            if(productHud!=null){productHud.detail=Pf1ShutterProtocol.SWITCH_HINT;productHud.showLiveHint(Pf1ShutterProtocol.SWITCH_HINT);productHud.update();}
-            else{status.setText(Pf1ShutterProtocol.SWITCH_HINT);status.setVisibility(View.VISIBLE);}
-            maybeOpenGallery();
-        }catch(Throwable error){failure("pf1_shutter_switch",error);}
+
+    private void watchNativeExposure(final long shot){
+        clearNativeExposureTimeout();
+        pf1ExposureTimeout=new Runnable(){public void run(){
+            pf1ExposureTimeout=null;
+            if(closed||gate.shot()!=shot||gate.state()!=PreJpegGate.State.ARMED)return;
+            event("pf1_native_capture","shutter_status=missing elapsed_ms="+(SystemClock.elapsedRealtime()-pressAt)+pf1Look);
+            // The camera may have accepted the press without a notification.
+            // Close the session before arming against another DCIM snapshot.
+            failure("native_shutter_timeout",new IOException("camera did not confirm exposure"));close();
+        }};
+        ui.postDelayed(pf1ExposureTimeout,35000);
     }
-    /** UI thread, READY, already armed: EffectProcess.takePicture. */
-    private void takeSoftwarePicture(){
-        if(shutterProtocol.s2Down()==null)return;
+
+    private void takeNativePicture(){
+        if(!pf1Shutter.take())return;
         try{
-            cameraType.getMethod("burstableTakePicture").invoke(cameraEx);
-            event("software_take","call=burstableTakePicture");
+            // Single-shot JPEG is written by Sony with all callbacks null.
+            // Neither S2-up nor AF release cancels this take. Some firmware
+            // may omit the extended shutter event for this ordinary API;
+            // a complete, unique DCIM JPEG also confirms the exposure.
+            pf1Status=-1;
+            camera.takePicture(null,null,null);
+            if(gate.state()==PreJpegGate.State.ARMED)observeNativePhoto(55000);
         }catch(Throwable error){
-            shutterProtocol.takeFailed();
-            event("software_take_error",cause(error).toString());
-            cancelShutter("拍摄已取消 · 请再按一次快门",false);
+            clearNativeExposureTimeout();
+            if(pf1Shutter.takeEnded())cancelNativeTake("take_error");
+            failure("native_take_picture",error);close();
         }
     }
-    /** NormalExecutor.myCancelTakePicture: S2 up, or close/pause. */
-    private void cancelSoftwareTake(String reason){
-        if(shutterProtocol.s2Up()==null||cameraEx==null)return;
-        callCancelTakePicture(reason);
+
+    private void cancelNativeTake(String reason){
+        try{cameraType.getMethod("cancelTakePicture").invoke(cameraEx);event("pf1_native_capture","take_cancel reason="+reason);}
+        catch(Throwable error){event("pf1_native_capture","take_cancel_error reason="+reason+" "+cause(error));}
     }
-    private void callCancelTakePicture(String reason){
-        try{cameraType.getMethod("cancelTakePicture").invoke(cameraEx);event("software_take_cancel","reason="+reason);}
-        catch(Throwable error){event("software_take_cancel_error","reason="+reason+" "+cause(error));}
+
+    private void observeNativePhoto(final long timeout){
+        clearNativeExposureTimeout();
+        gate.nativeExposed();
+        halfPressFocus.shutter(0);focusSummary.flush(focusJournal);
+        workerActive=true;
+        processing(CaptureProgress.Stage.CAPTURE,"正在等待照片保存");
+        ui.removeCallbacks(restoreGraphics);ui.postDelayed(restoreGraphics,300);
+        work.post(new Runnable(){public void run(){processNativePhoto(timeout);}});
     }
-    /** close(): ShootingState.onPause cancels any take; then the review control goes back. */
-    private void runExitSteps(){
-        if(!shutterProtocol.pf1&&pictureReview==null)return;
-        for(Pf1ShutterProtocol.Step step:shutterProtocol.exitSteps()){
-            if(step==Pf1ShutterProtocol.Step.CANCEL_TAKE){if(cameraEx!=null)callCancelTakePicture("close");}
-            else if(step==Pf1ShutterProtocol.Step.REVIEW_RESTORE)restorePictureReview();
+
+    private static long dalvikUsed(){
+        Runtime heap=Runtime.getRuntime();
+        return heap.totalMemory()-heap.freeMemory();
+    }
+
+    private void processNativePhoto(long timeout){
+        long waitStart=SystemClock.elapsedRealtime();
+        long dalvikBefore=dalvikUsed(),nativeBefore=android.os.Debug.getNativeHeapAllocatedSize();
+        try{
+            final Pf1JpegCapture.Shot shot=pf1Photos.await(pf1Clock,timeout);
+            pf1SourceFound=true;
+            final long waitMs=SystemClock.elapsedRealtime()-waitStart;
+            pf1Orientation=JpegPreview.orientation(shot.file);
+            long gradeStart=SystemClock.elapsedRealtime();
+            final long[] encoderSample=new long[3];
+            processing(CaptureProgress.Stage.GRADE,"正在应用 LUT");
+            gradedFile=pf1Photos.publish(shot,paired(),new Pf1JpegCapture.Encoder(){
+                public void encode(File source,File temporary){
+                    long started=SystemClock.elapsedRealtime();
+                    String stats=Native.fileWithReview(pf1Engine,source.getPath(),temporary.getPath(),100,sourceReference,lutReview);
+                    encoderSample[0]=SystemClock.elapsedRealtime()-started;
+                    encoderSample[1]=dalvikUsed();encoderSample[2]=android.os.Debug.getNativeHeapAllocatedSize();
+                    event("lut_done",stats);
+                }
+            },new Pf1JpegCapture.Progress(){public void saving(){
+                processing(CaptureProgress.Stage.SAVE,"正在保存成片");
+            }});
+            originalFile=paired()?shot.file:null;lutApplied=true;
+            event("pf1_native_capture","shutter_status="+pf1Status+" dcim_file="+shot.file.getName()
+                +" wait_ms="+waitMs+" lut_process_ms="+encoderSample[0]+" lut_and_save_ms="+(SystemClock.elapsedRealtime()-gradeStart)
+                +" output_bytes="+gradedFile.length()+" dalvik_peak_sample_bytes="+Math.max(dalvikBefore,encoderSample[1])
+                +" dalvik_limit_bytes="+Runtime.getRuntime().maxMemory()
+                +" native_peak_sample_bytes="+Math.max(nativeBefore,encoderSample[2])+pf1Look);
+            if(gate.state()==PreJpegGate.State.NATIVE_JPEG)gate.nativeSaved();
+        }catch(Throwable error){
+            event("pf1_native_capture","shutter_status="+pf1Status+" source_found="+pf1SourceFound
+                +" elapsed_ms="+(SystemClock.elapsedRealtime()-waitStart)+" error="+cause(error)+pf1Look);
+            failure("native_photo",error);
+        }finally{
+            ui.post(new Runnable(){public void run(){
+                workerActive=false;
+                if(pf1Shutter.takeEnded()&&gate.state()==PreJpegGate.State.FAILED)cancelNativeTake("wait_failed");
+                if(gate.state()==PreJpegGate.State.FAILED){close();return;}
+                deliverNativeShot();
+            }});
         }
     }
+
+    private void setShotReview(Bitmap image){
+        if(pf1Native())review.replaceBitmap(image,pf1Orientation);
+        else review.setImageBitmap(image);
+    }
+
+    private void deliverNativeShot(){
+        if(workerActive||gate.state()!=PreJpegGate.State.SAVED)return;
+        if(closing||!active||destroyed){close();return;}
+        if(directShutterRunning)return;
+        if(exitAfterWrites){recordPair();finishAfterWrites();return;}
+        try{
+            endProcessing();
+            if(!pf1Shutter.software())camera.stopPreview();
+            setShotReview(lutReview);reviewing=true;awaitFirstFrame=true;
+            review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
+        }catch(Throwable error){failure("native_photo_review",error);close();}
+    }
+
+    private void noteExposure(){releaseLocks.exposure();}
+
     private void configureHalfPressFocus(boolean directShutter){
         HalfPressFocus.Driver driver=HalfPressFocus.driver(platformVersion,directShutter);
         halfPressFocus=new HalfPressFocus(driver);
@@ -1473,6 +1570,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void applyHalfPress(HalfPressFocus.Action action){
         if(action==HalfPressFocus.Action.NONE||camera==null)return;
         final long token=halfPressFocus.request();
+        if(pf1Native())pf1AfConfirmed=false;
         try{
             if(action==HalfPressFocus.Action.START){
                 // Picture Effect+ SpinalExecutor inherits the public Camera API.
@@ -1481,7 +1579,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 final HalfPressFocus owner=halfPressFocus;
                 camera.autoFocus(new Camera.AutoFocusCallback(){
                     public void onAutoFocus(boolean success,Camera source){
-                        if(!closed&&source==camera){event("af_callback","success="+success+" request="+token);owner.afDone(token);}
+                        if(!closed&&source==camera){
+                            if(pf1Native()&&owner.pending()&&token==owner.request())pf1AfConfirmed=success;
+                            event("af_callback","success="+success+" request="+token);owner.afDone(token);
+                        }
                     }
                 });
             }else camera.cancelAutoFocus();
@@ -1515,23 +1616,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 close();
                 return;
             }
-            // Match Sony ImagingAdapterImpl.enableNextCapture: release the
-            // automatic shutter lock after cancellation, retaining the filter.
-            // HW==1 with nothing ever exposed: switch to the software shutter
-            // instead (started below, once the viewfinder is back).
-            boolean switchShutter=shutterProtocol.canceled(firmwareCanceled,"physical_full_press".equals(timingOrigin));
-            if(!switchShutter&&autoPreview==null&&shutterProtocol.unlockAfterCancel())setReleaseLock(false,"cancel");
+            if(autoPreview==null&&!pf1Native())setReleaseLock(false,"cancel");
             endProcessing();reviewing=false;clearOriginalReview();
             review.setImageBitmap(null);review.setVisibility(View.INVISIBLE);
             if(active)review.showGraphicsOutput();
-            // A shutter switch shows its own hint once the new shutter is live.
             String message=warning?"未合焦，快门未释放（相机为对焦优先）":hint;
-            if(switchShutter){if(productHud!=null){status.setVisibility(View.GONE);productLive();}}
-            else if(productHud!=null){status.setVisibility(View.GONE);productLive();
+            if(productHud!=null){status.setVisibility(View.GONE);productLive();
                 productHud.detail=message;productHud.showLiveHint(message);productHud.update();}
             else{status.setText(warning?message:"拍摄已取消 · 可重新拍摄");status.setVisibility(View.VISIBLE);}
-            event("shutter_canceled","ready=true filter_preserved=true "+af+(switchShutter?" pf1_shutter_switch=true":""));
-            if(switchShutter)beginShutterSwitch();
+            event("shutter_canceled","ready=true filter_preserved="+!pf1Native()+" "+af);
             if(autoPreview!=null)autoPreview.shotCanceled();
             maybeOpenGallery();
         }catch(Throwable e){failure("cancel_recovery",e);}
@@ -1542,6 +1635,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
         if(gate.arm()){
         shutterNoticed=false;
+        if(pf1Native()){pf1Status=-1;pf1SourceFound=false;}
         final long shot=gate.shot();processingProgress.begin(shot);pressAt=SystemClock.elapsedRealtime();timingOrigin=origin;journalAtPress=journalWriteMs();
         originalFile=null;gradedFile=null;originalHandedOff=false;gradedHandedOff=false;displayedAt=0;nextReadyAt=0;awaitFirstFrame=false;lutApplied=false;
         // Bodies with the completed-store callback grade while the original is
@@ -1551,11 +1645,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 &&(!alternateOverlap||shot%2==0);
         event("armed","origin="+origin+" lut_cache_reused="+(shot>1)+" overlap_original="+overlapThisShot);
         ui.post(new Runnable(){public void run(){if(shot==gate.shot()){clearOriginalReview();reviewing=false;review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);}}});
-        developEnabledThisShot=productUi()&&getIntent().getBooleanExtra("develop_animation",true)
+        developEnabledThisShot=!pf1Native()&&productUi()&&getIntent().getBooleanExtra("develop_animation",true)
                 &&(!getIntent().getBooleanExtra("develop_animation_alternate",false)||shot%2==1);
         if(productHud!=null){productHud.hideLiveHint();productHud.liveHistogram.clear();productHud.beginDeveloping(shot,developEnabledThisShot);}
         event("develop_animation_mode","enabled="+developEnabledThisShot);
         processing(CaptureProgress.Stage.CAPTURE,"正在拍摄");
+        if(pf1Native()){watchNativeExposure(shot);return;}
         ui.postDelayed(new Runnable(){public void run(){if(gate.busyShot(shot)){
             if(stopAfterStore)return;
             if(storeCompletion!=null&&storeCompletion.pending()){showStoreRecovery();return;}
@@ -1934,26 +2029,27 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             Camera.Size current=camera.getParameters().getPictureSize();
             if(current==null)throw new IOException("picture-size unavailable on rearm");
             captureGeometry.verify(current.width,current.height);
-            prepareFilter();rearmAt=SystemClock.elapsedRealtime();
+            if(!pf1Native())prepareFilter();
+            rearmAt=SystemClock.elapsedRealtime();
             event("next_preview_request","from_press_ms="+(rearmAt-pressAt)+" cache_preserved=true");
             // Keep the result visible while the native live view resumes behind
             // it. Only its PreviewStart notification allows the next release.
             camera.startPreview();
             ui.postDelayed(new Runnable(){public void run(){
-                if(!closed&&gate.shot()==shot&&gate.state()==PreJpegGate.State.REARMING)
+                if(!closed&&gate.shot()==shot&&gate.state()==PreJpegGate.State.REARMING&&(!pf1Native()||!workerActive)){
                     failure("next_preview_timeout",new IOException("Sony preview did not report ready"));
+                    if(pf1Native())close();
+                }
             }},5000);
-        }catch(Throwable e){failure("rearm",e);}
+        }catch(Throwable e){failure("rearm",e);if(pf1Native())close();}
     }
     private void finishRearm(long shot){
-        if(!active||closed||destroyed||finishingRearm||gate.shot()!=shot||gate.state()!=PreJpegGate.State.REARMING)return;
+        if(!active||closed||destroyed||finishingRearm||(pf1Native()&&workerActive)||gate.shot()!=shot||gate.state()!=PreJpegGate.State.REARMING)return;
         finishingRearm=true;
         try{
             if(autoPreview!=null){autoPreview.shotFinished();return;}
-            // Sony ImagingAdapterImpl.enableNextCapture; CaptureImagingAdapterImpl
-            // (software shutter, no AUTO_RELEASE_LOCK) does not unlock.
-            if(shutterProtocol.unlockForNextShot())setReleaseLock(false,"next_shot");
-            completeRearm(shot);
+            if(pf1Native())snapshotForNativeShutter(shot);
+            else{setReleaseLock(false,"next_shot");completeRearm(shot);}
         }catch(Throwable e){failure("unlock_next_shot",e);}
         finally{finishingRearm=false;}
     }
@@ -2009,7 +2105,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         syncHistogram();
     }
     private void openControls()throws Exception{
-        CameraControlDriver driver=new CameraControlDriver(cameraEx,camera);ControlLog log=new ControlLog();
+        CameraControlDriver driver=new CameraControlDriver(cameraEx,camera,pf1Native());ControlLog log=new ControlLog();
         android.content.SharedPreferences memory=getSharedPreferences("viewfinder_controls",0);
         Boolean dial=CameraInputs.modeDial();
         // Unknown means the app offers mode selection; a dial event turns it off.
@@ -2028,7 +2124,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         exposure=new ManualExposure(driver,log);
         try{exposure.open(ManualExposure.Memory.decode(memory.getString("exposure",null)),physicalDial,nativeExposure);}
         catch(Exception error){throw new IOException("exposure setting failed",error);}
-        focus=new FocusControls(driver,log);
+        focus=new FocusControls(driver,log,pf1Native());
         try{focus.open(FocusControls.Memory.decode(memory.getString("focus",null)),nativeFocus);}
         catch(Exception error){event("focus_unavailable",cause(error).toString());try{focus.close();}catch(Exception ignored){}focus=null;}
         // The shift is optional: a body without it, or a refused write, never
@@ -2142,7 +2238,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     /** Dials may run while half-pressed; lists and settings only in live view. */
     private boolean controlsAdjustable(boolean held){
-        if(controls==null||!active||closed||reviewing||workerActive||gate.state()!=PreJpegGate.State.READY||shutterProtocol.switching())return false;
+        if(controls==null||!active||closed||reviewing||workerActive||gate.state()!=PreJpegGate.State.READY||(pf1Native()&&pf1Shutter.switching()))return false;
         if(autoPreview==null)return true;
         AutoPreviewGate.State state=autoPreview.state();
         return state==AutoPreviewGate.State.PREVIEW||(held&&state==AutoPreviewGate.State.READY);
@@ -2359,7 +2455,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void clearOriginalReview(){showingOriginal=false;}
     private void maybeOpenGallery(){
         writingChanged();
-        if(!playbackRequested||!productUi()||!active||closed||workerActive||pendingReceipts!=0||writing()||queued!=null||gate.state()!=PreJpegGate.State.READY||shutterProtocol.switching()
+        if(!playbackRequested||!productUi()||!active||closed||workerActive||pendingReceipts!=0||writing()||queued!=null||gate.state()!=PreJpegGate.State.READY||(pf1Native()&&pf1Shutter.switching())
                 ||gallery!=null||(autoPreview!=null&&(autoPreview.state()!=AutoPreviewGate.State.PREVIEW||autoPreview.held())))return;
         playbackRequested=false;
         openGallery();
@@ -2425,8 +2521,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(galleryPhotos==null)return;
         for(PhotoCatalog.Pair kept:galleryPhotos)if(kept.id.equals(pair.id))return; // a listing already read it
         // Same order as PhotoCatalog.list(): newest-first by photo path.
-        int at=0;String path=pair.graded.getPath();
-        while(at<galleryPhotos.size()&&galleryPhotos.get(at).graded.getPath().compareTo(path)>0)at++;
+        int at=0;String path=pair.orderPath();
+        while(at<galleryPhotos.size()&&galleryPhotos.get(at).orderPath().compareTo(path)>0)at++;
         galleryPhotos.add(at,pair);
     }
     private void closeGallery(){
@@ -2437,11 +2533,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * expose a frame: lock the release and stop DirectShutter, as the coloured
      * preview does (AutoPreviewGate), and restart both on return. */
     private void holdShutter()throws Exception{
-        if(!shutterProtocol.holdsShutterForGallery()){
+        if(pf1Native()&&pf1Shutter.software()){
             // Software shutter: nothing fires without a take call, and keys go to the history.
             galleryShutterResume=false;galleryShutter=SHUTTER_HELD;event("gallery_shutter_held","software_shutter=true");return;
         }
-        setReleaseLock(true,"gallery_hold");
+        if(!pf1Native())setReleaseLock(true,"gallery_hold");
         galleryShutterResume=false;
         if(!directShutterRunning){galleryShutter=SHUTTER_HELD;event("gallery_shutter_held","direct_shutter=false");return;}
         galleryShutter=SHUTTER_STOPPING;final Object owner=cameraEx;
@@ -2459,17 +2555,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(galleryShutter==SHUTTER_STOPPING){galleryShutterResume=true;return;}
         if(galleryShutter!=SHUTTER_HELD)return;
         galleryShutter=SHUTTER_LIVE;galleryShutterResume=false;
-        if(!shutterProtocol.holdsShutterForGallery()){event("gallery_shutter_live","software_shutter=true");return;}
-        if(!directShutterRunning){cameraType.getMethod("startDirectShutter").invoke(cameraEx);directShutterRunning=true;}
-        setReleaseLock(false,"gallery_resume");
-        event("gallery_shutter_live","direct_shutter=true release_unlocked=true");
+        if(pf1Native()&&pf1Shutter.software()){event("gallery_shutter_live","software_shutter=true");return;}
+        if(!directShutterRunning)startDirectShutter();
+        if(!pf1Native())setReleaseLock(false,"gallery_resume");
+        event("gallery_shutter_live","direct_shutter=true release_unlocked="+!pf1Native());
     }
     private void compareOriginal(boolean original){
         if(!reviewing||gate.state()!=PreJpegGate.State.READY||productHud==null)return;
         long begin=SystemClock.elapsedRealtime();
         if(closed||sourceReference==null||sourceReference.isRecycled()||lutReview==null||lutReview.isRecycled()){
             event("review_compare_skipped","closed="+closed+" reference="+(sourceReference!=null));return;}
-        showingOriginal=original;review.setImageBitmap(original?sourceReference:lutReview);reviewHistogram(original?sourceReference:lutReview);
+        showingOriginal=original;setShotReview(original?sourceReference:lutReview);reviewHistogram(original?sourceReference:lutReview);
         productHud.setVisibility(View.VISIBLE);productHud.original=original;productHud.detail="";productHud.update();
         event("review_compare","role="+(original?"original":"graded")+" switch_ms="+(SystemClock.elapsedRealtime()-begin)+" jpeg_decode=false");
     }
@@ -2546,7 +2642,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void handBackShutter(){
         final long start=SystemClock.elapsedRealtime();
         if(!directShutterRunning){finishHandBack(false,true,start);return;}
-        try{setReleaseLock(true,"handback_lock");}
+        try{if(!pf1Native())setReleaseLock(true,"handback_lock");}
         catch(Throwable error){event("shutter_handback_error","lock "+cause(error));}
         final Runnable timeout=new Runnable(){public void run(){finishHandBack(true,false,start);}};
         ui.postDelayed(timeout,1000);
@@ -2574,13 +2670,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void unlockForRelease(){
         boolean unlocked=false;
         // An unconfirmed stop can still expose. Only unlock on acknowledgement.
-        // HW>=2 and DIRECT: unlock once the stop is confirmed (the lock taken
-        // for the stop). Software shutter: only a lock that is actually held.
-        boolean unlock=shutterProtocol.pf1?shutterProtocol.unlockBeforeRelease(shutterStopped,releaseLocks.locked()):shutterStopped;
-        if(unlock)try{setReleaseLock(false,"release");unlocked=true;}
+        if(shutterStopped&&!pf1Native())try{setReleaseLock(false,"release");unlocked=true;}
         catch(Throwable error){event("shutter_handback_error","unlock "+cause(error));}
         event("shutter_handback","direct_shutter_was_running="+shutterWasRunning+" stopped="+shutterStopped
-            +" release_unlocked="+unlocked+" wait_ms="+shutterStopWaitMs+(shutterProtocol.pf1?" shutter="+shutterProtocol.mode().label+" "+releaseLocks.summary():""));
+            +" release_unlocked="+unlocked+" wait_ms="+shutterStopWaitMs);
     }
     private void release(Object value){if(value!=null)try{
         Method valid=value.getClass().getMethod("isValid");if(((Boolean)valid.invoke(value)).booleanValue())value.getClass().getMethod("release").invoke(value);
@@ -2607,8 +2700,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(controls!=null)controls.cancelPending();
         ui.removeCallbacks(applySelection);
         applyHalfPress(halfPressFocus.close());
-        runExitSteps();
-        if(sequence!=null)handBackShutter();
+        if(pf1Native()){
+            clearNativeExposureTimeout();
+            if(pf1StopTimeout!=null)ui.removeCallbacks(pf1StopTimeout);
+            if(pf1Shutter.takeEnded())cancelNativeTake("close");
+        }
+        if(sequence!=null||(pf1Native()&&cameraEx!=null))handBackShutter();
         else finishHandBack(false,true,SystemClock.elapsedRealtime());
         return true;
     }
@@ -2634,6 +2731,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(telemetry!=null){telemetry.close();telemetry=null;}
         if(zoomTelemetry!=null){zoomTelemetry.close();zoomTelemetry=null;}
         if(focusNotifications!=null){focusNotifications.close();focusNotifications=null;}
+        if(pf1Native()){restorePictureReview();unlockForRelease();}
         release(retainedImage);retainedImage=null;
         if(filter!=null)try{filter.getClass().getMethod("release").invoke(filter);}catch(Throwable e){cleanupFailed=true;event("filter_release_error",cause(e).toString());}filter=null;
         for(Object value:new Object[]{sequence,cameraEx})if(value!=null){
@@ -2705,6 +2803,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }catch(Throwable e){cleanupFailed=true;event("close_error",cause(e).toString());}
         }
         sequence=null;cameraEx=null;camera=null;
+        if(pf1Engine!=0){Native.destroy(pf1Engine);pf1Engine=0;}
         if(lutCache!=0){Native.releaseDeviceLut(lutCache);lutCache=0;}
         if(lutReview!=null){if(review!=null)review.setImageBitmap(null);lutReview.recycle();lutReview=null;}
         clearOriginalReview();
@@ -2767,8 +2866,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         resumedDuringClose=false;
         halfPressHeld=false;
         applyHalfPress(halfPressFocus.pause(gate.busy()));
-        // Software shutter: a take still waiting for S2 up ends with the page (ShootingState.onPause).
-        if(shutterProtocol.softwareShutter())cancelSoftwareTake("pause");
         if(gallery!=null)gallery.pause();
         if(productHud!=null)productHud.finishMotion(); // no frame timer survives a pause
         active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);if(controls!=null)controls.cancelPending();ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
@@ -2779,6 +2876,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(closing&&!closeComplete)return;
         // A shot in progress or a background write finishes first; an overdue
         // store keeps the recovery path below.
+        if(pf1Native()&&(gate.busy()||workerActive||pendingReceipts!=0)){
+            exitAfterWrites=true;
+            return;
+        }
         if(queuedStores&&(writing()||workerActive||gate.busy())&&storeCompletion!=null
                 &&!storeCompletion.overdue(storeCompletion.token(),SystemClock.elapsedRealtime())){
             if(!exitAfterWrites)event("exit_requested","writing="+writing()+" busy="+(workerActive||gate.busy()));
@@ -2892,11 +2993,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
         if(key==518||scan==518||key==KeyEvent.KEYCODE_CAMERA){
             // A held button may still be waiting for focus; judge the press only once it is released.
-            if(e.getAction()==KeyEvent.ACTION_UP){fullPressHeld=false;watchUnfiredPress();}
+            if(e.getAction()==KeyEvent.ACTION_UP){fullPressHeld=false;if(!pf1Native())watchUnfiredPress();}
             else if(e.getRepeatCount()==0){fullPressHeld=true;ui.removeCallbacks(unfiredPress);}
-            // Software shutter: S2 up always ends a take, also while the shot is
-            // armed and the keys below are held back (releasedS2Key).
-            if(e.getAction()==KeyEvent.ACTION_UP&&shutterProtocol.softwareShutter())cancelSoftwareTake("s2_up");
         }
         boolean half=key==516||scan==516||key==KeyEvent.KEYCODE_FOCUS;
         boolean halfUp=key==772||scan==772||(half&&e.getAction()==KeyEvent.ACTION_UP);
@@ -2993,14 +3091,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(shutter){
             boolean full=scan==518||key==518||key==KeyEvent.KEYCODE_CAMERA;
             if(e.getAction()==KeyEvent.ACTION_UP){
-                // Software shutter: S2 up ends the take (ShootingStateKeyHandler.releasedS2Key).
-                if(full&&shutterProtocol.softwareShutter()){cancelSoftwareTake("s2_up");return true;}
+                if(full&&pf1Native()&&pf1Shutter.software())return true;
                 return super.dispatchKeyEvent(e);
             }
-            if(shutterProtocol.switching())return true;
+            if(pf1Native()&&pf1Shutter.switching())return true;
             if(gate.state()!=PreJpegGate.State.READY)return true;
             if(continuous)showViewfinder();
-            boolean live=shutterProtocol.shutterLive(directShutterRunning);
+            boolean live=pf1Native()?pf1Shutter.live(directShutterRunning):directShutterRunning;
+            if(pf1Native()&&(!active||!live||exitAfterWrites))return true;
             if(halfDown&&active&&live&&halfPressFocus.needsRequest())
                 applyHalfPress(halfPressFocus.s1Down(focusMode()));
             if(productHud!=null)productHud.hideLiveHint();
@@ -3010,8 +3108,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     applyHalfPress(halfPressFocus.s2Down(halfPressHeld,mode));
                 }
                 arm("physical_full_press");
-                // Software shutter: this press is the take call, not a DirectShutter key.
-                if(shutterProtocol.softwareShutter()){if(active)takeSoftwarePicture();return true;}
+                if(pf1Native()&&pf1Shutter.software()){takeNativePicture();return true;}
             }
         }
         return super.dispatchKeyEvent(e);
