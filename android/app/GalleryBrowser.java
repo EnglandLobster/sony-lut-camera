@@ -95,7 +95,7 @@ final class GalleryBrowser {
     void open(final String pairId,final int offset,final List<PhotoCatalog.Pair> known,final Seed seed){
         io.execute(new Runnable(){public void run(){try{long begin=SystemClock.elapsedRealtime();
             if(seed!=null)showSeed(seed);
-            loader=new SonyPhotoPreview(context,drainBeforeCapture);long ready=SystemClock.elapsedRealtime();
+            loader=new SonyPhotoPreview(context,drainBeforeCapture,CameraPlatform.nativeJpeg());long ready=SystemClock.elapsedRealtime();
             File photosDir=ProductFiles.photos();
             catalog=new PhotoCatalog(photosDir,Environment.getExternalStorageDirectory());
             final List<PhotoCatalog.Pair> loaded;
