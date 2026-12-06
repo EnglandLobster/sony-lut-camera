@@ -44,6 +44,39 @@ static jstring file(JNIEnv* e,jlong p,jstring in,jstring out,jint scale,jboolean
 }
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_file(JNIEnv* e,jclass,jlong p,jstring in,jstring out,jint scale,jboolean apply) {return file(e,p,in,out,scale,apply,false);}
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_filePipelined(JNIEnv* e,jclass,jlong p,jstring in,jstring out,jint scale,jboolean apply) {return file(e,p,in,out,scale,apply,true);}
+namespace {
+class LockedReview {
+    JNIEnv* env;
+    jobject bitmap;
+public:
+    sl::FileReview view;
+    LockedReview(JNIEnv* env,jobject bitmap):env(env),bitmap(bitmap) {
+        if(!bitmap)return;
+        AndroidBitmapInfo info;void* pixels=nullptr;
+        if(AndroidBitmap_getInfo(env,bitmap,&info)!=0||info.format!=ANDROID_BITMAP_FORMAT_RGBA_8888||
+           AndroidBitmap_lockPixels(env,bitmap,&pixels)!=0)
+            throw std::runtime_error("cannot lock JPEG review bitmap");
+        view.pixels=static_cast<uint8_t*>(pixels);
+        view.width=info.width;view.height=info.height;view.stride=info.stride;
+    }
+    ~LockedReview(){if(view.pixels)AndroidBitmap_unlockPixels(env,bitmap);}
+};
+}
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_fileWithReview(
+        JNIEnv* e,jclass,jlong p,jstring in,jstring out,jint strength,jobject original,jobject graded) {
+    try {
+        if(!p)throw std::runtime_error("no engine");
+        Engine& g=*reinterpret_cast<Engine*>(p);
+        std::lock_guard<std::mutex> guard(g.mutex);
+        Text a(e,in),b(e,out);if(!a.p||!b.p)return nullptr;
+        LockedReview source(e,original),result(e,graded);
+        sl::FileOptions options;
+        options.quality=95;options.strength=strength;options.cameraMetadata=true;options.requireSync=true;
+        options.originalReview=source.view;options.gradedReview=result.view;
+        std::string stats=sl::process_file(a.p,b.p,&g.lut,g.pool,options).json();
+        return e->NewStringUTF(stats.c_str());
+    }catch(const std::exception& x){error(e,x.what());return nullptr;}
+}
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_frame(JNIEnv* e,jclass,jlong p,jobject input,jint length,jobject bitmap) {
     try {
         if(!p)throw std::runtime_error("no engine");Engine& g=*reinterpret_cast<Engine*>(p);std::lock_guard<std::mutex> guard(g.mutex);
