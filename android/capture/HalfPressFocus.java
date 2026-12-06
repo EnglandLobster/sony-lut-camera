@@ -18,7 +18,7 @@ final class HalfPressFocus {
     HalfPressFocus(Driver driver){this.driver=driver;}
 
     /** Sony Environment.getVersionOfHW uses the first component of HW.API. */
-    private static int hardware(String version){
+    static int hardware(String version){
         if(version==null)return -1;
         int dot=version.indexOf('.');
         if(dot<=0||dot==version.length()-1)return -1;

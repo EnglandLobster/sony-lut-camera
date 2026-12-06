@@ -1,5 +1,11 @@
 # Unreleased
 
+- NEX-5R／5T／6（PF 1.x，`version.platform` 的 HW=1）改按 Sony Picture Effect+ 的快门协议拍摄，其他 24 款机身的调用不变。用户端没有新菜单或开关。
+  - 打开相机时按 Picture Effect+（PF API < 3）设 `setPreview(true)`、`setInheritSetting(false)` 和目标介质（存储卡，没有卡时用虚拟介质，取不到就不设并记日志）。开机时取景已经运行，取景开始通知可能早于监听注册，等 1.5 秒仍没有就照 Picture Effect+ 直接注册拍摄序列（`preview_notice_assumed`）。
+  - 直通快门启动后不再多发一次 `setReleaseLock(false)`；启动前挂上 `AutoPictureReviewControl` 并把检视时间设为 0，退出时写回原值再解绑（中途断电由下次会话补回）。
+  - 本会话还没有曝光过、且这台机身在当前版本和固件下也没有直通出过片时，真实全按后相机回「已取消」：应用在后台异步停直通快门，释放并重新注册拍摄序列（不带自动快门锁），改用软件快门（全按 `burstableTakePicture`，松开 `cancelTakePicture`），照样走完整 LUT 成片流程。提示「已自动切换兼容快门，请再按一次」，并按（应用版本号, 相机固件）记住，下次直接用软件快门；升级应用或固件后重新从直通快门试。直通快门出过片后再取消不切换。
+  - SD 日志记录模式选择、每次快门锁调用及计数、打开参数、检视控制、切换过程、软件快门调用与取消，以及 AF 回调的 `success`。
+
 # v0.12.1-beta.4
 
 - PF 1.x 在直通取景时由应用响应半按 AF，直接全按时补发一次。手动对焦跳过，其他平台仍由固件驱动。SD 日志汇总每拍 AF 事件，并根据 AF 结果提示快门取消原因。
