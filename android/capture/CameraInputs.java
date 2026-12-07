@@ -29,6 +29,7 @@ final class CameraInputs {
     static final class EvStatus {
         final int valid,raw;
         EvStatus(int valid,int raw){this.valid=valid;this.raw=raw;}
+        Integer position(){return valid==1?Integer.valueOf((raw&512)!=0?-(raw-512):raw):null;}
     }
     static EvStatus evStatus(){
         try{
@@ -94,9 +95,14 @@ final class CameraInputs {
      * ISV_KEY_MODE_DIAL itself (572 status 539 with the dial on A,
      * 2026-11-12); a body exposing per-position key status is also read. */
     static int dialPosition(){
+        return dialPosition(reportedDialPosition());
+    }
+    static int reportedDialPosition(){
         Integer dial=status(ControlLayout.MODE_DIAL);
-        if(dial!=null&&(dial.intValue()>=ControlLayout.MODE_FIRST&&dial.intValue()<=ControlLayout.MODE_LAST
-                ||dial.intValue()==ControlLayout.MODE_HFR))return dial.intValue();
+        return dial!=null&&ControlLayout.modePosition(dial.intValue())?dial.intValue():-1;
+    }
+    static int dialPosition(int reported){
+        if(reported>=0)return reported;
         int found=-1;
         for(int code=ControlLayout.MODE_FIRST;code<=ControlLayout.MODE_LAST;code++){
             Integer value=status(code);
@@ -112,8 +118,23 @@ final class CameraInputs {
         }
         return s.toString();
     }
-    /** TRUE/FALSE from the camera, null when unknown. */
-    static Boolean modeDial(){return has(ControlLayout.MODE_DIAL);}
+    /** Mode-list presence is authoritative at entry. On an unknown body
+     * only explicit position events or two different valid 572 readbacks
+     * establish that a physical dial is in use. */
+    static final class ModeDial {
+        private boolean physical;
+        private int lastReported;
+        ModeDial(ModePositions positions,Boolean statusValid,int reported){
+            physical=positions.error?Boolean.TRUE.equals(statusValid):positions.values!=null&&positions.values.length>0;
+            lastReported=reported;
+        }
+        boolean physical(){return physical;}
+        void observe(int positionEvent,int reported){
+            if(ControlLayout.modePosition(positionEvent)
+                    ||(reported>=0&&lastReported>=0&&reported!=lastReported))physical=true;
+            if(reported>=0)lastReported=reported;
+        }
+    }
     /** True when Sony reports a power-zoom lever (its own shooting app reads
      * ScalarProperties "device.zoom.lever"; 1 means present). Null when the
      * property or class is unavailable. */

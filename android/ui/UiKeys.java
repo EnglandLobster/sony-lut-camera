@@ -20,7 +20,11 @@ final class UiKeys {
         return d!=0?d:ControlLayout.direction(e.getKeyCode());
     }
     /** Physical PASM dial notification; must be consumed, see ControlLayout. */
-    static boolean modeDial(KeyEvent e){return ControlLayout.modeDial(e.getScanCode())||ControlLayout.modeDial(e.getKeyCode());}
+    static boolean modeDial(KeyEvent e){return modeKey(e)!=0;}
+    static int modeKey(KeyEvent e){
+        int scan=e.getScanCode(),key=e.getKeyCode();
+        return ControlLayout.modeDial(scan)?scan:ControlLayout.modeDial(key)?key:0;
+    }
     static int key(KeyEvent e){int k=e.getKeyCode(),s=e.getScanCode();
         if(k==207||s==207)return PLAY;
         if(k==KeyEvent.KEYCODE_DPAD_UP||s==103)return UP;

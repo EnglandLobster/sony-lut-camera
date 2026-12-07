@@ -48,7 +48,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private ZoomTelemetry zoomTelemetry;
     private boolean zoomGauge;
     private final Runnable zoomStop=new Runnable(){public void run(){stopZoomNow(SystemClock.uptimeMillis());}};
-    private boolean physicalDial,consumeBackRelease;
+    private boolean consumeBackRelease;
+    private CameraInputs.ModeDial modeDial;
+    private int pendingDialPosition=-1;
     private android.content.BroadcastReceiver modeDialReceiver;
     private int dialSyncRetries;
     private final class ControlLog implements ManualExposure.Log,FocusControls.Log,WhiteBalanceShift.Log,ExposureOptions.Log,CaptureBaseLook.Log,ZoomControl.Log {
@@ -89,6 +91,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(!closed)ui.post(applySelection);
         }
         public void writeSettled(){ui.removeCallbacks(applySelection);selectionRetries=0;}
+        public void evDialSettled(){
+            ui.removeCallbacks(saveLeftSettings);
+            saveLeftSettings(false);
+        }
         public void gridChanged(CompositionGrid grid){
             event("viewfinder_grid","value="+grid.key);
             getSharedPreferences("viewfinder_controls",0).edit().putString(GRID,grid.key).apply();
@@ -106,13 +112,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private int selectionRetries;
     private final Runnable applySelection=new Runnable(){public void run(){
         if(controls==null||closed||!controls.writePending())return;
-        if(!controlsAdjustable(false)){
-            // Never write during a capture or preview transition; a value the
-            // camera cannot take within 2 s is dropped and the HUD shows the
-            // value in effect again.
-            if(selectionRetries++<8){ui.postDelayed(this,250);return;}
-            selectionRetries=0;event("control_write_dropped",controls.pendingState()+" gate="+gate.state()+" preview="+(autoPreview==null?"none":autoPreview.state()));
-            controls.cancelPending();return;
+        if(gallery!=null||!controlsAdjustable(false)){
+            // A software selection times out after 2 s. The new physical
+            // dial position still belongs to the body once capture/review ends.
+            if(selectionRetries<8)selectionRetries++;
+            else if(controls.selectionPending()){
+                event("control_write_dropped",controls.pendingState()+" gate="+gate.state()+" preview="+(autoPreview==null?"none":autoPreview.state()));
+                controls.cancelPending();
+            }
+            if(controls.writePending()&&active)ui.postDelayed(this,SELECTION_SETTLE_MS);
+            return;
         }
         selectionRetries=0;
         String what=controls.pendingState();long start=SystemClock.uptimeMillis();
@@ -128,7 +137,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             return;
         }
         dialSyncRetries=0;
-        int position=CameraInputs.dialPosition();
+        int reported=CameraInputs.reportedDialPosition();
+        observeModeDial(pendingDialPosition,reported);
+        int position=pendingDialPosition>=0?pendingDialPosition:CameraInputs.dialPosition(reported);
+        pendingDialPosition=-1;
+        if(!modeDial.physical())return;
         event("mode_dial_position","code="+position+" name="+ControlLayout.dialName(position)+" status="+CameraInputs.dialStatus());
         controls.dialChanged(position);
     }};
@@ -1704,11 +1717,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void openControls()throws Exception{
         CameraControlDriver driver=new CameraControlDriver(cameraEx,camera);ControlLog log=new ControlLog();
         final android.content.SharedPreferences memory=getSharedPreferences("viewfinder_controls",0);
-        Boolean dial=CameraInputs.modeDial();
         CameraInputs.ModePositions modePositions=CameraInputs.modePositions();
         CameraInputs.EvStatus evStatus=CameraInputs.evStatus();
-        // Unknown means the app offers mode selection; a dial event turns it off.
-        physicalDial=Boolean.TRUE.equals(dial);
+        modeDial=new CameraInputs.ModeDial(modePositions,
+            modePositions.error?CameraInputs.has(ControlLayout.MODE_DIAL):null,CameraInputs.reportedDialPosition());
+        pendingDialPosition=-1;
+        boolean physicalDial=modeDial.physical();
         // Read before any session write: the white balance shift records the
         // native preset's pair from it.
         Map<String,String> before=driver.readKelvin();
@@ -1740,7 +1754,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             requestedKelvin);
         exposure=new ManualExposure(driver,log);
         exposure.whiteBalanceKelvin(wbKelvin.available());
-        try{exposure.open(ManualExposure.Memory.decode(memory.getString("exposure",null)),physicalDial,nativeExposure);}
+        try{exposure.open(ManualExposure.Memory.decode(memory.getString("exposure",null)),physicalDial,nativeExposure,evStatus==null?null:evStatus.position());}
         catch(Exception error){throw new IOException("exposure setting failed",error);}
         focus=new FocusControls(driver,log);
         try{focus.open(FocusControls.Memory.decode(memory.getString("focus",null)),nativeFocus);}
@@ -1809,7 +1823,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         histogramEnabled=HistogramGate.decode(memory.getString(HistogramGate.PREFERENCE,null));controls.histogram(histogramEnabled);
         if(productHud!=null)productHud.histogramEnabled=histogramEnabled;
         event("controls_ready","inputs="+CameraInputs.describe()+" zoom_lever="+zoomLever+" max_zoom_speed="+maxZoomSpeed+" power_zoom="+leverBody+" zoom_gauge="+zoomGauge+" ring_owned="+ownsRing
-            +" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state())
+            +" physical_dial="+physicalDial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state())
             +" wb_kelvin="+wbKelvin.state()
             +(wbShift==null||!wbShift.available()?" wb_shift=none":" wb_shift="+wbShift.value())
             +(exposureOptions==null?" options=none":" "+exposureOptions.state())
@@ -1839,7 +1853,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         modeDialReceiver=new android.content.BroadcastReceiver(){
             @Override public void onReceive(android.content.Context c,android.content.Intent intent){
                 event("mode_dial_broadcast",String.valueOf(intent.getAction())+" extras="+(intent.getExtras()==null?"":intent.getExtras().keySet()));
-                dialMoved();
+                dialMoved(-1);
             }
         };
         android.content.IntentFilter filter=new android.content.IntentFilter();
@@ -1854,9 +1868,24 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         try{unregisterReceiver(modeDialReceiver);}catch(RuntimeException ignored){}
         modeDialReceiver=null;
     }
-    private void dialMoved(){
-        if(controls==null)return;
-        if(!physicalDial){physicalDial=true;controls.physicalDial(true);event("physical_dial_detected","source=event");}
+    private void observeModeDial(int positionEvent,int reported){
+        boolean wasPhysical=modeDial.physical();
+        modeDial.observe(positionEvent,reported);
+        if(!wasPhysical&&modeDial.physical()){
+            controls.physicalDialDetected();
+            event("physical_dial_detected","source="+(positionEvent>=0?"position_key":"status_change"));
+        }
+    }
+    private void dialMoved(int code){
+        if(controls==null||closed)return;
+        if(ControlLayout.modePosition(code)){
+            pendingDialPosition=code;
+            observeModeDial(code,-1);
+        }else{
+            // Catch a known change before the user can select a software mode.
+            // Read again after the firmware has had time to update status.
+            observeModeDial(-1,CameraInputs.reportedDialPosition());
+        }
         dialSyncRetries=0;ui.removeCallbacks(syncDial);
         // Sony applies the new position asynchronously; read it shortly after.
         ui.postDelayed(syncDial,150);
@@ -2321,7 +2350,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(value==cameraEx&&exposure!=null){
                 ui.removeCallbacks(syncDial);ui.removeCallbacks(applySelection);ui.removeCallbacks(unfiredPress);ui.removeCallbacks(saveLeftSettings);
                 if(controls!=null)controls.cancelPending();
-                unregisterModeDial();saveControlMemory();controls=null;zoomControl=null;
+                unregisterModeDial();
+                if(exposure.hasEvDial()){
+                    CameraInputs.EvStatus status=CameraInputs.evStatus();
+                    Integer position=status==null?null:status.position();
+                    if(position!=null)exposure.followEvDial(position.intValue());
+                }
+                saveControlMemory();controls=null;zoomControl=null;
                 Map<String,String> nativeFocus=focus==null?null:focus.original(),leftExposure=null;
                 boolean focusRestored=true,exposureRestored=true;
                 if(focus!=null)try{focus.close();event("focus_restored","original settings readback matched");}
@@ -2492,10 +2527,18 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productUi()&&zoomControl!=null&&zoomControl.running()&&e.getAction()==KeyEvent.ACTION_DOWN
                 &&ZoomControl.key(scan)==ZoomControl.NONE&&ZoomControl.key(key)==ZoomControl.NONE)
             stopZoomNow(SystemClock.uptimeMillis());
-        if(productUi()&&UiKeys.modeDial(e)){
-            // Sony applies the PASM dial itself. Leaving the key to the
-            // framework can close a third-party app; follow the readback.
-            if(e.getAction()==KeyEvent.ACTION_DOWN){event("mode_dial_key","key="+key+" scan="+scan);dialMoved();}
+        int modeKey=productUi()?UiKeys.modeKey(e):0;
+        if(modeKey!=0){
+            // Consume Sony's mode keys before the framework can leave the app.
+            if(e.getAction()==KeyEvent.ACTION_DOWN){
+                ManualExposure.Mode requested=ControlLayout.selectionMode(modeKey);
+                if(requested!=null){
+                    if(e.getRepeatCount()==0&&controlsAdjustable(false))controls.selectMode(requested);
+                }else if(modeKey!=ControlLayout.MODE_CHANGE){
+                    event("mode_dial_key","key="+key+" scan="+scan);
+                    dialMoved(modeKey);
+                }
+            }
             return true;
         }
         // Leaving (e.g. the playback handoff): the camera, review bitmaps and
@@ -2503,6 +2546,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // reach them. Error pages close without finishing and keep their keys.
         if(productUi()&&closed&&isFinishing()){
             if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)event("key_after_close","key="+key+" scan="+scan);
+            return true;
+        }
+        if(productUi()&&controls!=null&&exposure.hasEvDial()&&(scan==CameraInputs.EV_DIAL||key==CameraInputs.EV_DIAL)){
+            if(e.getAction()==KeyEvent.ACTION_DOWN){
+                CameraInputs.EvStatus status=CameraInputs.evStatus();
+                Integer position=status==null?null:status.position();
+                if(position!=null)controls.evDialMoved(position.intValue());
+            }
             return true;
         }
         if(productUi()&&gallery!=null){
@@ -2552,7 +2603,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productUi()&&controls!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
                 &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&(controls.panelOpen()||controls.writePending())){
             // The highlighted value goes to the camera before the press is handled.
-            ui.removeCallbacks(applySelection);controls.shutter(controlsAdjustable(true));
+            controls.shutter(controlsAdjustable(true));
         }
         if(key==518||scan==518||key==KeyEvent.KEYCODE_CAMERA){
             // A held button may still be waiting for focus; judge the press only once it is released.
@@ -2616,6 +2667,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 }
                 return true;
             }
+            if(!reviewing&&controls!=null&&!controls.panelOpen()&&UiKeyActions.fn(key,scan))action=UiKeyActions.FN;
             if(action==UiKeys.BACK&&e.getAction()==KeyEvent.ACTION_UP&&consumeBackRelease){consumeBackRelease=false;return true;}
             if(controls!=null&&controls.panelOpen()&&action!=UiKeys.NONE){
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&(e.getRepeatCount()==0||controls.repeats(action))){
@@ -2633,7 +2685,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 }
                 return true;
             }
-            if(action==UiKeys.LEFT||action==UiKeys.RIGHT||action==UiKeys.OK||action==UiKeys.DOWN){
+            if(action==UiKeys.LEFT||action==UiKeys.RIGHT||action==UiKeys.OK||action==UiKeys.DOWN||action==UiKeyActions.FN){
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&controls!=null){
                     if(controlsAdjustable(false))controls.press(action);
                     else event("control_ignored","action="+action+" gate="+gate.state()+" preview="+(autoPreview==null?"none":autoPreview.state()));

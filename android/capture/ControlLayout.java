@@ -15,7 +15,7 @@ final class ControlLayout {
     enum Action { NONE, APERTURE, SHUTTER, EV, ISO }
 
     static final int DIAL1_STATUS=524,DIAL2_STATUS=527,KURU_STATUS=521,DIAL3_STATUS=633,RING_STATUS=647;
-    static final int MODE_DIAL=572,MODE_CHANGE=624,MODE_FIRST=534,MODE_LAST=551,MODE_HFR=680,EXPOSURE_MODE_FIRST=628,EXPOSURE_MODE_LAST=631;
+    static final int MODE_DIAL=572,MODE_CHANGE=624,MODE_FIRST=534,MODE_LAST=551,MODE_HFR=680;
 
     private final List<Input> order=new ArrayList<Input>();
     /** A fixed-lens DSC- body keeps its lens ring: the ring is a camera
@@ -59,8 +59,19 @@ final class ControlLayout {
     /** Physical PASM dial notifications. Sony applies the dial itself; an app
      * that leaves these keys to the framework can be closed by the launcher. */
     static boolean modeDial(int code){
-        return code==MODE_DIAL||code==MODE_CHANGE||code==MODE_HFR||(code>=MODE_FIRST&&code<=MODE_LAST)
-            ||(code>=EXPOSURE_MODE_FIRST&&code<=EXPOSURE_MODE_LAST);
+        return code==MODE_DIAL||code==MODE_CHANGE||modePosition(code)||selectionMode(code)!=null;
+    }
+    static boolean modePosition(int code){
+        return code>=MODE_FIRST&&code<=MODE_LAST||code==MODE_HFR;
+    }
+    static ManualExposure.Mode selectionMode(int code){
+        switch(code){
+            case 628:return ManualExposure.Mode.P;
+            case 629:return ManualExposure.Mode.A;
+            case 630:return ManualExposure.Mode.S;
+            case 631:return ManualExposure.Mode.M;
+            default:return null;
+        }
     }
 
     /** Sony ISV_KEY_MODE_* dial position to an exposure mode, or null for
