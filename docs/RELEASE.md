@@ -1,3 +1,16 @@
+# v0.12.3-beta.1 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.1/SonyLutCamera-v0.12.3-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.1) · [安装教程](USER_GUIDE.md)
+
+code144，基于 v0.12.2，沿用原应用包名和签名，可覆盖安装。最新正式版为 v0.12.2。
+
+- **自定义白平衡色温**。取景时打开白平衡列表，选中「色温」后按 →，用上下键或拨轮以 100K 一档调整（常见范围 2500K–9900K）。再按 → 可微调 A-B／G-M 偏移，取景右上角会显示当前值，如 `5500K A1 G1`。
+- 数值随按键即时更新，停手后自动合并写入相机并刷新近似预览。退出时恢复相机原来的色温，异常中断后在下次进入时自动尝试恢复。机身不支持自定义色温时，列表会自动隐藏这一项。
+
+此预发布版的自定义色温实机验证待回传。
+
+## 历史发行记录
+
 # v0.12.2 正式版
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](USER_GUIDE.md)
