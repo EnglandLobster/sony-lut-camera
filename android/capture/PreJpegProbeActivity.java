@@ -39,6 +39,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private ManualExposure exposure;
     private FocusControls focus;
     private WhiteBalanceShift wbShift;
+    private WhiteBalanceKelvin wbKelvin;
     private ExposureOptions exposureOptions;
     /** 拍摄底色 (Creative Style / Picture Effect under the LUT); null when the body has neither. */
     private CaptureBaseLook captureBase;
@@ -64,6 +65,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(productHud!=null&&!closed)productHud.showLiveHint("设置未生效："+(root.getMessage()==null?root.getClass().getSimpleName():root.getMessage()));
         }
         public void whiteBalanceChanged(){if(previewDriver!=null)previewDriver.rebaseWhiteBalance();}
+        public void kelvinMoved(){
+            if(productHud==null||closed)return;
+            boolean showedKelvin=productHud.liveKelvin;
+            fillReadouts();
+            productHud.kelvinValue=controls.shownKelvin();
+            productHud.kelvinPanelText=controls.kelvinLabel();
+            if(showedKelvin==productHud.liveKelvin)productHud.kelvinChanged();else productHud.update();
+        }
         public void selectionMoved(){
             // UI first: the moved highlight is drawn with this key; the camera
             // write (reads, write, preview rebase: up to about a second on the
@@ -1694,27 +1703,48 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     private void openControls()throws Exception{
         CameraControlDriver driver=new CameraControlDriver(cameraEx,camera);ControlLog log=new ControlLog();
-        android.content.SharedPreferences memory=getSharedPreferences("viewfinder_controls",0);
+        final android.content.SharedPreferences memory=getSharedPreferences("viewfinder_controls",0);
         Boolean dial=CameraInputs.modeDial();
         // Unknown means the app offers mode selection; a dial event turns it off.
         physicalDial=Boolean.TRUE.equals(dial);
         // Read before any session write: the white balance shift records the
         // native preset's pair from it.
-        Map<String,String> before=driver.read();
+        Map<String,String> before=driver.readKelvin();
         event("control_parameters",controlParameters(before));
         NativeSettings.Pending nativeExposure=NativeSettings.Pending.decode(memory.getString(NATIVE_EXPOSURE,null),memory.getString(LEFT_EXPOSURE,null));
         NativeSettings.Pending nativeFocus=NativeSettings.Pending.decode(memory.getString(NATIVE_FOCUS,null),memory.getString(LEFT_FOCUS,null));
-        NativeSettings.Pending nativeShift=NativeSettings.Pending.decode(memory.getString(NATIVE_WB_SHIFT,null),memory.getString(LEFT_WB_SHIFT,null));
+        Map<String,String> requestedKelvin=NativeSettings.decode(memory.getString(REQUESTED_KELVIN,null));
+        NativeSettings.Pending nativeShift=WhiteBalanceKelvin.recoverShift(before,
+            NativeSettings.Pending.decode(memory.getString(NATIVE_WB_SHIFT,null),memory.getString(LEFT_WB_SHIFT,null)),requestedKelvin);
         NativeSettings.Pending nativeOptions=NativeSettings.Pending.decode(memory.getString(NATIVE_OPTIONS,null),memory.getString(LEFT_OPTIONS,null));
         NativeSettings.Pending nativeBase=NativeSettings.Pending.decode(memory.getString(NATIVE_BASE,null),memory.getString(LEFT_BASE,null));
         if(nativeExposure!=null||nativeFocus!=null||nativeShift!=null||nativeOptions!=null||nativeBase!=null)
             event("native_settings_pending","exposure="+(nativeExposure!=null)+" focus="+(nativeFocus!=null)+" wb_shift="+(nativeShift!=null)+" options="+(nativeOptions!=null)+" base="+(nativeBase!=null));
+        wbKelvin=new WhiteBalanceKelvin(driver,log,new WhiteBalanceKelvin.Store(){
+            public boolean save(Map<String,String> original,Map<String,String> left,Map<String,String> requested){
+                android.content.SharedPreferences.Editor edit=memory.edit();
+                if(original==null)edit.remove(NATIVE_KELVIN).remove(LEFT_KELVIN).remove(REQUESTED_KELVIN);
+                else{
+                    edit.putString(NATIVE_KELVIN,NativeSettings.encode(original)).putString(LEFT_KELVIN,NativeSettings.encode(left));
+                    if(requested==null)edit.remove(REQUESTED_KELVIN);
+                    else edit.putString(REQUESTED_KELVIN,NativeSettings.encode(requested));
+                    saveWhiteBalanceCheckpoint(memory,edit);
+                }
+                return edit.commit();
+            }
+            public boolean remember(int kelvin){return memory.edit().putInt(WB_KELVIN,kelvin).commit();}
+        },before,memory.getInt(WB_KELVIN,0),
+            NativeSettings.Pending.decode(memory.getString(NATIVE_KELVIN,null),memory.getString(LEFT_KELVIN,null)),
+            requestedKelvin);
         exposure=new ManualExposure(driver,log);
+        exposure.whiteBalanceKelvin(wbKelvin.available());
         try{exposure.open(ManualExposure.Memory.decode(memory.getString("exposure",null)),physicalDial,nativeExposure);}
         catch(Exception error){throw new IOException("exposure setting failed",error);}
         focus=new FocusControls(driver,log);
         try{focus.open(FocusControls.Memory.decode(memory.getString("focus",null)),nativeFocus);}
         catch(Exception error){event("focus_unavailable",cause(error).toString());try{focus.close();}catch(Exception ignored){}focus=null;}
+        try{wbKelvin.captureNative(exposure.whiteBalance());}
+        catch(Exception error){event("wb_kelvin_error","native "+cause(error));}
         // The shift is optional: a body without it, or a refused write, never
         // blocks the camera or the white balance list.
         wbShift=new WhiteBalanceShift(driver,log);
@@ -1722,6 +1752,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(wbShift.open(before,WhiteBalanceShift.Memory.decode(memory.getString(WB_SHIFT,null)),nativeShift))
                 try{wbShift.follow();}catch(Exception error){event("wb_shift_error","open "+cause(error));}
         }catch(RuntimeException error){event("wb_shift_unavailable",cause(error).toString());wbShift=null;}
+        try{wbKelvin.follow(exposure.whiteBalance());}
+        catch(Exception error){event("wb_kelvin_error","open "+cause(error));}
         // Metering and ISO AUTO limits are optional too: read after the
         // exposure session opened (intelligent auto may report a forced
         // metering mode); a body that advertises none of them is never written.
@@ -1769,12 +1801,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         },log):null;
         controls=new ViewfinderControls(exposure,focus,new ControlLayout(CameraInputs.rotary(),ownsRing),physicalDial,controlHost);
         controls.whiteBalanceShift(wbShift);
+        controls.whiteBalanceKelvin(wbKelvin);
         controls.exposureOptions(exposureOptions);
         controls.grid(CompositionGrid.decode(memory.getString(GRID,null)));
         histogramEnabled=HistogramGate.decode(memory.getString(HistogramGate.PREFERENCE,null));controls.histogram(histogramEnabled);
         if(productHud!=null)productHud.histogramEnabled=histogramEnabled;
         event("controls_ready","inputs="+CameraInputs.describe()+" zoom_lever="+zoomLever+" max_zoom_speed="+maxZoomSpeed+" power_zoom="+leverBody+" zoom_gauge="+zoomGauge+" ring_owned="+ownsRing
             +" physical_dial="+dial+" grid="+controls.grid().key+" histogram="+HistogramGate.encode(histogramEnabled)+" "+exposure.state()+(focus==null?"":" "+focus.state())
+            +" wb_kelvin="+wbKelvin.state()
             +(wbShift==null||!wbShift.available()?" wb_shift=none":" wb_shift="+wbShift.value())
             +(exposureOptions==null?" options=none":" "+exposureOptions.state())
             +" capture_base="+(captureBase==null?"none":captureBase.mode()+(captureBase.owned()?"/owned":"")));
@@ -1852,6 +1886,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productHud==null||controls==null)return;
         fillReadouts();
         productHud.shiftGrid=controls.shiftGrid();
+        productHud.kelvinRange=controls.kelvinRange();
+        productHud.kelvinValue=controls.shownKelvin();
+        productHud.kelvinPanelText=controls.kelvinLabel();
         productHud.panelTitle=controls.title();productHud.panelRows=controls.rowLabels();productHud.panelValues=controls.rowValues();
         productHud.panelSelected=controls.selected();productHud.panelHint=controls.panelHint();
         productHud.afVisible=controls.afVisible();productHud.afEditing=controls.afEditing();
@@ -1867,6 +1904,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         productHud.liveCompensation=controls.compensationText();
         productHud.liveWhiteBalance=controls.whiteBalanceText();
         productHud.liveWhiteBalanceShift=controls.whiteBalanceShiftText();
+        productHud.liveKelvin=controls.showingKelvin();
     }
     /** A camera readout changed: the edge readouts, nothing else. */
     private void refreshReadouts(){
@@ -1952,6 +1990,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private static final String NATIVE_EXPOSURE="native_exposure",LEFT_EXPOSURE="left_exposure",NATIVE_FOCUS="native_focus",LEFT_FOCUS="left_focus";
     /** White balance shift: native pair per preset, what the app left, and
      * the app's own per-preset pairs. */
+    private static final String WB_KELVIN="wb_kelvin",NATIVE_KELVIN="native_wb_kelvin",
+        LEFT_KELVIN="left_wb_kelvin",REQUESTED_KELVIN="requested_wb_kelvin";
     private static final String NATIVE_WB_SHIFT="native_wb_shift",LEFT_WB_SHIFT="left_wb_shift",WB_SHIFT="wb_shift";
     /** Metering mode and ISO AUTO limits: native values, what the app left,
      * and the user's choices. */
@@ -1963,6 +2003,22 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private static final long LEFT_SAVE_DELAY_MS=1000;
     private CameraControlDriver controlDriver;
     private final Runnable saveLeftSettings=new Runnable(){public void run(){saveLeftSettings(true);}};
+    /** Include the WB mode and offsets in the same durable checkpoint as
+     * a Kelvin write. Other exposure keys keep their regular snapshots. */
+    private void saveWhiteBalanceCheckpoint(android.content.SharedPreferences memory,android.content.SharedPreferences.Editor edit){
+        if(exposure!=null){
+            Map<String,String> original=exposure.original();
+            if(original!=null&&exposure.whiteBalance()!=null){
+                Map<String,String> left=NativeSettings.decode(memory.getString(LEFT_EXPOSURE,null));
+                left.put(WhiteBalanceShift.WB,exposure.whiteBalance());
+                edit.putString(NATIVE_EXPOSURE,NativeSettings.encode(original)).putString(LEFT_EXPOSURE,NativeSettings.encode(left));
+            }
+        }
+        if(wbShift!=null&&wbShift.available()){
+            edit.putString(NATIVE_WB_SHIFT,NativeSettings.encode(wbShift.original()))
+                .putString(LEFT_WB_SHIFT,NativeSettings.encode(wbShift.left()));
+        }
+    }
     private void saveNativeSettings(){
         android.content.SharedPreferences.Editor edit=getSharedPreferences("viewfinder_controls",0).edit();
         Map<String,String> e=exposure==null?null:exposure.original(),f=focus==null?null:focus.original();
@@ -2290,6 +2346,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     }catch(Exception e){event("capture_base_restore_error",cause(e).toString());}
                 }
                 captureBase=null;
+                boolean kelvinRestored=true;
+                if(wbKelvin!=null)try{wbKelvin.restoreSlot();}
+                catch(Exception e){kelvinRestored=false;event("wb_kelvin_restore_error",cause(e).toString());}
                 try{exposure.close();event("exposure_restored","original settings readback matched");}
                 catch(Exception e){exposureRestored=false;event("exposure_restore_error",cause(e).toString());
                     try{leftExposure=exposure.left();}catch(Exception error){event("native_settings_error","read "+cause(error));}}
@@ -2300,11 +2359,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 // shift restores each preset it changed, that preset last.
                 boolean shiftRestored=true;Map<String,String> nativeShift=null,leftShift=null;
                 if(wbShift!=null&&wbShift.available()){
-                    try{wbShift.close();event("wb_shift_restored","original settings readback matched");}
+                    try{wbShift.close(wbKelvin!=null&&wbKelvin.changedNative());event("wb_shift_restored","original settings readback matched");}
                     catch(Exception e){shiftRestored=false;event("wb_shift_restore_error",cause(e).toString());}
                     nativeShift=wbShift.original();leftShift=wbShift.left();
                 }
                 wbShift=null;
+                if(wbKelvin!=null&&kelvinRestored&&exposureRestored&&shiftRestored)try{wbKelvin.finishRestore();}
+                catch(Exception e){event("wb_kelvin_restore_error",cause(e).toString());}
+                wbKelvin=null;
                 if(controlDriver!=null)finishNativeSettings(nativeExposure,leftExposure,exposureRestored,nativeFocus,focusRestored,nativeShift,leftShift,shiftRestored,nativeOptions,optionsRestored);
                 controlDriver=null;
             }
@@ -2553,7 +2615,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
             if(action==UiKeys.BACK&&e.getAction()==KeyEvent.ACTION_UP&&consumeBackRelease){consumeBackRelease=false;return true;}
             if(controls!=null&&controls.panelOpen()&&action!=UiKeys.NONE){
-                if(e.getAction()==KeyEvent.ACTION_DOWN&&(e.getRepeatCount()==0||action!=UiKeys.OK&&action!=UiKeys.BACK)){
+                if(e.getAction()==KeyEvent.ACTION_DOWN&&(e.getRepeatCount()==0||controls.repeats(action))){
                     // MENU closes the list; its release must not also leave the viewfinder.
                     if(action==UiKeys.BACK)consumeBackRelease=true;
                     if(controlsAdjustable(false))controls.press(action);else controls.closePanel();

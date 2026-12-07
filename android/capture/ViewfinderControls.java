@@ -39,6 +39,7 @@ import java.util.Map;
 final class ViewfinderControls {
     interface Host {
         void changed();
+        void kelvinMoved();
         void hint(String text);
         void failed(String where,Exception error);
         /** A verified WB write: the preview baseline must follow it. */
@@ -57,7 +58,7 @@ final class ViewfinderControls {
         void histogramChanged(boolean enabled);
     }
     /** CHOICE is the option list of one settings row (area, face, mode). */
-    enum Panel { NONE, ISO, WB, WB_SHIFT, SETTINGS, CHOICE, POINT }
+    enum Panel { NONE, ISO, WB, WB_KELVIN, WB_KELVIN_SHIFT, WB_SHIFT, SETTINGS, CHOICE, POINT }
     private enum Row { POINT, AREA, FACE, MODE, METERING, ISO_MIN, ISO_MAX, MIN_SHUTTER, GRID, HISTOGRAM }
 
     private final ManualExposure exposure;
@@ -76,6 +77,12 @@ final class ViewfinderControls {
     private CompositionGrid grid=CompositionGrid.OFF;
     private boolean histogram=HistogramGate.DEFAULT_ENABLED;
     private WhiteBalanceShift shift;
+    private WhiteBalanceKelvin kelvin;
+    private int kelvinTarget,kelvinBefore,kelvinActualBefore;
+    private String editorWbBefore;
+    private boolean kelvinShiftEdited,kelvinApplied;
+    private String kelvinText="";
+    private int labeledKelvin;
     private ExposureOptions options;
     /** Wanted shifts when the WB list / the shift grid opened; MENU returns to them. */
     private Map<String,WhiteBalanceShift.Value> listShift,editorShift;
@@ -101,6 +108,9 @@ final class ViewfinderControls {
     void physicalDial(boolean value){physicalDial=value;}
     /** The session's white balance shift; null or unavailable hides it. */
     void whiteBalanceShift(WhiteBalanceShift value){shift=value;}
+    void whiteBalanceKelvin(WhiteBalanceKelvin value){kelvin=value;}
+    private boolean kelvinAvailable(){return kelvin!=null&&kelvin.available();}
+    private boolean kelvinPanel(){return panel==Panel.WB_KELVIN||panel==Panel.WB_KELVIN_SHIFT;}
     private boolean shiftAvailable(){return shift!=null&&shift.available();}
     /** The session's metering / ISO AUTO options; null or unavailable hides them. */
     void exposureOptions(ExposureOptions value){options=value;}
@@ -108,8 +118,14 @@ final class ViewfinderControls {
      * preset (Sony may also reset it with the mode), then the preview
      * baseline follows the camera. A refused shift only reports. */
     private void whiteBalanceMoved(){
+        captureNativeKelvin();
         if(shiftAvailable())try{shift.follow();}catch(Exception e){host.failed("wb_shift_follow",e);}
+        if(kelvinAvailable())try{kelvin.follow(exposure.whiteBalance());}catch(Exception e){host.failed("wb_kelvin_follow",e);}
         host.whiteBalanceChanged();
+    }
+    private void captureNativeKelvin(){
+        if(kelvinAvailable())try{kelvin.captureNative(exposure.whiteBalance());}
+        catch(Exception e){host.failed("wb_kelvin_native",e);}
     }
     /** Remembered grid; set once after construction. */
     void grid(CompositionGrid value){grid=value==null?CompositionGrid.OFF:value;}
@@ -121,6 +137,11 @@ final class ViewfinderControls {
     private void setHistogram(boolean value){if(value!=histogram){histogram=value;host.histogramChanged(value);}}
     Panel panel(){return panel;}
     boolean panelOpen(){return panel!=Panel.NONE;}
+    boolean repeats(int action){
+        if(action==UiKeyActions.OK||action==UiKeyActions.BACK)return false;
+        // A held right key must not enter the grid and then move its point.
+        return action!=UiKeyActions.RIGHT||!kelvinPanel();
+    }
     /** True when the camera applies this input itself (DSC lens ring). */
     boolean cameraOwns(ControlLayout.Input input){return layout.cameraOwns(input);}
     /** Closes without writing: a pending value is dropped, the camera keeps
@@ -149,6 +170,10 @@ final class ViewfinderControls {
         if(!dropPending())return;
         if(panel==Panel.ISO||panel==Panel.WB)selected=effectiveIndex(panel);
         else if(panel==Panel.WB_SHIFT&&shiftAvailable())shiftTarget=shift.value();
+        else if(kelvinPanel()){
+            kelvinTarget=kelvin.value();
+            if(shiftAvailable())shiftTarget=shift.valueFor(WhiteBalanceKelvin.MODE);
+        }
         host.changed();
     }
     private int effectiveIndex(Panel list){
@@ -170,7 +195,13 @@ final class ViewfinderControls {
             return;
         }
         try{
-            if(was==Pending.PREVIEW){
+            if(list==Panel.WB_KELVIN||list==Panel.WB_KELVIN_SHIFT){
+                if(was==Pending.CANCEL)cancelKelvin();
+                else if(was==Pending.COMMIT||kelvinPanel()){
+                    applyKelvin();
+                    if(was==Pending.COMMIT)kelvin.confirm();
+                }
+            }else if(was==Pending.PREVIEW){
                 if(list!=panel)return; // a transition already wrote or dropped it
                 if(list==Panel.WB_SHIFT)applyShift();
                 else apply(list,selected);
@@ -189,7 +220,11 @@ final class ViewfinderControls {
             }
         }catch(Exception e){
             // A failed WB/shift write may still have moved Sony's white balance.
-            if(list!=Panel.ISO)whiteBalanceMoved();
+            if(list==Panel.WB_KELVIN||list==Panel.WB_KELVIN_SHIFT){
+                kelvinTarget=kelvin.value();
+                if(shiftAvailable())shiftTarget=shift.valueFor(WhiteBalanceKelvin.MODE);
+                host.whiteBalanceChanged();
+            }else if(list!=Panel.ISO)whiteBalanceMoved();
             if(was==Pending.PREVIEW&&(panel==Panel.ISO||panel==Panel.WB))selected=effectiveIndex(panel);
             host.failed((was==Pending.PREVIEW?"preview_":was==Pending.COMMIT?"commit_":"cancel_")+list,e);
         }finally{host.changed();}
@@ -220,6 +255,8 @@ final class ViewfinderControls {
                     if(focus.movePoint(horizontal?steps:0,horizontal?0:steps))host.changed();
                     return;
                 }
+                case WB_KELVIN:moveKelvin(steps);return;
+                case WB_KELVIN_SHIFT:
                 case WB_SHIFT:{
                     boolean horizontal=layout.role(input)==0;
                     moveShift(horizontal?steps:0,horizontal?0:steps);
@@ -236,6 +273,8 @@ final class ViewfinderControls {
             switch(panel){
                 case NONE:return live(action);
                 case POINT:return point(action);
+                case WB_KELVIN:return kelvinEditor(action);
+                case WB_KELVIN_SHIFT:return kelvinShiftEditor(action);
                 case WB_SHIFT:return shiftEditor(action);
                 case SETTINGS:return settings(action);
                 case CHOICE:return choice(action);
@@ -309,6 +348,17 @@ final class ViewfinderControls {
         exposure.setWhiteBalance(value);whiteBalanceMoved();
     }
     private boolean list(int action)throws Exception{
+        if(panel==Panel.WB&&action==UiKeyActions.RIGHT&&selectedKelvin()){
+            editorWbBefore=exposure.whiteBalance();
+            kelvinTarget=kelvinBefore=kelvin.value();
+            kelvinActualBefore=kelvin.actual();
+            kelvinApplied=kelvinShiftEdited=false;
+            editorShift=shiftAvailable()?shift.snapshot():null;
+            if(shiftAvailable())shiftTarget=shift.valueFor(WhiteBalanceKelvin.MODE);
+            panel=Panel.WB_KELVIN;
+            kelvinMoved();
+            return true;
+        }
         if(panel==Panel.WB&&shiftAvailable()&&(action==UiKeyActions.LEFT||action==UiKeyActions.RIGHT)){
             // The highlighted preset first: the preview write may be pending.
             dropPending();apply(Panel.WB,selected);
@@ -343,12 +393,84 @@ final class ViewfinderControls {
         }
         return true;
     }
+    private boolean selectedKelvin(){
+        return kelvinAvailable()&&size()>0&&WhiteBalanceKelvin.MODE.equals(exposure.whiteBalanceValues().get(selected));
+    }
+    private void kelvinMoved(){
+        pend(Pending.PREVIEW,panel);
+        host.changed();
+        host.selectionMoved();
+    }
+    private void moveKelvin(int steps){
+        int start=kelvinTarget>0?kelvinTarget:kelvin.range.move(5500,0);
+        int target=kelvin.range.move(start,steps);
+        if(target==kelvinTarget)return;
+        kelvinTarget=target;
+        pend(Pending.PREVIEW,panel);
+        host.kelvinMoved();
+        host.selectionMoved();
+    }
+    private boolean kelvinEditor(int action){
+        if(action==UiKeyActions.UP)moveKelvin(1);
+        else if(action==UiKeyActions.DOWN)moveKelvin(-1);
+        else if(action==UiKeyActions.RIGHT&&shiftAvailable()){
+            panel=Panel.WB_KELVIN_SHIFT;
+            kelvinMoved();
+        }else if(action==UiKeyActions.OK||action==UiKeyActions.BACK)finishKelvin(action==UiKeyActions.OK);
+        return true;
+    }
+    private boolean kelvinShiftEditor(int action){
+        if(action==UiKeyActions.LEFT)moveShift(-1,0);
+        else if(action==UiKeyActions.RIGHT)moveShift(1,0);
+        else if(action==UiKeyActions.UP)moveShift(0,-1);
+        else if(action==UiKeyActions.DOWN)moveShift(0,1);
+        else if(action==UiKeyActions.OK||action==UiKeyActions.BACK)finishKelvin(action==UiKeyActions.OK);
+        return true;
+    }
+    private void finishKelvin(boolean commit){
+        Panel editor=panel;
+        dropPending();
+        panel=commit?Panel.NONE:Panel.WB;
+        pend(commit?Pending.COMMIT:Pending.CANCEL,editor);
+        host.changed();
+        host.writeSoon();
+    }
+    private void applyKelvin()throws Exception{
+        kelvinApplied=true;
+        WhiteBalanceShift.Value pair=kelvinShiftEdited?shiftTarget:null;
+        if(!WhiteBalanceKelvin.MODE.equals(exposure.whiteBalance())){
+            exposure.setWhiteBalance(WhiteBalanceKelvin.MODE);
+            captureNativeKelvin();
+            if(shiftAvailable()){
+                WhiteBalanceShift.Value wanted=shift.readCurrent();
+                if(pair==null)pair=wanted;
+            }
+        }
+        kelvin.set(kelvinTarget,shift,pair);
+        if(shiftAvailable())shiftTarget=shift.valueFor(WhiteBalanceKelvin.MODE);
+        kelvinTarget=kelvin.value();
+        host.whiteBalanceChanged();
+    }
+    private void cancelKelvin()throws Exception{
+        if(!kelvinApplied)return;
+        try{
+            if(WhiteBalanceKelvin.MODE.equals(exposure.whiteBalance())){
+                if(shiftAvailable()){shift.restore(editorShift);shift.follow();}
+                kelvin.cancel(kelvinBefore,kelvinActualBefore);
+            }
+        }finally{
+            if(editorWbBefore!=null&&!editorWbBefore.equals(exposure.whiteBalance()))setWhiteBalance(editorWbBefore);
+            else host.whiteBalanceChanged();
+        }
+    }
     // ---- white balance shift grid -------------------------------------------------
     private void moveShift(int ab,int gm){
         WhiteBalanceShift.Value t=shiftTarget;
         int a=Math.max(shift.abMin(),Math.min(shift.abMax(),t.ab+ab)),g=Math.max(shift.gmMin(),Math.min(shift.gmMax(),t.gm+gm));
         if(a==t.ab&&g==t.gm)return;
-        shiftTarget=new WhiteBalanceShift.Value(a,g);pend(Pending.PREVIEW,Panel.WB_SHIFT);
+        shiftTarget=new WhiteBalanceShift.Value(a,g);
+        if(panel==Panel.WB_KELVIN_SHIFT)kelvinShiftEdited=true;
+        pend(Pending.PREVIEW,panel);
         host.changed();host.selectionMoved();
     }
     /** Writes the highlighted point; a refused one puts it back on the
@@ -560,7 +682,11 @@ final class ViewfinderControls {
      * list closes when the camera may be written, else it is dropped.
      * @param writable controls may write the camera right now */
     void shutter(boolean writable){
-        if(writable)flush();else dropPending();
+        boolean kelvinEditor=kelvinPanel();
+        if(writable){
+            if(kelvinEditor)pend(Pending.COMMIT,panel);
+            flush();
+        }else dropPending();
         if(panel==Panel.POINT){
             // A shot never waits behind the editor: a refused point is dropped.
             try{focus.confirmPoint();}catch(Exception e){focus.cancelPoint();host.failed("af_point",e);}
@@ -607,6 +733,8 @@ final class ViewfinderControls {
         return exposure.iso();
     }
     private String shownWhiteBalance(){
+        if(kelvinPanel()||pending==Pending.COMMIT&&pendingKelvin())return WhiteBalanceKelvin.MODE;
+        if(pending==Pending.CANCEL&&pendingKelvin())return editorWbBefore;
         if(pendingPanel==Panel.WB){
             if(pending==Pending.PREVIEW&&panel==Panel.WB)return exposure.whiteBalanceValues().get(selected);
             if(pending==Pending.COMMIT)return exposure.whiteBalanceValues().get(pendingIndex);
@@ -620,11 +748,26 @@ final class ViewfinderControls {
         return measured>0?"AUTO "+measured:"ISO AUTO";
     }
     String compensationText(){return exposure.compensationLabel();}
-    String whiteBalanceText(){return ManualExposure.whiteBalanceLabel(shownWhiteBalance());}
+    private boolean pendingKelvin(){return pendingPanel==Panel.WB_KELVIN||pendingPanel==Panel.WB_KELVIN_SHIFT;}
+    int shownKelvin(){
+        if(!kelvinAvailable())return 0;
+        if(pending==Pending.CANCEL&&pendingKelvin())return kelvinBefore;
+        return kelvinPanel()||pendingKelvin()?kelvinTarget:kelvin.value();
+    }
+    String kelvinLabel(){
+        int value=shownKelvin();
+        if(value!=labeledKelvin){labeledKelvin=value;kelvinText=value>0?value+"K":"";}
+        return kelvinText;
+    }
+    boolean showingKelvin(){return WhiteBalanceKelvin.MODE.equals(shownWhiteBalance())&&shownKelvin()>0;}
+    String whiteBalanceText(){return showingKelvin()?kelvinLabel():ManualExposure.whiteBalanceLabel(shownWhiteBalance());}
+    WhiteBalanceKelvin.Range kelvinRange(){return panel==Panel.WB_KELVIN?kelvin.range:null;}
     /** Live readout of an active shift ("A2 G1"); empty at 0,0 or without one.
      * Follows the grid's point and a pending preset at once. */
     String whiteBalanceShiftText(){
         if(!shiftAvailable())return "";
+        if(panel==Panel.WB_KELVIN_SHIFT||pending==Pending.COMMIT&&pendingPanel==Panel.WB_KELVIN_SHIFT)return shiftTarget.label();
+        if(kelvinPanel()||pendingKelvin())return shift.valueFor(shownWhiteBalance()).label();
         if(panel==Panel.WB_SHIFT&&pending!=Pending.CANCEL)return shiftTarget.label();
         if(pending==Pending.COMMIT&&pendingPanel==Panel.WB_SHIFT)return pendingShift.label();
         if(pendingPanel==Panel.WB&&pending!=Pending.CANCEL)return shift.valueFor(shownWhiteBalance()).label();
@@ -632,7 +775,7 @@ final class ViewfinderControls {
     }
     /** The shift grid while it is open: {ab, gm, abMin, abMax, gmMin, gmMax}. */
     int[] shiftGrid(){
-        if(panel!=Panel.WB_SHIFT||!shiftAvailable())return null;
+        if((panel!=Panel.WB_SHIFT&&panel!=Panel.WB_KELVIN_SHIFT)||!shiftAvailable())return null;
         return new int[]{shiftTarget.ab,shiftTarget.gm,shift.abMin(),shift.abMax(),shift.gmMin(),shift.gmMax()};
     }
 
@@ -640,6 +783,8 @@ final class ViewfinderControls {
         switch(panel){
             case ISO:return "ISO";
             case WB:return "白平衡";
+            case WB_KELVIN:return "色温";
+            case WB_KELVIN_SHIFT:return "白平衡偏移 · 色温";
             case WB_SHIFT:return "白平衡偏移 · "+ManualExposure.whiteBalanceLabel(shift.preset());
             case SETTINGS:return "拍摄设置";
             case CHOICE:return rowName(choiceRow);
@@ -657,6 +802,7 @@ final class ViewfinderControls {
                 List<String> v=exposure.whiteBalanceValues();String[] out=new String[v.size()];
                 for(int i=0;i<out.length;i++){
                     out[i]=ManualExposure.whiteBalanceLabel(v.get(i));
+                    if(WhiteBalanceKelvin.MODE.equals(v.get(i))&&shownKelvin()>0)out[i]+=" · "+kelvinLabel();
                     String shifted=shiftAvailable()?shift.valueFor(v.get(i)).label():"";
                     if(shifted.length()>0)out[i]+="  "+shifted;
                 }
@@ -710,7 +856,10 @@ final class ViewfinderControls {
     String panelHint(){
         switch(panel){
             case ISO:return "↑↓ 实时预览 · ● 确认 · MENU 取消";
-            case WB:return shiftAvailable()?"↑↓ 预览 · → 偏移 · ← 归零 · MENU 取消":"↑↓ 实时预览 · ● 确认 · MENU 取消";
+            case WB_KELVIN:return shiftAvailable()?"↑↓／拨轮调节 · → 偏移":"↑↓／拨轮调节";
+            case WB_KELVIN_SHIFT:return "方向键／拨轮调节 · ● 确认 · MENU 取消";
+            case WB:if(selectedKelvin())return "↑↓ 预览 · → 色温 · MENU 取消";
+                return shiftAvailable()?"↑↓ 预览 · → 偏移 · ← 归零 · MENU 取消":"↑↓ 实时预览 · ● 确认 · MENU 取消";
             // The axes are labelled on the grid itself; the longer "←→ B-A · ↑↓ G-M · …" was cut at the card's edge.
             case WB_SHIFT:return "方向键／拨轮调整 · ● 确认 · MENU 取消";
             case SETTINGS:{

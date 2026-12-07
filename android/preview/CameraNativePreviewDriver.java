@@ -15,7 +15,7 @@ final class CameraNativePreviewDriver implements NativePreviewSession.Driver {
     private Object originalGamma,ownedGamma;
     private boolean attached;
     private static final String[] KEYS={"rgb-matrix-mode","rgb-matrix","jpeg-quality","picture-size",
-        "storage-fmt","drive-mode","whitebalance","light-balance-for-white-balance","color-compensation-for-white-balance",
+        "storage-fmt","drive-mode","whitebalance","light-balance-for-white-balance","color-compensation-for-white-balance",WhiteBalanceKelvin.KEY,
         "color-mode","contrast","saturation","sharpness","picture-effect","dro-mode","dro-level","noise-reduction"};
     // DRO keys are dro-mode / dro-level in all 20 firmware images; the
     // earlier "d-range-optimizer" exists in none, so it compared null to null.
@@ -92,7 +92,7 @@ final class CameraNativePreviewDriver implements NativePreviewSession.Driver {
      * write. Called by the exposure controls after a verified WB change. */
     void rebaseWhiteBalance(){
         Camera.Parameters p=camera.getParameters();
-        for(String key:new String[]{"whitebalance","light-balance-for-white-balance","color-compensation-for-white-balance"})
+        for(String key:new String[]{"whitebalance","light-balance-for-white-balance","color-compensation-for-white-balance",WhiteBalanceKelvin.KEY})
             if(baseline.containsKey(key))baseline.put(key,p.get(key));
         android.util.Log.i("NativePreview","baseline_rebased whitebalance="+p.get("whitebalance"));
     }

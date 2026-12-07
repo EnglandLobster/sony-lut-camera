@@ -178,14 +178,18 @@ final class WhiteBalanceShift {
      * every mode change). */
     void follow()throws Exception{
         if(!ready)return;
+        Value target=readCurrent();
+        if(!target.equals(value))write(target);
+    }
+    /** Snapshot the active pair before a combined Kelvin/shift write. */
+    Value readCurrent()throws Exception{
         Map<String,String> p=driver.read();
         String now=p.get(WB);
         if(now==null)throw new IOException("white balance preset unreadable");
-        Value seen=value(p);
-        preset=now;value=seen;
-        record(now,seen);
-        Value target=want(now);
-        if(!target.equals(seen))write(target);
+        value=value(p);
+        preset=now;
+        record(now,value);
+        return want(now);
     }
     private void write(Value target)throws Exception{
         String p=preset;
@@ -205,6 +209,16 @@ final class WhiteBalanceShift {
         Value v=clamp(target);
         wanted.put(preset,v);
         if(!v.equals(value))write(v);
+    }
+    /** A combined color-temp transaction already wrote and verified the
+     * pair. Track its actual state even if the body only partially applied it. */
+    void kelvinShiftApplied(Map<String,String> after,Value target)throws IOException{
+        String slot=WhiteBalanceKelvin.MODE;
+        touched.add(slot);
+        if(!slot.equals(after.get(WB)))return;
+        value=value(after);
+        left.put(slot,value);
+        if(target!=null)wanted.put(slot,target);
     }
     /** The wanted pairs, so a cancelled list can return to them. */
     Map<String,Value> snapshot(){return new LinkedHashMap<String,Value>(wanted);}
@@ -254,7 +268,8 @@ final class WhiteBalanceShift {
      * ends on the right one too. Run after the exposure restore has put the
      * native preset back.
      * @throws IOException naming each preset whose readback differs */
-    void close()throws Exception{
+    void close()throws Exception{close(false);}
+    void close(boolean restoreSelected)throws Exception{
         if(!ready){return;}
         ready=false;
         List<String> failed=new ArrayList<String>();
@@ -294,7 +309,7 @@ final class WhiteBalanceShift {
         }
         // The preset left selected last, also when only others were restored:
         // on a body with one shared pair this is the pair that remains.
-        if(last!=null&&(!order.isEmpty()||!unseen.isEmpty()||touched.contains(last)||adopted.contains(last))){
+        if(last!=null&&(restoreSelected||!order.isEmpty()||!unseen.isEmpty()||touched.contains(last)||adopted.contains(last))){
             Value target=natives.get(last);
             try{
                 driver.setWhiteBalanceShift(last,target.ab,target.gm);
