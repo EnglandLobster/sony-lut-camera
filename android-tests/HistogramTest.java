@@ -7,8 +7,8 @@ public final class HistogramTest {
     static boolean near(float a,float b){return Math.abs(a-b)<1e-4f;}
 
     public static void main(String[] args){
-        sony();malformed();bitmapRows();throttle();noData();gating();
-        System.out.println("PASS HistogramTest: Sony short[128] fold/normalise/clip, malformed input, BT.601 row sampling, 200 ms throttle, no-data shutdown, listener gating");
+        sony();malformed();bitmapRows();throttle();gating();
+        System.out.println("PASS HistogramTest: Sony short[128] fold/normalise/clip, malformed input, BT.601 row sampling, 200 ms throttle, listener gating");
     }
 
     static void sony(){
@@ -114,20 +114,6 @@ public final class HistogramTest {
         // Re-registering uses the first update at once.
         check(!g.accept(150),"still throttled");g.reset();check(g.accept(160),"reset");
         check(g.accepted()==5,"accepted count "+g.accepted());
-    }
-
-    static void noData(){
-        HistogramGate gate=new HistogramGate();
-        int limit=HistogramGate.EMPTY_FRAME_LIMIT;
-        for(int i=0;i<limit-1;i++)check(!gate.sample(false,true),"transient empty frame "+i);
-        check(!gate.sample(true,false)&&gate.valid()==1,"valid frame breaks the streak");
-        for(int i=0;i<limit-1;i++)check(!gate.sample(false,true),"new streak "+i);
-        gate.reset();
-        check(!gate.sample(false,true)&&gate.valid()==1,"re-register resets streak and keeps valid count");
-        check(!gate.sample(false,false),"malformed input does not count as an all-zero frame");
-        for(int i=0;i<limit-1;i++)check(!gate.sample(false,true),"empty series "+i);
-        check(gate.sample(false,true),"disable at the sustained empty-frame threshold");
-        check(gate.valid()==1,"only usable data counts toward valid");
     }
 
     static void gating(){

@@ -26,7 +26,6 @@ On Linux, set `JAVA_HOME` to a JDK 17 and `ANDROID_SDK` to the SDK directory; in
 ```sh
 bash scripts/build_host.sh
 python3 scripts/test_offline.py
-python3 scripts/test_pf1_jpeg.py  # 16 MP stream, strength, metadata, and fused review
 bash scripts/test_product_ui.sh
 bash scripts/test_capture_pipeline.sh  # portable flow/fault tests, 24 MiB host heap
 python3 scripts/test_store_receipt_dispatch.py --baseline-ref v0.9.0-beta.7-rc.7  # actual callback: old failure/new pass

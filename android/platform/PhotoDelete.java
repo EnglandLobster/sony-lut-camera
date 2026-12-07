@@ -28,17 +28,13 @@ final class PhotoDelete {
     }
     static int[] dcf(File jpeg)throws IOException{
         File dir=jpeg.getParentFile();
-        if(dir==null||!dir.getName().matches("[0-9]{3}[A-Z0-9_]{5}")||!jpeg.getName().toUpperCase(java.util.Locale.US).matches("[A-Z0-9_]{4}[0-9]{4}\\.JPE?G"))
+        if(dir==null||!dir.getName().matches("[0-9]{3}[A-Z0-9_]{5}")||!jpeg.getName().matches("[A-Z0-9_]{4}[0-9]{4}\\.JPG"))
             throw new IOException("照片路径无效："+jpeg.getName());
         return new int[]{Integer.parseInt(dir.getName().substring(0,3)),Integer.parseInt(jpeg.getName().substring(4,8))};
     }
     /** Deletes the photo with this JPEG's DCF number (and its RAW, if any).
      * A photo already gone from both index and card counts as deleted. */
     void delete(File jpeg)throws Exception{
-        if(Pf1JpegCapture.owns(jpeg)){
-            if(jpeg.exists()&&!jpeg.delete())throw new IOException("无法删除 "+jpeg.getName());
-            return;
-        }
         long begin=android.os.SystemClock.elapsedRealtime();int[] n=dcf(jpeg);File raw=raw(jpeg);
         long id=PhotoDeleteTarget.settle(new PhotoDeleteTarget.Lookup(){public List<Long> ids(int folder,int file)throws IOException{
             Cursor cursor=resolver.query(external,new String[]{"_id"},"dcf_folder_number="+folder+" AND dcf_file_number="+file,null,null);

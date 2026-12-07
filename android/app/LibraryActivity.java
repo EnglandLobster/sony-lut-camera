@@ -422,7 +422,7 @@ public final class LibraryActivity extends Activity {
         if(!requireReleasedCapture())return;
         // Capture never waits for an animation: land everything, stop the frame timer.
         page.finishMotion();
-        final boolean previewSupported=!CameraPlatform.nativeJpeg()&&NativePreviewCapability.available();
+        final boolean previewSupported=NativePreviewCapability.available();
         selectedId=entry.id;home.current(entry.id);
         previewEntry=entry;previewForCapture=true;fitError="";fittedPreview=null;
         runTask("正在准备 "+entry.name,new Task(){public void run()throws Exception{

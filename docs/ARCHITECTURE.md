@@ -15,14 +15,6 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 | `native/` | core/LUT、UYVY、JPEG、JNI、缓存与拟合；测试保持现有 CMake／脚本路径 |
 | `dev-connect/` | 独立测试连接 APK，自身源码、资源、测试与构建脚本 |
 
-## PF 1.x 拍摄
-
-Sony 的 `version.platform` 以硬件代次为第一段。HW=1 使用默认打开参数、原生取景和 DirectShutter。应用处理半按自动对焦，在取景会话内暂停原生自动回看。收到本会话首次明确全按取消且从未曝光时，等待停止回调后用普通单拍补拍同一按次。松手后继续等待单拍，确认超时才结束。HW≥2 继续走原有 RAW 注册、显影和保存。
-
-`Pf1JpegCapture` 在放行快门前记录 DCF 文件路径、大小和时间。写盘检测只接受一个变化的 JPEG，文件需保持稳定、尺寸符合配置并有尾部 EOI。流式编码在原目录独占创建临时文件，校验并同步后以一次重命名发布。仅成片替换原路径，＋原片以应用专用文件名另外保存，＋RAW 使用相机的 RAW+JPEG 格式并替换 JPEG。相册通过同一照片记录关联成片与原片。失败保留原片，退出等待本次写盘与相机交还。
-
-`Native.fileWithReview` 复用 .cube／二进制缓存与完整 3D LUT。强度按 RGB 通道混合，正式拍摄使用完整强度。保留 EXIF（含方向与 MakerNote）、ICC 和通用 APP 数据，重做可安全替换的 EXIF 缩略图，移除指向原文件附图的 MPF 索引。原色与调色回看图直接取自扫描行。日志记录 `pf1_native_capture` 和 `pf1_native_fallback`。
-
 ## LUT 分组与收藏
 
 首页（方案 C）是三栏：左栏分组、中栏当前分组的 LUT、右栏参考照片和信息卡。焦点规则在 `LibraryHome`（`android/ui/`，纯 Java）：三个焦点栏 `CATEGORIES`／`LIST`／`ACTIONS`（右栏，高亮 LUT 的操作，`actions()` 给出 收藏、取景方式，非内置再加删除；内置 id 由 `fixed()` 传入），`key()`／`dial()`／`tapCategory()`／`tapLut()`／`tapPreview()`／`tapAction()` 返回 `NONE`／`MOVED`／`CAPTURE`／`FAVORITE`／`PREVIEW`／`DELETE`，`LibraryActivity.homeResult` 据此重绘、请求参考图、进入拍摄或执行该 LUT 的操作；BACK（MENU）在 `ACTIONS` 时回到列表，否则由活动打开应用设置（`LibraryHome.SETTINGS`，只含全局项）；`open()` 打开时回到「全部」并高亮当前 LUT，`update()` 在收藏／删除后保留分组（空了回「全部」），`reveal()` 在导入、拍摄返回、相册半按时把目标 LUT 显示出来。列宽、行位置和触屏命中都在 `LibraryHome.Layout`，绘制在 `CameraPage.drawHome`（`CameraPage.Home` 是一次绘制所需的数据，其他页面为 null，仍用原来的单栏布局）。测试 `android-tests/LibraryHomeTest.java`（主机与 API10）。`LutCategories`（`android/storage/`，纯 Java）由三份数据算出分组：`CATALOG.JSN` 里内置 LUT 的 `group`（`BuiltinLuts` 读取，`LutCategories.builtinGroup` 校验：空值归「预装」，「全部／常用／收藏／自定义」保留）、收藏和最近使用。顺序是 全部、常用、收藏、内置分组（按清单出现顺序，目前是 胶片、仿机型）、自定义（不在清单里的条目，即用户导入）；没有 LUT 的分组不出现，全部总在。常用按最近使用排在前，其余保持 LUT 库的名称顺序。

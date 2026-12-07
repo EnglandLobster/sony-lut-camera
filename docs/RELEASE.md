@@ -1,39 +1,3 @@
-# v0.12.1-beta.6 测试包
-
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.6/SonyLutCamera-v0.12.1-beta.6.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.6) · [安装教程](USER_GUIDE.md)
-
-code142，预发行测试包。正式版为 [v0.12.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)。
-
-- NEX-5R／5T／6 改用相机原生快门。直接按快门即可拍照，应用自动为全尺寸成片套用完整 3D LUT，无需额外设置。
-- 进入拍摄页无需等待快门切换。选择「＋原片」时仍可另存原片，成片保留原有 EXIF，缩略图与成片色彩一致。
-- 修复 NEX 的「广域」对焦选项。其他 24 款机型沿用原有拍摄流程。
-
-签名与 v0.12.0 相同，可覆盖安装。NEX 真机拍摄仍待机主回传验证。
-
-# v0.12.1-beta.5 测试包
-
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.5/SonyLutCamera-v0.12.1-beta.5.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.5) · [安装教程](USER_GUIDE.md)
-
-code141，预发行测试包。正式版为 [v0.12.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)。
-
-- NEX-5R／5T／6 所用的 PF 1.x 平台按 Sony Picture Effect+ 的方式打开相机和启动直通快门：设好取景与保存介质，拍摄期间把相机自带的照片检视时间设为 0，退出时恢复。
-- 自动兼容快门：本机身还没拍出过照片、首次真实全按就被相机取消时，应用在后台改用软件快门并提示「已自动切换兼容快门，请再按一次」。选择按应用版本和相机固件记住；升级任一项后重新尝试直通快门。没有新菜单或开关。
-- 其他 24 款机型的快门调用不变。SD 日志记录快门方式、切换过程、快门锁调用和对焦结果。
-
-主机测试、Release 构建和 API 10 模拟器门禁通过。安装包和 v0.12.0 使用同一签名。NEX 真机的直通快门、自动切换和成片保存仍待机主回传验证。
-
-# v0.12.1-beta.4 测试包
-
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.4/SonyLutCamera-v0.12.1-beta.4.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.4) · [安装教程](USER_GUIDE.md)
-
-code140，预发行测试包。正式版为 [v0.12.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)。
-
-- NEX-5R／5T／6 所用的 PF 1.x 平台在直通取景时由应用发起半按 AF，直接全按时补发一次。手动对焦沿用机身设置。
-- 退出时异步等直通快门停止，有确认才解锁再释放相机。SD 日志汇总每拍的对焦状态，未合焦时给出具体的取消提示。
-- 实时直方图连续 10 次采到全零后在本次会话停用，照片回看和相册直方图继续使用。
-
-主机测试、Release 构建和 API 10 模拟器三套门禁通过。安装包和 v0.12.0 使用同一签名。NEX 真机的合焦、成片保存以及退出后的原生快门仍待验证。[快门兼容性说明](compatibility/README.md#直通快门与自动对焦)
-
 # v0.12.1-beta.3 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.3/SonyLutCamera-v0.12.1-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.3) · [安装教程](USER_GUIDE.md)

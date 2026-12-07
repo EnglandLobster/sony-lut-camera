@@ -45,7 +45,6 @@ public final class CaptureSetupTest {
         d.values.put("drive-mode","single");d.values.put("storage-fmt","jpeg");d.values.put("picture-size","6000x4000");
         d.values.remove("picture-size-values");setup.open();setup.close();check(d.writes==writes,"already-correct session untouched");
         contextualFormatRecovery();
-        nativeRawJpegQuality();
         File sd=Files.createTempDirectory("capture-diagnostics-").toFile();
         try{
             CaptureDiagnostics report=new CaptureDiagnostics(sd);report.append("platform memory=unknown");report.append("camera_open_begin");report.failure(new IOException("unsupported camera"));
@@ -55,17 +54,6 @@ public final class CaptureSetupTest {
             new CaptureDiagnostics(sd).append("new attempt");check(new String(Files.readAllBytes(file.toPath()),"UTF-8").equals("new attempt\n"),"attempt reset");
         }finally{delete(sd);}
         System.out.println("PASS capture startup: inherited RAW/burst/size, rollback on partial writes and readback mismatch, unsupported settings, bounded persistent diagnostics");
-    }
-    private static void nativeRawJpegQuality()throws Exception{
-        Driver d=new Driver();
-        d.values.put("storage-fmt","jpeg");
-        d.values.put("jpeg-quality-values","25,50,95");
-        Map<String,String> baseline=d.read();
-        CaptureSetup nativeShot=new CaptureSetup(d,new CaptureGeometry(6000,4000),null,true);
-        nativeShot.open(true,null,CaptureSetup.RAW_JPEG);
-        check(nativeShot.configureQuality(false).actual.equals("95"),"native RAW+JPEG quality tier applied");
-        nativeShot.close();
-        check(d.read().equals(baseline)&&nativeShot.restoredQuality(),"native RAW+JPEG quality and format restored");
     }
     private static void contextualFormatRecovery() throws Exception {
         final CaptureSetup.Recovery[] record = new CaptureSetup.Recovery[1];
