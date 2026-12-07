@@ -39,6 +39,7 @@ final class ManualExposure {
         "fluorescent-warmwhite","warm-fluorescent","fluorescent-coolwhite","fluorescent-daywhite","fluorescent-daylight",
         "flash","underwater-auto"};
 
+    private boolean kelvinAvailable;
     private final Driver driver;
     private final Log log;
     private Map<String,String> original,last;
@@ -416,9 +417,11 @@ final class ManualExposure {
         }
         java.util.Collections.sort(isoValues);
     }
+    void whiteBalanceKelvin(boolean available){kelvinAvailable=available;}
     private void parseWhiteBalance(Map<String,String> p){
         wbValues.clear();String values=p.get("whitebalance-values");
         for(String preset:WB_PRESETS)if(listed(values,preset))wbValues.add(preset);
+        if(kelvinAvailable&&WhiteBalanceKelvin.advertised(p))wbValues.add(WhiteBalanceKelvin.MODE);
         // A custom or colour-temperature setting stays selectable as itself.
         String current=p.get("whitebalance");
         if(current!=null&&!wbValues.contains(current))wbValues.add(current);

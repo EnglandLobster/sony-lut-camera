@@ -12,6 +12,7 @@ public final class ViewfinderControlsTest {
     static final ManualExposure.Mode P=ManualExposure.Mode.P,A=ManualExposure.Mode.A,S=ManualExposure.Mode.S,M=ManualExposure.Mode.M;
 
     static class Host implements ViewfinderControls.Host {
+        public void kelvinMoved(){changed();}
         int changed,wb,moved,soon,settled,grids,histograms;String hint="";String failure;CompositionGrid grid;Boolean histogram;
         /** The Activity's looper: 1 = flush after the input pause, 2 = flush
          * after the next frame, 0 = nothing scheduled. Without hold every key

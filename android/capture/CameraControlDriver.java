@@ -10,7 +10,7 @@ import java.util.Map;
  * thread that owns the preview session, so a full-parameter write can never
  * interleave with a preview matrix write. Exact values are verified by the
  * pure session classes; this driver only chooses Sony's write path. */
-final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver,ExposureOptions.Driver,CaptureBaseLook.Driver {
+final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver,WhiteBalanceKelvin.Driver,ExposureOptions.Driver,CaptureBaseLook.Driver {
     private final Object cameraEx;
     private final Camera camera;
     private final CameraExposureDriver parameters;
@@ -72,6 +72,54 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
             m.getClass().getMethod("setISOSensitivity",int.class).invoke(m,Integer.valueOf(iso));
         }});
     }
+    /** The PMCA modifier getters expose the same firmware keys on bodies
+     * whose flatten() output omits one of them. No probe performs a write. */
+    public Map<String,String> readKelvin(){
+        Map<String,String> values=read();
+        if(!WhiteBalanceKelvin.advertised(values))return values;
+        if(WhiteBalanceKelvin.probe(values)!=null&&WhiteBalanceKelvin.number(values.get(WhiteBalanceKelvin.KEY))>0)return values;
+        try{
+            Object modifier=cameraEx.getClass().getMethod("createParametersModifier",Camera.Parameters.class)
+                .invoke(cameraEx,camera.getParameters());
+            readTemperature(modifier,values,WhiteBalanceKelvin.MIN,"getMinColorTemperatureForWhiteBalance");
+            readTemperature(modifier,values,WhiteBalanceKelvin.MAX,"getMaxColorTemperatureForWhiteBalance");
+            readTemperature(modifier,values,WhiteBalanceKelvin.KEY,"getColorTemperatureForWhiteBalance");
+        }catch(Exception ignored){/* Raw keys are sufficient on other bodies. */}
+        return values;
+    }
+    private static void readTemperature(Object modifier,Map<String,String> values,String key,String getter){
+        if(WhiteBalanceKelvin.number(values.get(key))>0)return;
+        try{
+            int value=((Number)modifier.getClass().getMethod(getter).invoke(modifier)).intValue();
+            if(value>0)values.put(key,Integer.toString(value));
+        }catch(Exception ignored){/* An absent getter contributes no capability. */}
+    }
+
+    public Map<String,String> setWhiteBalanceKelvin(final int kelvin,final Map<String,String> desired)throws Exception{
+        return writeTemperature(kelvin,desired.get(WhiteBalanceShift.LB),desired.get(WhiteBalanceShift.CC));
+    }
+    private Map<String,String> writeTemperature(final int kelvin,final String ab,final String gm)throws Exception{
+        final Map<String,String> keys=one(WhiteBalanceKelvin.KEY,Integer.toString(kelvin));
+        if(ab!=null)keys.put(WhiteBalanceShift.LB,ab);
+        if(gm!=null)keys.put(WhiteBalanceShift.CC,gm);
+        try{
+            modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+                // Sony's detail write leaves the already active preset in
+                // place. Include both axes in the same transaction.
+                m.getClass().getMethod("setColorTemperatureForWhiteBalance",int.class).invoke(m,Integer.valueOf(kelvin));
+                if(ab!=null)p.set(WhiteBalanceShift.LB,ab);
+                if(gm!=null)p.set(WhiteBalanceShift.CC,gm);
+            }});
+            Map<String,String> after=readKelvin();
+            if(WhiteBalanceKelvin.MODE.equals(after.get(WhiteBalanceShift.WB))
+                &&WhiteBalanceKelvin.number(after.get(WhiteBalanceKelvin.KEY))==kelvin
+                &&WhiteBalanceKelvin.sameShift(keys,after))return after;
+        }catch(Exception e){android.util.Log.w("LutControls","wb_kelvin_modifier "+root(e));}
+        keys.put(WhiteBalanceShift.WB,WhiteBalanceKelvin.MODE);
+        write(keys);
+        return readKelvin();
+    }
+
     /** Full-parameter write first, as for ISO; then Sony's own path, an empty
      * Parameters object with ParametersModifier.setLightBalanceForWhiteBalance
      * and setColorCompensationForWhiteBalance (WhiteBalanceController.setValue

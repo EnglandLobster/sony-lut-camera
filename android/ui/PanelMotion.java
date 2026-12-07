@@ -63,6 +63,10 @@ final class PanelMotion {
             rowsTop=top+ROWS_TOP;rowsBottom=rowsTop+visible*ROW_PITCH;
             return this;
         }
+        void kelvin(float pageWidth){
+            list(pageWidth,0,false);
+            card(pageWidth,170);
+        }
         /** The white balance shift grid of columns by rows cells. */
         Layout grid(float pageWidth,int columns,int rows,boolean hint){
             float width=Math.min(WIDTH,pageWidth-2*MARGIN);

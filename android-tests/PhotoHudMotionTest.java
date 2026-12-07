@@ -289,6 +289,38 @@ public final class PhotoHudMotionTest {
         f.bitmap.recycle();runs++;
     }
 
+    static void kelvinCard(final int width)throws Exception{
+        PhotoHud on=live(true),off=live(false);
+        on.layout(0,0,width,480);off.layout(0,0,width,480);
+        Frames f=new Frames(width,480);
+        Frames reference=new Frames(width,480);
+        final WhiteBalanceKelvin.Range range=new WhiteBalanceKelvin.Range(2500,9900,100);
+        play("kelvin-enter-"+width,f,on,off,new Scene(){public void apply(PhotoHud h){
+            h.kelvinRange=range;h.kelvinValue=2500;h.liveKelvin=true;
+            h.kelvinPanelText=h.liveWhiteBalance="2500K";h.liveWhiteBalanceShift="A1 G1";
+            h.panelHint="↑↓／拨轮调节 · → 偏移";
+        }},1000,true);
+        int[] before=pixels(f.bitmap);
+        Rect dirty=new Rect();
+        check(on.kelvinDirty(dirty)&&dirty.left>width/3&&dirty.bottom<300,"Kelvin card has a local dirty rectangle");
+        on.takeFrameAllocations();
+        for(int i=1;i<=74;i++){
+            on.kelvinValue=2500+i*100;on.kelvinPanelText=on.liveWhiteBalance=on.kelvinValue+"K";
+            on.testClock=1300+i;
+            f.canvas.save();f.canvas.clipRect(dirty);f.canvas.drawColor(0,PorterDuff.Mode.CLEAR);on.draw(f.canvas);f.canvas.restore();
+        }
+        check(on.takeFrameAllocations()==0,"74 consecutive Kelvin redraws allocate nothing inside onDraw");
+        off.kelvinValue=9900;off.kelvinPanelText="9900K";
+        // The card clip intentionally leaves the separate top readout unchanged.
+        reference.full(off,1400);
+        int[] after=pixels(f.bitmap);
+        check(differing(before,after)>0&&differing(after,pixels(reference.bitmap))==0,"partial detents draw the exact final slider");
+        on.liveWhiteBalance="9900K";off.liveWhiteBalance="9900K";
+        f.full(on,1500);reference.full(off,1500);
+        check(differing(pixels(f.bitmap),pixels(reference.bitmap))==0,"9900K and both shift labels render with the final slider");
+        f.bitmap.recycle();reference.bitmap.recycle();
+    }
+
     public static void main(String[] args){
         // An uncaught error in app_process ends in SIGKILL without a message: report it here.
         try{run(args);}catch(Throwable e){e.printStackTrace(System.out);System.out.println("FAIL_PHOTO_HUD_MOTION "+e);System.out.flush();System.exit(1);}
@@ -309,8 +341,9 @@ public final class PhotoHudMotionTest {
             reviewAndGallery(width);
             zoomBar(width);
             enlargedReview(width);
+            kelvinCard(width);
         }
         System.out.println("PASS_PHOTO_HUD_MOTION animated runs="+runs+" partial frames="+partialFrames
-            +": 0 allocations in animation frames, settled pictures identical to motion off at 640 and 720, finishMotion / unsteady / mode change land at once; zoom bar redraws its own box with 0 allocations; enlarged review reuses its Path");
+            +": 0 allocations in animation frames, settled pictures identical to motion off at 640 and 720, finishMotion / unsteady / mode change land at once; zoom bar redraws its own box with 0 allocations; enlarged review reuses its Path; 74 Kelvin detents render locally with 0 allocations");
     }
 }

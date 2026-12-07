@@ -93,6 +93,23 @@ final class PhotoHud extends View {
     /** White balance shift grid {ab, gm, abMin, abMax, gmMin, gmMax} while it
      * is open, drawn in place of the list; null otherwise. */
     int[] shiftGrid;
+    boolean liveKelvin;
+    WhiteBalanceKelvin.Range kelvinRange;
+    int kelvinValue;
+    String kelvinPanelText="";
+    private final Rect kelvinDirty=new Rect(),kelvinReadoutDirty=new Rect();
+
+    /** A detent only changes the card's value/marker and the WB readout. */
+    void kelvinChanged(){
+        if(kelvinDirty.isEmpty()){invalidate();return;}
+        invalidate(kelvinDirty);
+        if(liveInfoVisible)invalidate(kelvinReadoutDirty);
+    }
+    boolean kelvinDirty(Rect out){
+        if(kelvinDirty.isEmpty())return false;
+        out.set(kelvinDirty);
+        return true;
+    }
     /** Viewfinder list: ISO/WB choices or focus settings. Null when closed. */
     String panelTitle;String[] panelRows,panelValues;int panelSelected;String panelHint="";
     /** Gallery only: the panel also draws outside live view (delete confirmation). */
@@ -479,6 +496,25 @@ final class PhotoHud extends View {
         if(hintText.length()>0)text(c,hintText,l.left+16,l.bottom-12,14,CameraPage.MUTED);
         card=false;cardAlpha=255;c.restore();
     }
+    private void kelvinPanel(Canvas c){
+        PanelMotion.Layout l=layout;
+        c.save();c.translate(motion.enterShift(),0);
+        card=true;cardAlpha=motion.enterAlpha();
+        cardBox(c,l);
+        text(c,"色温",l.left+16,l.top+30,17,CameraPage.TEXT);
+        center(c,kelvinPanelText.length()>0?kelvinPanelText:"--",(l.left+l.right)/2,l.top+69,29,CameraPage.ACCENT);
+        float left=l.left+18,right=l.right-18,y=l.top+91;
+        p.setColor(faded(CameraPage.LINE));c.drawRect(left,y-1,right,y+1,p);
+        if(kelvinValue>0){
+            float fraction=(kelvinValue-kelvinRange.min)/(float)(kelvinRange.max-kelvinRange.min);
+            p.setColor(faded(CameraPage.ACCENT));c.drawCircle(left+(right-left)*fraction,y,4,p);
+        }
+        text(c,kelvinRange.minLabel,left,y+21,14,CameraPage.MUTED);
+        right(c,kelvinRange.maxLabel,right,y+21,14,CameraPage.MUTED);
+        text(c,panelHint,l.left+16,l.bottom-35,14,CameraPage.MUTED);
+        text(c,"● 确认 · MENU 取消",l.left+16,l.bottom-13,14,CameraPage.MUTED);
+        card=false;cardAlpha=255;c.restore();
+    }
     /** Review: 原片 | LUT 成片, an amber block under the one on screen. */
     private void compareSwitch(Canvas c){
         float x=PanelMotion.TOGGLE_X,y=PanelMotion.TOGGLE_Y,bw=PanelMotion.TOGGLE_WIDTH,bh=PanelMotion.TOGGLE_HEIGHT;
@@ -506,12 +542,21 @@ final class PhotoHud extends View {
         boolean partial=c.getClipBounds(clip)&&(clip.left>0||clip.top>0||clip.right<getWidth()||clip.bottom<getHeight());
         boolean processing=mode.equals("processing"),full=processing||mode.equals("loading")||mode.equals("error"),live=mode.equals("live");
         // What this draw shows, handed to the motion: it slides from what the last draw showed.
-        boolean gridShown=live&&shiftGrid!=null,listShown=!gridShown&&panelRows!=null&&(live||reviewPanel&&!processing);
+        boolean kelvinShown=live&&kelvinRange!=null;
+        boolean gridShown=live&&shiftGrid!=null,listShown=!gridShown&&!kelvinShown&&panelRows!=null&&(live||reviewPanel&&!processing);
+        kelvinDirty.setEmpty();kelvinReadoutDirty.setEmpty();
         if(steady!=null)motion.steady(steady.steady());
         if(gridShown){
             int columns=Math.max(1,shiftGrid[3]-shiftGrid[2]+1),rows=Math.max(1,shiftGrid[5]-shiftGrid[4]+1);
             layout.grid(w,columns,rows,panelHint.length()>0);preparePanel(layout.right-layout.left);
             motion.grid(layout,panelTitle,shiftGrid[0]-shiftGrid[2],shiftGrid[1]-shiftGrid[4],now);
+        }else if(kelvinShown){
+            layout.kelvin(w);
+            motion.list(layout,"色温",0,0,0,now);
+            float sx=scale/pixelAspect;
+            kelvinDirty.set((int)((layout.left-2)*sx),(int)((layout.top-2)*scale),
+                (int)Math.ceil((layout.right+PanelMotion.ENTER_SHIFT+2)*sx),(int)Math.ceil((layout.bottom+2)*scale));
+            kelvinReadoutDirty.set((int)((w-176)*sx),(int)(36*scale),getWidth(),(int)Math.ceil(60*scale));
         }else if(listShown){
             layout.list(w,panelRows.length,panelHint.length()>0);preparePanel(layout.right-layout.left);
             motion.list(layout,panelTitle,panelSelected,PanelMotion.windowStart(panelSelected,panelRows.length),panelRows.length,now);
@@ -555,7 +600,16 @@ final class PhotoHud extends View {
                 histogram(c,liveHistogram,12,382,scale);
                 text(c,liveMode,14,34,24,CameraPage.ACCENT);
                 text(c,fit(name,w-180,18),48,31,18,CameraPage.TEXT);
-                text(c,fit(qualityLabel,w-180,16),48,55,16,CameraPage.MUTED);
+                text(c,fit(qualityLabel,w-(liveKelvin?228:180),16),48,55,16,CameraPage.MUTED);
+                if(liveKelvin){
+                    float x=w-14;
+                    if(liveWhiteBalanceShift.length()>0){
+                        right(c,liveWhiteBalanceShift,x,55,16,CameraPage.ACCENT);
+                        // right() leaves the paint at the text size it used.
+                        x-=p.measureText(liveWhiteBalanceShift)+8;
+                    }
+                    right(c,liveWhiteBalance,x,55,18,CameraPage.TEXT);
+                }
                 battery(c,w-104,17);
                 readouts();
                 float cell=w/5;
@@ -563,9 +617,11 @@ final class PhotoHud extends View {
                 center(c,fit(apertureText,cell-16,21),cell*1.5f,463,21,CameraPage.TEXT);
                 center(c,fit(liveIso.length()>0?liveIso:isoText,cell-16,21),cell*2.5f,463,21,CameraPage.TEXT);
                 center(c,fit(liveCompensation,cell-16,21),cell*3.5f,463,21,CameraPage.TEXT);
-                center(c,fit(liveWhiteBalance,cell-16,21),cell*4.5f,463,21,CameraPage.TEXT);
-                if(liveWhiteBalanceShift.length()>0)center(c,fit(liveWhiteBalanceShift,cell-16,16),cell*4.5f,438,16,CameraPage.ACCENT);
-                if(!listShown&&!gridShown&&!motion.active()&&settingsNotice.length()==0)zoomBar(c,w,now,scale);
+                if(!liveKelvin){
+                    center(c,fit(liveWhiteBalance,cell-16,21),cell*4.5f,463,21,CameraPage.TEXT);
+                    if(liveWhiteBalanceShift.length()>0)center(c,fit(liveWhiteBalanceShift,cell-16,16),cell*4.5f,438,16,CameraPage.ACCENT);
+                }
+                if(!listShown&&!gridShown&&!kelvinShown&&!motion.active()&&settingsNotice.length()==0)zoomBar(c,w,now,scale);
             }
             if(settingsNotice.length()>0){
                 wrapNotice(w-72);
@@ -573,7 +629,8 @@ final class PhotoHud extends View {
                 if(settingsNoticeFooter.length()>0)chip(c,settingsNoticeFooter,24,78+noticeCount*30,w-48,16,false);
             }
             if(writing.length()>0)chip(c,writing,w-12,64,w/2,16,true);
-            if(gridShown)shiftPanel(c);
+            if(kelvinShown)kelvinPanel(c);
+            else if(gridShown)shiftPanel(c);
             else if(listShown)panel(c);
             if(liveHint.length()>0)chip(c,liveHint,12,390,w-24,16,false);
         }else if(enlarged){

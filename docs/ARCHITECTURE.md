@@ -78,6 +78,12 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 Sony PMCA 框架（`WhiteBalanceController`）把每个预设的偏移存在应用自己的 SharedPreferences，每次切预设一起写入，说明参数层只有一组当前值；机身是否另外按预设保存不知道。所以会话记录见过的每个预设的首个读数（打开前的读数先记，作为原生预设的值），退出时恢复改过的每个预设，最后恢复退出时选中的预设，两种机身都能回到原状。`ViewfinderControls` 在任何预设或模式变化后调用 `follow()` 重新套用，再让预览基线 `rebaseWhiteBalance()`。原生记录用 `NativeSettings` 编码，键是预设名、值是 `ab/gm`。
 
+### 自定义色温
+
+`WhiteBalanceKelvin` 需要运行时报告 `color-temp` 及有效范围。读取保留 Sony 固件中的 `temperture` 拼写，并兼容 `ParametersModifier` 的获取方法。写入优先走 Sony 的空参数＋Modifier 路径，同一事务携带两个偏移轴并核对读回。提交后刷新近似预览的白平衡基线。主机模型验证连续 74 次调节从 2500K 到 9900K 只合并提交一次。
+
+原生色温、上次读回值和正在请求的值用 `NativeSettings` 编码。写相机前同步持久化这份记录及白平衡模式、偏移快照，下次进入时按读回值判定是否继承。退出时先在可调曝光档位还原原生色温，再还原模式和各预设偏移，最后校验生效的色温与恢复结果。
+
 ## 测光模式与 ISO AUTO
 
 `ExposureOptions`（纯 Java，`android/capture/`）管理测光模式、ISO AUTO 下限／上限和 ISO AUTO 最低快门。键名和方法取自固件自带的 sony.cameraex（A6300 2.01、RX100M5 2.00 的 odex，按字符串表和方法体核对，2026-12-02）：`ParametersModifier.setMeteringMode(String)` 写 `metering-mode`，`getSupportedMeteringModes` 拆 `metering-mode-values`；`setISOAutoMin(int)`／`setISOAutoMax(int)` 写 `iso-auto-min`／`iso-auto-max`，两者共用 `getSupportedISOAutoMaxMin`＝`iso-auto-max-min-values`；`setIsoAutoMinShutterSpeedMode(String)` 写 `iso-auto-min-shut-speed-mode`（fast2、fast1、auto、slow1、slow2、manual），`setIsoAutoMinShutterSpeedValue(Pair)` 写 `iso-auto-min-shut-speed-nume`（first）和 `-deno`（second），两个 `-values` 列表按序号配对。写入走 `CameraControlDriver`：先完整参数写并读回，不对再走空参数＋Modifier（Sony `MeteringController` 的写法）。
