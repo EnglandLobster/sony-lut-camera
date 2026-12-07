@@ -3,14 +3,11 @@ package io.github.englandlobster.lutcamera;
 /** Save/ownership protocol. Grading may overlap the original save, but
  * the second store requires original confirmation; a new shot requires rearm. */
 final class PreJpegGate {
-    enum State { NEW, PREVIEW, REGISTERING, DEFAULT_REGISTERED, DEFAULT_READY, CONFIGURING, INITIALIZED, READY, ARMED, NATIVE_JPEG, RAW, ORIGINAL_SAVING, ORIGINAL_CONFIRMED, SAVING, SAVED, REARMING, FAILED }
+    enum State { NEW, PREVIEW, REGISTERING, DEFAULT_REGISTERED, DEFAULT_READY, CONFIGURING, INITIALIZED, READY, ARMED, RAW, ORIGINAL_SAVING, ORIGINAL_CONFIRMED, SAVING, SAVED, REARMING, FAILED }
     private State state=State.NEW;
     private long shot;
     synchronized State state(){return state;}
     synchronized void preview(){move(State.NEW,State.PREVIEW);}
-    synchronized void nativeReady(){move(State.PREVIEW,State.READY);}
-    synchronized void nativeExposed(){move(State.ARMED,State.NATIVE_JPEG);}
-    synchronized void nativeSaved(){move(State.NATIVE_JPEG,State.SAVED);}
     synchronized void registering(){move(State.PREVIEW,State.REGISTERING);}
     synchronized void defaultRegistered(){move(State.REGISTERING,State.DEFAULT_REGISTERED);}
     synchronized void defaultUnlocked(){move(State.DEFAULT_REGISTERED,State.DEFAULT_READY);}
@@ -32,6 +29,6 @@ final class PreJpegGate {
     synchronized void savingGraded(){move(State.ORIGINAL_CONFIRMED,State.SAVING);}
     synchronized void saved(){move(State.SAVING,State.SAVED);}
     synchronized void fail(){state=State.FAILED;}
-    synchronized boolean busy(){return state==State.ARMED||state==State.NATIVE_JPEG||state==State.RAW||state==State.ORIGINAL_SAVING||state==State.ORIGINAL_CONFIRMED||state==State.SAVING;}
+    synchronized boolean busy(){return state==State.ARMED||state==State.RAW||state==State.ORIGINAL_SAVING||state==State.ORIGINAL_CONFIRMED||state==State.SAVING;}
     private void move(State from,State to){if(state!=from)throw new IllegalStateException("expected "+from+", got "+state);state=to;}
 }

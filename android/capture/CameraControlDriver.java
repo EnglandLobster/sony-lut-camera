@@ -14,11 +14,9 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
     private final Object cameraEx;
     private final Camera camera;
     private final CameraExposureDriver parameters;
-    private final boolean legacyWide;
 
-    CameraControlDriver(Object cameraEx,Camera camera){this(cameraEx,camera,false);}
-    CameraControlDriver(Object cameraEx,Camera camera,boolean legacyWide){
-        this.cameraEx=cameraEx;this.camera=camera;this.legacyWide=legacyWide;parameters=new CameraExposureDriver(camera);
+    CameraControlDriver(Object cameraEx,Camera camera){
+        this.cameraEx=cameraEx;this.camera=camera;parameters=new CameraExposureDriver(camera);
     }
     public Map<String,String> read(){return parameters.read();}
     public void write(Map<String,String> patch){parameters.write(patch);}
@@ -189,10 +187,6 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
     public void setFocusArea(final String area,final int x,final int y)throws Exception{
         final boolean flex=FocusControls.FLEX.equals(area);
         Map<String,String> before=read();
-        String wire=area;
-        String advertised=before.get("focus-area-type-values");
-        if(legacyWide&&"wide".equals(area)&&advertised!=null)
-            for(String value:advertised.split(","))if("multi".equals(value.trim())){wire="multi";break;}
         StringBuilder attempts=new StringBuilder();
         // The modifier path moved a flexible spot to -1000,-1000 on the
         // A6300; it is only tried for areas without a point.
@@ -202,14 +196,14 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
             // the point of the same write (A6300 2026-11-13); a second write
             // from inside flex-spot then takes the point.
             for(int pass=0;pass<2;pass++){
-                try{writeFocus(path,wire,x,y);}
+                try{writeFocus(path,area,x,y);}
                 catch(Exception e){
                     attempts.append(name).append('=').append(root(e)).append("; ");
                     android.util.Log.w("LutControls","focus_area_path_failed path="+name+" area="+area+" x="+x+" y="+y+" "+root(e));
                     break;
                 }
                 Map<String,String> after=read();
-                String problem=FocusControls.verify(area,x,y,before,after,legacyWide);
+                String problem=FocusControls.verify(area,x,y,before,after);
                 if(problem==null){
                     android.util.Log.i("LutControls","focus_area_committed path="+name+" pass="+pass+" area="+area+" requested="+x+","+y
                         +" actual="+after.get("focus-point-x")+","+after.get("focus-point-y"));

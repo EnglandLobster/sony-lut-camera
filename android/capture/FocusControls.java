@@ -23,22 +23,13 @@ final class FocusControls {
 
     private final Driver driver;
     private final Log log;
-    private final boolean legacyWide;
     private Map<String,String> original;
     private final List<String> areas=new ArrayList<String>();
     private String area,face;
     private boolean faceAvailable,pointAvailable,editing;
     private int x,y,editX,editY;
 
-    FocusControls(Driver driver,Log log){this(driver,log,false);}
-    FocusControls(Driver driver,Log log,boolean legacyWide){
-        this.driver=driver;this.log=log;this.legacyWide=legacyWide;
-    }
-    private static String areaName(String value,boolean legacyWide){
-        return legacyWide&&"multi".equals(value)?"wide":value;
-    }
-    private String areaName(String value){return areaName(value,legacyWide);}
-    private boolean sameArea(String first,String second){return areaName(first).equals(areaName(second));}
+    FocusControls(Driver driver,Log log){this.driver=driver;this.log=log;}
 
     static final class Memory {
         String area,face;int x=Integer.MIN_VALUE,y=Integer.MIN_VALUE;
@@ -109,10 +100,8 @@ final class FocusControls {
         List<String> adopted=NativeSettings.adopt(saved,pending,NATIVE_KEYS);
         if(!adopted.isEmpty())log("focus_native_recovered",adopted.toString());
         original=saved;
-        String actualArea=p.get("focus-area-type");
-        area=areaName(actualArea);
-        areas.clear();
-        for(String offered:areaValues(p.get("focus-area-type-values"),actualArea))areas.add(areaName(offered));
+        area=p.get("focus-area-type");
+        areas.clear();areas.addAll(areaValues(p.get("focus-area-type-values"),area));
         if(area!=null&&!areas.contains(area))areas.add(0,area);
         pointAvailable=areas.contains(FLEX)&&p.get("focus-point-x")!=null&&p.get("focus-point-y")!=null;
         x=clamp(number(p.get("focus-point-x")));y=clamp(number(p.get("focus-point-y")));
@@ -122,11 +111,10 @@ final class FocusControls {
         List<String> skipped=new ArrayList<String>();
         if(remembered.face!=null&&faceAvailable&&!remembered.face.equals(face))
             try{setFace("auto".equals(remembered.face));}catch(Exception e){skipped.add("face");log("focus_restore_skipped","face "+e);}
-        String preferred=areaName(remembered.area);
-        if(preferred!=null&&areas.contains(preferred)&&!preferred.equals(area))
+        if(remembered.area!=null&&areas.contains(remembered.area)&&!remembered.area.equals(area))
             try{
-                if(FLEX.equals(preferred)&&remembered.x!=Integer.MIN_VALUE){x=remembered.x;y=remembered.y;}
-                setArea(preferred);
+                if(FLEX.equals(remembered.area)&&remembered.x!=Integer.MIN_VALUE){x=remembered.x;y=remembered.y;}
+                setArea(remembered.area);
             }catch(Exception e){skipped.add("area");log("focus_restore_skipped","area "+e);}
         else if(FLEX.equals(area)&&pointAvailable&&remembered.x!=Integer.MIN_VALUE&&(remembered.x!=x||remembered.y!=y))
             try{commit(FLEX,remembered.x,remembered.y);}catch(Exception e){skipped.add("point");log("focus_restore_skipped","point "+e);}
@@ -158,8 +146,8 @@ final class FocusControls {
             // Keep the camera's real point, not a remembered one that was
             // never applied.
             if(now!=null&&pointAvailable){x=clamp(number(now.get("focus-point-x")));y=clamp(number(now.get("focus-point-y")));}
-            if(sameArea(value,actual)){
-                area=areaName(actual);
+            if(value.equals(actual)){
+                area=actual;
                 log("focus_area_point_unapplied",value+" "+root(e));
                 throw new IOException("对焦区域已切换，对焦点未更新");
             }
@@ -181,7 +169,7 @@ final class FocusControls {
         Map<String,String> before=driver.read();
         driver.setFocusArea(value,px,py);
         Map<String,String> p=driver.read();
-        String problem=verify(value,px,py,before,p,legacyWide);
+        String problem=verify(value,px,py,before,p);
         if(problem!=null)throw new IOException(problem);
         if(FLEX.equals(value)){x=clamp(number(p.get("focus-point-x")));y=clamp(number(p.get("focus-point-y")));}
         area=value;
@@ -193,11 +181,8 @@ final class FocusControls {
      * it. A point that stayed where it was on every requested axis was not
      * written. */
     static String verify(String area,int px,int py,Map<String,String> before,Map<String,String> after){
-        return verify(area,px,py,before,after,false);
-    }
-    static String verify(String area,int px,int py,Map<String,String> before,Map<String,String> after,boolean legacyWide){
         String actual=after.get("focus-area-type");
-        if(!areaName(area,legacyWide).equals(areaName(actual,legacyWide)))return "focus area readback "+actual+" expected "+area;
+        if(!area.equals(actual))return "focus area readback "+actual+" expected "+area;
         if(!FLEX.equals(area))return null;
         int bx=number(before.get("focus-point-x")),by=number(before.get("focus-point-y"));
         int ax=number(after.get("focus-point-x")),ay=number(after.get("focus-point-y"));
@@ -267,7 +252,7 @@ final class FocusControls {
         String savedArea=saved.get("focus-area-type");
         boolean pointChanged=saved.get("focus-point-x")!=null&&(!saved.get("focus-point-x").equals(now.get("focus-point-x"))
             ||!saved.get("focus-point-y").equals(now.get("focus-point-y")));
-        if(savedArea!=null&&(!sameArea(savedArea,now.get("focus-area-type"))||pointChanged)){
+        if(savedArea!=null&&(!savedArea.equals(now.get("focus-area-type"))||pointChanged)){
             int sx=number(saved.get("focus-point-x")),sy=number(saved.get("focus-point-y"));
             // Sony keeps the flexible-spot point while another area is active;
             // put it back first so the native camera's next flexible spot is
@@ -276,7 +261,7 @@ final class FocusControls {
                 try{driver.setFocusArea(FLEX,sx,sy);}catch(Exception e){log("focus_point_restore_skipped",root(e).toString());}
             driver.setFocusArea(savedArea,sx,sy);
             Map<String,String> after=driver.read();
-            if(!sameArea(savedArea,after.get("focus-area-type")))differs.append("focus-area-type ");
+            if(!savedArea.equals(after.get("focus-area-type")))differs.append("focus-area-type ");
             log("focus_close","area="+after.get("focus-area-type")+" point="+after.get("focus-point-x")+","+after.get("focus-point-y")
                 +" saved="+savedArea+" "+sx+","+sy);
         }

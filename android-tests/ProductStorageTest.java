@@ -97,12 +97,6 @@ public final class ProductStorageTest {
             write(cache,"format=1\ndcim="+new File(sd,"DCIM").getCanonicalPath()+"\ncount=1\n0.id=PAAAAAAA.JSN\n0.grid=1\n0.time=1\n0.display=1\n0.ready=1\n0.graded="+same.getCanonicalPath()+"\n");
             require(catalog.list().size()==grown.size(),"index with a path outside DCIM ignored");
             fresh.delete();require(catalog.list().size()==indexed.size()&&catalog.pruned==1,"photo deleted after indexing is dropped");
-            File nexOriginal=new File(dcim,"DSC00005.JPEG"),nexGrade=new File(dcim,"L123ABCL.JPG");
-            write(nexOriginal,"native JPEG");write(nexGrade,"graded JPEG");
-            PhotoCatalog.Pair nex=catalog.save(nexOriginal,nexGrade,"PF1",33,2000,2400);
-            List<PhotoCatalog.Pair> withNative=new PhotoCatalog(history,sd).list();
-            require(withNative.get(0).id.equals(nex.id)&&withNative.get(0).original.equals(nexOriginal.getCanonicalFile())
-                &&withNative.get(0).graded.equals(nexGrade.getCanonicalFile()),"PF1 pair is listed by camera shot order with its original");
             System.out.println("PASS product storage: exact-byte import, title/grid, dedup, failed/interrupted imports, source containment, independent pair and graded-only history, missing-photo pruning, receipt removal, derived index, checksummed journal");
         }finally{delete(root);}
     }

@@ -9,7 +9,6 @@ import java.util.Map;
 final class CaptureSetup {
     private static final String STORAGE = "storage-fmt";
     private static final String JPEG = "jpeg";
-    static final String RAW_JPEG = "rawjpeg";
     private static final String DRIVE = "drive-mode";
     private static final String SIZE = "picture-size";
     private static final String QUALITY = CaptureJpegQuality.KEY;
@@ -42,7 +41,6 @@ final class CaptureSetup {
     private final ParameterDriver driver;
     private final CaptureGeometry geometry;
     private final Journal journal;
-    private final boolean nativeJpegCapture;
     private final Map<String,String> required = new LinkedHashMap<String,String>();
     private Map<String,String> original;
     private Map<String,String> left;
@@ -64,14 +62,9 @@ final class CaptureSetup {
     }
 
     CaptureSetup(ParameterDriver driver, CaptureGeometry geometry, Journal journal) {
-        this(driver,geometry,journal,false);
-    }
-
-    CaptureSetup(ParameterDriver driver,CaptureGeometry geometry,Journal journal,boolean nativeJpegCapture) {
         this.driver = driver;
         this.geometry = geometry;
         this.journal = journal;
-        this.nativeJpegCapture = nativeJpegCapture;
     }
 
     void open() throws Exception {
@@ -79,10 +72,6 @@ final class CaptureSetup {
     }
 
     void open(boolean normalize, Recovery pending) throws Exception {
-        open(normalize,pending,JPEG);
-    }
-
-    void open(boolean normalize, Recovery pending,String storage) throws Exception {
         if (original != null) throw new IllegalStateException("capture settings already opened");
         Map<String,String> current = driver.read();
         if (pending != null) current = recover(current, pending);
@@ -91,7 +80,7 @@ final class CaptureSetup {
             throw new IOException("capture HDR enabled: hdr-mode=" + hdr + " picture-effect=" + effect);
 
         required.put(DRIVE, "single");
-        required.put(STORAGE, storage);
+        required.put(STORAGE, JPEG);
         required.put(SIZE, geometry.toString());
         if (normalize) {
             for (Map.Entry<String,String> setting : required.entrySet()) {
@@ -113,7 +102,7 @@ final class CaptureSetup {
             write(current, patch, false);
             verify(driver.read(), required, "capture setting rejected: ");
         } catch (Exception error) {
-            throw new IOException("capture settings single/"+(JPEG.equals(storage)?"JPEG":"RAW+JPEG")+"/"+geometry+" failed",error);
+            throw new IOException("capture settings single/JPEG/" + geometry + " failed", error);
         }
     }
 
@@ -251,7 +240,7 @@ final class CaptureSetup {
         }
         verify(current, format, "capture restore differs: ");
         String nativeQuality = original.get(QUALITY);
-        if (!same(nativeQuality, current.get(QUALITY)) && jpegContext(current.get(STORAGE))
+        if (!same(nativeQuality, current.get(QUALITY)) && JPEG.equals(current.get(STORAGE))
                 && current.containsKey(QUALITY)
                 && new CaptureJpegQuality(current, nativeQuality, "restoring", true).canRestore(nativeQuality)) {
             write(current, single(QUALITY, nativeQuality), false);
@@ -271,13 +260,8 @@ final class CaptureSetup {
         return restoredQuality;
     }
 
-    private boolean jpegContext(String storage) {
-        return JPEG.equals(storage)||(nativeJpegCapture&&RAW_JPEG.equals(storage));
-    }
-
     private void restoreJpeg(Map<String,String> current) throws Exception {
-        String storage=current.get(STORAGE);
-        if (!jpegContext(storage))
+        if (!JPEG.equals(current.get(STORAGE)))
             throw new IOException("JPEG quality restore needs the original JPEG context");
         String expected = jpegOriginal;
         if (!expected.equals(current.get(QUALITY))) {
@@ -290,7 +274,7 @@ final class CaptureSetup {
                 rejected = error;
             }
             current = driver.read();
-            if (!storage.equals(current.get(STORAGE)) || !expected.equals(current.get(QUALITY)))
+            if (!JPEG.equals(current.get(STORAGE)) || !expected.equals(current.get(QUALITY)))
                 throw new IOException("JPEG quality restore differs: expected=" + expected + " actual=" + current.get(QUALITY), rejected);
         }
         restoredQuality = true;
@@ -322,7 +306,7 @@ final class CaptureSetup {
 
     private void settle(Map<String,String> current) {
         // A temporarily unreadable value cannot supersede the last recovery state.
-        if (jpegOriginal != null && jpegContext(current.get(STORAGE)) && current.get(QUALITY) == null) return;
+        if (jpegOriginal != null && JPEG.equals(current.get(STORAGE)) && current.get(QUALITY) == null) return;
         left = snapshot(current);
         save(left, null);
     }
@@ -341,11 +325,11 @@ final class CaptureSetup {
         journalActive = false;
     }
 
-    private boolean awaitingQuality(Map<String,String> now, Recovery recovery) {
+    private static boolean awaitingQuality(Map<String,String> now, Recovery recovery) {
         if (now.containsKey(QUALITY)) return false;
         for (Map<String,String> state : Arrays.asList(recovery.left, recovery.requested)) {
             if (sameMode(now, state) && (state.containsKey(QUALITY) ||
-                    (recovery.jpegOriginal != null && jpegContext(now.get(STORAGE)))))
+                    (recovery.jpegOriginal != null && JPEG.equals(now.get(STORAGE)))))
                 return true;
         }
         return false;

@@ -30,31 +30,7 @@ public final class ViewfinderControlsTest {
         public void histogramChanged(boolean enabled){histograms++;histogram=Boolean.valueOf(enabled);}
     }
 
-    private static void legacyWide()throws Exception{
-        ManualExposureTest.Camera sony=new ManualExposureTest.Camera("manual-exposure"){
-            @Override public void setFocusArea(String area,int x,int y){
-                super.setFocusArea("wide".equals(area)?"multi":area,x,y);
-            }
-        };
-        sony.values.put("focus-area-type-values","wide,multi,center");
-        sony.values.put("focus-area-type","center");
-        FocusControls pf1=new FocusControls(sony,null,true);
-        pf1.open(new FocusControls.Memory());
-        check(pf1.areas().equals(Arrays.asList("wide","center")),"PF1 shows one Wide choice");
-        pf1.setArea("wide");
-        check(pf1.area().equals("wide")&&sony.values.get("focus-area-type").equals("multi"),"PF1 accepts multi readback");
-        pf1.close();
-        check(sony.values.get("focus-area-type").equals("center"),"PF1 restores native focus area");
-        FocusControls current=new FocusControls(sony,null);
-        current.open(new FocusControls.Memory());
-        try{current.setArea("wide");throw new AssertionError("newer bodies retain exact readback");}
-        catch(java.io.IOException expected){check(!current.areas().contains("wide"),"existing rejected-area behavior");}
-        current.close();
-        System.out.println("PASS_PF1_WIDE_ALIAS");
-    }
-
     public static void main(String[] args)throws Exception{
-        legacyWide();
         // Codes recorded on the A6300 (2026-11-12): top dial 525/526, control wheel 528/529.
         check(ControlLayout.input(525)==D1&&ControlLayout.direction(525)==1&&ControlLayout.direction(526)==-1,"DIAL1");
         check(ControlLayout.input(528)==D2&&ControlLayout.direction(528)==1&&ControlLayout.direction(529)==-1,"DIAL2");

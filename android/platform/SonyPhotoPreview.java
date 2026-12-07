@@ -29,9 +29,8 @@ final class SonyPhotoPreview {
     private final Method screenNail,imageInfo;
     /** False over an open camera: Sony's screen-nail decode fails there. */
     private final boolean screenNails;
-    SonyPhotoPreview(final Context context,boolean screenNails,boolean fileOnly)throws Exception{
-        this.screenNails=screenNails&&!fileOnly;
-        if(fileOnly){index=null;screenNail=null;imageInfo=null;return;}
+    SonyPhotoPreview(final Context context,boolean screenNails)throws Exception{
+        this.screenNails=screenNails;
         Class<?> media=Class.forName("com.sony.scalar.provider.AvindexStore$Images$Media");
         final Uri external=(Uri)media.getField("EXTERNAL_CONTENT_URI").get(null);
         imageInfo=media.getMethod("getImageInfo",String.class);
@@ -57,7 +56,7 @@ final class SonyPhotoPreview {
                 +" decode_ms="+(decoded-read)+" rotate_ms="+(SystemClock.elapsedRealtime()-decoded)+" orientation="+embedded.orientation);
             return result;
         }
-        if(!screenNails||Pf1JpegCapture.owns(file)){
+        if(!screenNails){
             // No embedded preview and no Sony decoder: subsample the photo itself.
             BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
             BitmapFactory.decodeFile(file.getPath(),options);

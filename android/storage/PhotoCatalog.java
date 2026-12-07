@@ -15,12 +15,11 @@ final class PhotoCatalog {
         Pair(String id,String lut,int grid,long time,long displayMs,long readyMs,File original,File graded){
             this.id=id;this.lut=lut;this.grid=grid;this.time=time;this.displayMs=displayMs;this.readyMs=readyMs;this.original=original;this.graded=graded;
         }
-        String orderPath(){return (original!=null&&Pf1JpegCapture.owns(graded)?original:graded).getPath();}
     }
     /** Compiled once; String.matches compiles a pattern on every call. Reading
      * the index of 192 receipts took 0.7 s on the A6300 2.01 (2026-11-22). */
     private static final java.util.regex.Pattern RECEIPT=java.util.regex.Pattern.compile("P[0-9A-F]{7}\\.JSN"),
-        PHOTO=java.util.regex.Pattern.compile("[A-Z0-9_]{1,8}\\.JPE?G",java.util.regex.Pattern.CASE_INSENSITIVE);
+        PHOTO=java.util.regex.Pattern.compile("[A-Z0-9_]{1,8}\\.JPG");
     private final File root,dcim;
     PhotoCatalog(File root,File sd)throws IOException {this.root=root;dcim=new File(sd,"DCIM").getCanonicalFile();
         // Sony FuFsys reports an empty directory as an enumeration error.
@@ -108,7 +107,7 @@ final class PhotoCatalog {
         if(parsed>0||journal.size()>=COMPACT_AT||cached.size()-keep.size()>=COMPACT_AT||(journalFile&&journal.isEmpty())){
             try{writeCache(keep);wrote=true;new File(root,JOURNAL).delete();}catch(IOException e){new File(root,CACHE).delete();}
         }
-        Collections.sort(pairs,new Comparator<Pair>(){public int compare(Pair a,Pair b){return b.orderPath().compareTo(a.orderPath());}});
+        Collections.sort(pairs,new Comparator<Pair>(){public int compare(Pair a,Pair b){return b.graded.getPath().compareTo(a.graded.getPath());}});
         timing="receipts="+keep.size()+" indexed="+indexed+" journal="+journal.size()+" parsed="+parsed+" list_ms="+(t1-t0)+" cache_ms="+(t2-t1)
             +" parse_ms="+parseMs+" check_ms="+(t3-t2-parseMs)+" folders="+folders.size()+" write_ms="+(System.currentTimeMillis()-t3)+" cache_written="+wrote;
         return pairs;

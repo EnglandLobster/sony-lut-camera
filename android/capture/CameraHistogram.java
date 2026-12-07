@@ -40,22 +40,18 @@ final class CameraHistogram {
     private Object cameraEx,listener;
     private Method setter;
     private Field histField,yField;
-    private boolean supported,firstLogged;
-    private volatile boolean registered,closed;
+    private boolean supported,registered,closed,firstLogged;
     private int registrations;
     private long registeredAt;
     /** Off-UI-thread delivery: one pending copy, never queued. */
-    private final Object pendingLock=new Object();
-    private short[] pending=new short[LumaHistogram.BINS*2];
-    private short[] delivered=new short[LumaHistogram.BINS*2];
+    private final short[] pending=new short[LumaHistogram.BINS*2];
     private int pendingLength;private boolean pendingPosted;
     private final Runnable deliverPending=new Runnable(){public void run(){
-        int length;
-        synchronized(pendingLock){
-            pendingPosted=false;length=pendingLength;
-            short[] previous=delivered;delivered=pending;pending=previous;
+        short[] copy;int length;
+        synchronized(pending){pendingPosted=false;length=pendingLength;copy=pending;
+            if(closed||!registered||!host.wants())return;
+            fill(copy,length);
         }
-        if(!closed&&registered&&host.wants())fill(delivered,length);
     }};
 
     CameraHistogram(Handler ui,LumaHistogram target,Host host){this.ui=ui;this.target=target;this.host=host;}
@@ -99,9 +95,6 @@ final class CameraHistogram {
     void unregister(){
         if(!registered)return;
         registered=false;
-        synchronized(pendingLock){
-            ui.removeCallbacks(deliverPending);pendingPosted=false;
-        }
         try{setter.invoke(cameraEx,new Object[]{null});}
         catch(Throwable e){unavailable("unregister",e);}
     }
@@ -125,8 +118,7 @@ final class CameraHistogram {
             return;
         }
         if(onUi){fill(y,y==null?0:y.length);return;}
-        synchronized(pendingLock){
-            if(closed||!registered)return;
+        synchronized(pending){
             int n=y==null?0:Math.min(y.length,pending.length);
             if(n>0)System.arraycopy(y,0,pending,0,n);
             pendingLength=n;
@@ -147,11 +139,6 @@ final class CameraHistogram {
             host.event("histogram_first_data","length="+(y==null?-1:y.length)+" sum="+target.total()+" max_bin="+max
                 +" valid="+ok+" after_register_ms="+(SystemClock.uptimeMillis()-registeredAt));
         }
-        if(gate.sample(ok,y!=null&&y.length>0&&target.total()==0)){
-            unregister();
-            supported=false;
-            host.event("histogram_disabled","reason=no_data");
-        }
         host.updated();
     }
     private short[] scratchBuffer;
@@ -164,7 +151,7 @@ final class CameraHistogram {
     void close(){
         if(closed)return;
         unregister();closed=true;ui.removeCallbacks(deliverPending);
-        if(supported||registrations>0)host.event("histogram_closed","registrations="+registrations+" used="+gate.accepted()+" dropped="+gate.dropped()+" valid="+gate.valid());
+        if(supported||registrations>0)host.event("histogram_closed","registrations="+registrations+" used="+gate.accepted()+" dropped="+gate.dropped());
         cameraEx=null;
     }
 }
