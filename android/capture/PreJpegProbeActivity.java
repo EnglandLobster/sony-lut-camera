@@ -1705,6 +1705,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         CameraControlDriver driver=new CameraControlDriver(cameraEx,camera);ControlLog log=new ControlLog();
         final android.content.SharedPreferences memory=getSharedPreferences("viewfinder_controls",0);
         Boolean dial=CameraInputs.modeDial();
+        CameraInputs.ModePositions modePositions=CameraInputs.modePositions();
+        CameraInputs.EvStatus evStatus=CameraInputs.evStatus();
         // Unknown means the app offers mode selection; a dial event turns it off.
         physicalDial=Boolean.TRUE.equals(dial);
         // Read before any session write: the white balance shift records the
@@ -1811,7 +1813,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             +" wb_kelvin="+wbKelvin.state()
             +(wbShift==null||!wbShift.available()?" wb_shift=none":" wb_shift="+wbShift.value())
             +(exposureOptions==null?" options=none":" "+exposureOptions.state())
-            +" capture_base="+(captureBase==null?"none":captureBase.mode()+(captureBase.owned()?"/owned":"")));
+            +" capture_base="+(captureBase==null?"none":captureBase.mode()+(captureBase.owned()?"/owned":""))
+            +" "+CameraInputs.capabilities(modePositions,evStatus,cameraEx.getClass()));
         registerModeDial();
         if(physicalDial){
             int position=CameraInputs.dialPosition();

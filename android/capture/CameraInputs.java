@@ -2,6 +2,7 @@ package io.github.englandlobster.lutcamera;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /** Asks Sony's ScalarInput which rotary controls and PASM dial a body has.
@@ -11,12 +12,65 @@ final class CameraInputs {
     private CameraInputs(){}
     static Boolean has(int code){
         try{
-            Class<?> type=Class.forName("com.sony.scalar.sysutil.ScalarInput");
-            Method status=type.getMethod("getKeyStatus",int.class);
-            Object value=status.invoke(null,Integer.valueOf(code));
+            Object value=keyStatus(code);
             if(value==null)return null;
             return Boolean.valueOf(value.getClass().getField("valid").getInt(value)==1);
         }catch(Throwable e){return null;}
+    }
+    static final int EV_DIAL=620;
+    private static final String INPUT="com.sony.scalar.sysutil.ScalarInput";
+    private static final String PROPERTIES="com.sony.scalar.sysutil.ScalarProperties";
+
+    private static Object keyStatus(int code)throws Exception{
+        return Class.forName(INPUT).getMethod("getKeyStatus",int.class).invoke(null,code);
+    }
+
+    /** Keep the raw status even for an invalid key, for field diagnostics. */
+    static final class EvStatus {
+        final int valid,raw;
+        EvStatus(int valid,int raw){this.valid=valid;this.raw=raw;}
+    }
+    static EvStatus evStatus(){
+        try{
+            Object value=keyStatus(EV_DIAL);
+            if(value==null)return null;
+            Class<?> type=value.getClass();
+            return new EvStatus(type.getField("valid").getInt(value),type.getField("status").getInt(value));
+        }catch(Exception e){return null;}
+        catch(LinkageError e){return null;}
+    }
+
+    static final class ModePositions {
+        final int[] values;
+        final boolean error;
+        ModePositions(int[] values,boolean error){this.values=values;this.error=error;}
+        String describe(){return error?"error":Arrays.toString(values).replace(" ","");}
+    }
+    static ModePositions modePositions(){
+        try{
+            Class<?> type=Class.forName(PROPERTIES);
+            return new ModePositions((int[])type.getMethod("getIntArray",String.class)
+                .invoke(null,"input.mode.sw.mode.list"),false);
+        }catch(Exception e){return new ModePositions(null,true);}
+        catch(LinkageError e){return new ModePositions(null,true);}
+    }
+
+    private static boolean hasMethod(Class<?> type,String name,Class<?>... args){
+        if(type==null)return false;
+        try{type.getMethod(name,args);return true;}
+        catch(Exception e){return false;}
+        catch(LinkageError e){return false;}
+    }
+    private static boolean keyLogic(){
+        try{return hasMethod(Class.forName(INPUT),"getKeyLogicCode",int.class,int.class,int.class);}
+        catch(Exception e){return false;}
+        catch(LinkageError e){return false;}
+    }
+    static String capabilities(ModePositions modes,EvStatus ev,Class<?> cameraEx){
+        return "mode_switch_positions="+modes.describe()
+            +" ev_dial="+(ev==null?"error":"valid:"+ev.valid+",status:"+ev.raw)
+            +" key_logic="+keyLogic()
+            +" focus_hold_api="+(hasMethod(cameraEx,"startFocusHold")&&hasMethod(cameraEx,"stopFocusHold"));
     }
     /** Empty when the probe is unavailable (ControlLayout then assumes two). */
     static List<ControlLayout.Input> rotary(){
@@ -30,8 +84,7 @@ final class CameraInputs {
     }
     static Integer status(int code){
         try{
-            Class<?> type=Class.forName("com.sony.scalar.sysutil.ScalarInput");
-            Object value=type.getMethod("getKeyStatus",int.class).invoke(null,Integer.valueOf(code));
+            Object value=keyStatus(code);
             if(value==null||value.getClass().getField("valid").getInt(value)!=1)return null;
             return Integer.valueOf(value.getClass().getField("status").getInt(value));
         }catch(Throwable e){return null;}
@@ -66,7 +119,7 @@ final class CameraInputs {
      * property or class is unavailable. */
     static Boolean zoomLever(){
         try{
-            Class<?> type=Class.forName("com.sony.scalar.sysutil.ScalarProperties");
+            Class<?> type=Class.forName(PROPERTIES);
             Object value=type.getMethod("getInt",String.class).invoke(null,"device.zoom.lever");
             return Boolean.valueOf(((Integer)value).intValue()==1);
         }catch(Throwable e){return null;}
