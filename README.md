@@ -12,7 +12,7 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.3-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.1) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.1/SonyLutCamera-v0.12.3-beta.1.apk)。支持的机身可在取景中调节白平衡色温和偏移。
+测试版 [v0.12.3-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.2) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.2/SonyLutCamera-v0.12.3-beta.2.apk)。支持机身曝光补偿转盘、`Fn` 拍摄设置快捷键和自定义白平衡色温。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -127,6 +127,12 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3-beta.2**（预发行测试版）
+
+- 带实体曝光补偿转盘的机身可直接拧转盘调 EV，归零后可用软件调节。取景时按 `Fn` 打开拍摄设置。
+- 改进 A5000／A5100 等机身的模式转盘识别，无实体转盘时显示 P/A/S/M 菜单。感谢 [@yangwenbo99](https://github.com/yangwenbo99)（[PR #13](https://github.com/EnglandLobster/sony-lut-camera/pull/13)）。
+- 包含 beta.1 的自定义白平衡色温调节，可从 v0.12.2 直接覆盖升级。
 
 **v0.12.3-beta.1**（预发行测试版）
 

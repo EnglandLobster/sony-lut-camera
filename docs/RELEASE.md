@@ -1,3 +1,18 @@
+# v0.12.3-beta.2 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.2/SonyLutCamera-v0.12.3-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.2) · [安装教程](USER_GUIDE.md)
+
+code145，沿用 v0.12.2 的应用包名和签名，可直接覆盖安装。最新正式版为 v0.12.2。
+
+- **实体曝光补偿转盘**。α7 系列、RX1R II、RX10 等带实体 EV 转盘的机身可直接拧转盘调整，取景读数即时跟随。转盘回到 0 后自动交回软件调节。应用处理退出与异常中断后的曝光补偿恢复。
+- **`Fn` 打开拍摄设置**。`MENU` 仍直接回 LUT 库，方向键和拨轮操作照旧。
+- **无模式转盘的机身自动显示 P/A/S/M 菜单**。改进 A5000／A5100 等机身的识别，按键和转盘能力会写入诊断日志，方便后续适配。感谢 [@yangwenbo99](https://github.com/yangwenbo99)（[PR #13](https://github.com/EnglandLobster/sony-lut-camera/pull/13)）。
+- 包含 beta.1 的自定义白平衡色温调节，支持的机身可在取景时以 100K 一档调整。
+
+本版新增功能的真机验证待回传。
+
+## 历史发行记录
+
 # v0.12.3-beta.1 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.1/SonyLutCamera-v0.12.3-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.1) · [安装教程](USER_GUIDE.md)
