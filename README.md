@@ -12,6 +12,8 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
+测试版 [v0.12.3-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.1) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.1/SonyLutCamera-v0.12.3-beta.1.apk)。支持的机身可在取景中调节白平衡色温和偏移。
+
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
 </div>
@@ -125,6 +127,11 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3-beta.1**（预发行测试版）
+
+- **自定义白平衡色温**。取景时打开白平衡列表，选中「色温」后按 →，用上下键或拨轮以 100K 一档调整（常见范围 2500K–9900K）。再按 → 可微调 A-B／G-M 偏移，取景右上角会显示当前值，如 `5500K A1 G1`。
+- 数值随按键即时更新，停手后自动合并写入相机并刷新近似预览。退出时恢复相机原来的色温，异常中断后在下次进入时自动尝试恢复。机身不支持自定义色温时，列表会自动隐藏这一项。
 
 **v0.12.2**
 
