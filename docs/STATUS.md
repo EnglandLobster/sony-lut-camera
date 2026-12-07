@@ -1,6 +1,6 @@
 # Current status
 
-Current prerelease: **v0.12.3-beta.1 / code144**. Bodies reporting a valid custom white balance temperature range expose Kelvin adjustment and A-B / G-M fine-tuning. The HUD updates immediately and camera writes are coalesced. Native temperature restoration runs on exit and can be retried when the next capture session starts after an interruption. Physical Kelvin validation for this release APK is pending. See [release details](RELEASE.md).
+Current prerelease: **v0.12.3-beta.2 / code145**. PR #13 Phase 1 adds physical EV dial support with software control at zero, a Fn shortcut to capture settings, and improved mode dial detection for the software P/A/S/M menu. Control capabilities are recorded in diagnostics. Includes beta.1's custom white balance temperature and A-B / G-M fine-tuning. Physical validation for this release APK is pending. See [release details](RELEASE.md).
 
 Current stable release: **v0.12.2 / code143**. Promotes the v0.12.1-beta.3 code base, including the three-column LUT library, faster imports, capture controls, Standard capture base, power zoom and playback magnification, card recovery and JPEG tier fallback. The experimental PF 1.x shutter changes from beta.4–beta.6 were reverted. NEX-5R/5T/6 capture compatibility remains open for contributors with physical cameras. The A6300 accepted the upgrade and reports 0.12.2/code143. See [release details](RELEASE.md).
 
