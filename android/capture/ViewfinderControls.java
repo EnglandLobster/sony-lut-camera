@@ -52,6 +52,8 @@ final class ViewfinderControls {
         void writeSoon();
         /** Nothing is pending any more: drop a scheduled {@link #flush()}. */
         void writeSettled();
+        /** Checkpoint the physical dial's native restore target and readback. */
+        void evDialSettled();
         /** The composition grid changed: drawing and memory only. */
         void gridChanged(CompositionGrid grid);
         /** The histogram setting changed: drawing, listener and memory only. */
@@ -61,6 +63,7 @@ final class ViewfinderControls {
     enum Panel { NONE, ISO, WB, WB_KELVIN, WB_KELVIN_SHIFT, WB_SHIFT, SETTINGS, CHOICE, POINT }
     private enum Row { POINT, AREA, FACE, MODE, METERING, ISO_MIN, ISO_MAX, MIN_SHUTTER, GRID, HISTOGRAM }
 
+    private static final String USE_EV_DIAL="请使用机身曝光补偿转盘";
     private final ManualExposure exposure;
     private final FocusControls focus;
     private final ControlLayout layout;
@@ -104,8 +107,21 @@ final class ViewfinderControls {
         this.exposure=exposure;this.focus=focus;this.layout=layout;this.physicalDial=physicalDial;this.host=host;
     }
 
-    /** A PASM dial event arrived on a body whose probe did not report one. */
-    void physicalDial(boolean value){physicalDial=value;}
+    /** Remove any open software mode selector as soon as the dial is proven. */
+    void physicalDialDetected(){
+        physicalDial=true;
+        if(panel==Panel.SETTINGS||panel==Panel.CHOICE&&choiceRow==Row.MODE){
+            Row row=panel==Panel.CHOICE?Row.MODE:rows.get(selected);
+            buildRows();
+            int index=rows.indexOf(row);
+            selected=index>=0?index:Math.min(selected,rows.size()-1);
+            panel=Panel.SETTINGS;
+            host.changed();
+        }else if(panel==Panel.CHOICE){
+            buildRows();
+            settingsSelected=rows.indexOf(choiceRow);
+        }
+    }
     /** The session's white balance shift; null or unavailable hides it. */
     void whiteBalanceShift(WhiteBalanceShift value){shift=value;}
     void whiteBalanceKelvin(WhiteBalanceKelvin value){kelvin=value;}
@@ -153,16 +169,24 @@ final class ViewfinderControls {
     }
 
     // ---- pending camera writes ----------------------------------------------------
-    boolean writePending(){return pending!=Pending.NONE;}
+    boolean writePending(){return pending!=Pending.NONE||exposure.evDialPending();}
+    boolean evDialPending(){return exposure.evDialPending();}
+    boolean selectionPending(){return pending!=Pending.NONE;}
+    void evDialMoved(int position){
+        if(!exposure.followEvDial(position))return;
+        host.changed();
+        host.selectionMoved();
+    }
     /** For the journal: "PREVIEW ISO", "COMMIT WB_SHIFT", "OPTION METERING=center-spot", "NONE". */
     String pendingState(){
-        if(pending==Pending.OPTION)return "OPTION "+pendingRow+"="+pendingOption;
-        return pending==Pending.NONE?"NONE":pending+" "+pendingPanel;
+        String selection=pending==Pending.OPTION?"OPTION "+pendingRow+"="+pendingOption
+            :pending==Pending.NONE?"NONE":pending+" "+pendingPanel;
+        return evDialPending()?(selectionPending()?selection+" + EV_DIAL":"EV_DIAL"):selection;
     }
     private void pend(Pending what,Panel list){pending=what;pendingPanel=list;}
     private boolean dropPending(){
         if(pending==Pending.NONE)return false;
-        pending=Pending.NONE;pendingPanel=Panel.NONE;pendingRow=null;pendingOption=null;host.writeSettled();return true;
+        pending=Pending.NONE;pendingPanel=Panel.NONE;pendingRow=null;pendingOption=null;if(!evDialPending())host.writeSettled();return true;
     }
     /** Drops a pending write without touching the camera; an open list's
      * highlight returns to the value in effect. */
@@ -185,6 +209,16 @@ final class ViewfinderControls {
      * (the HUD then shows the camera's value). Safe to call when nothing is
      * pending. Camera thread only, while controls may write. */
     void flush(){
+        flushSelection();
+        if(evDialPending()){
+            host.writeSettled();
+            try{exposure.writeEvDial();}
+            catch(Exception e){host.failed("ev_dial",e);}
+            host.changed();
+            host.evDialSettled();
+        }
+    }
+    private void flushSelection(){
         Pending was=pending;Panel list=pendingPanel;Row row=pendingRow;String option=pendingOption;
         if(!dropPending())return;
         if(was==Pending.OPTION){
@@ -246,6 +280,7 @@ final class ViewfinderControls {
             switch(panel){
                 case NONE:{
                     ControlLayout.Action action=layout.action(exposure.mode(),input,alternate);
+                    if(action==ControlLayout.Action.EV&&exposure.evDialLocked()){host.hint(USE_EV_DIAL);return;}
                     boolean changed=exposure.step(action,steps);
                     if(!changed&&action==ControlLayout.Action.EV&&!exposure.evAvailable())host.hint("M 档固定 ISO 时不使用 EV");
                     host.changed();return;
@@ -268,6 +303,7 @@ final class ViewfinderControls {
     }
     /** @return true when consumed */
     boolean press(int action){
+        if(action==UiKeyActions.FN&&panelOpen())return false;
         if(!sameOptionKey(action))settle();
         try{
             switch(panel){
@@ -289,9 +325,10 @@ final class ViewfinderControls {
     private boolean live(int action)throws Exception{
         if(action==UiKeyActions.RIGHT){open(Panel.ISO);return true;}
         if(action==UiKeyActions.LEFT){open(Panel.WB);return true;}
-        if(action==UiKeyActions.DOWN){open(Panel.SETTINGS);return true;}
+        if(action==UiKeyActions.DOWN||action==UiKeyActions.FN){open(Panel.SETTINGS);return true;}
         if(action==UiKeyActions.OK){
             if(layout.shared(exposure.mode())){alternate=!alternate;host.hint(layout.hint(exposure.mode(),alternate));}
+            else if(exposure.evDialLocked())host.hint(USE_EV_DIAL);
             else exposure.resetEv();
             host.changed();return true;
         }
@@ -659,6 +696,17 @@ final class ViewfinderControls {
         if(action==UiKeyActions.OK){focus.confirmPoint();panel=Panel.NONE;host.changed();return true;}
         if(action==UiKeyActions.BACK){focus.cancelPoint();buildRows();panel=Panel.SETTINGS;selected=Math.min(selected,Math.max(0,rows.size()-1));host.changed();return true;}
         return true;
+    }
+
+    /** Dedicated P/A/S/M commands select a mode without claiming a dial. */
+    void selectMode(ManualExposure.Mode mode){
+        flush();
+        try{
+            exposure.selectMode(mode);
+            alternate=false;
+        }catch(Exception e){host.failed("mode_key",e);}
+        whiteBalanceMoved();
+        host.changed();
     }
 
     /** Physical PASM dial moved.

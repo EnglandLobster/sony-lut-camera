@@ -49,6 +49,8 @@ final class ManualExposure {
     private Mode mode=Mode.P;
     private int iso,evIndex,evMin,evMax;
     private float evStep;
+    private Integer evDialPosition;
+    private boolean evDialOverrides,evDialPending;
     private String whiteBalance;
     private boolean ready,wroteScene,dialMoved;
     private String dialScene,fallbackFrom;
@@ -107,7 +109,7 @@ final class ManualExposure {
     }
     Memory memory(){
         Memory m=new Memory();m.mode=mode;m.iso=iso;m.whiteBalance=whiteBalance;
-        if(evStep>0)m.ev=evIndex;
+        if(evStep>0&&evDialPosition==null)m.ev=evIndex;
         m.aperture=rememberedAperture;m.shutter=rememberedShutter;
         return m;
     }
@@ -203,9 +205,12 @@ final class ManualExposure {
     /** Native values a session may leave behind, adopted at open; aperture
      * and shutter are adopted when first seen. Exposure lock is momentary
      * and never adopted. */
-    private static final String[] NATIVE_KEYS={"iso-sensitivity","exposure-compensation","whitebalance"};
+    private static final String EV="exposure-compensation";
     /** @param pending native settings an earlier session did not restore, or null */
-    void open(final Memory remembered,boolean physicalDial,NativeSettings.Pending pending)throws Exception{
+    void open(Memory remembered,boolean physicalDial,NativeSettings.Pending pending)throws Exception{
+        open(remembered,physicalDial,pending,null);
+    }
+    void open(final Memory remembered,boolean physicalDial,NativeSettings.Pending pending,Integer evPosition)throws Exception{
         if(original!=null)throw new IllegalStateException("exposure session already entered");
         Map<String,String> p=read();
         String modes=required(p,"scene-mode-values");
@@ -220,11 +225,18 @@ final class ManualExposure {
         Map<String,String> saved=new LinkedHashMap<String,String>();
         saved.put("scene-mode",scene);
         saved.put("iso-sensitivity",required(p,"iso-sensitivity"));
-        saved.put("exposure-compensation",required(p,"exposure-compensation"));
+        saved.put(EV,required(p,EV));
         if(p.get("whitebalance")!=null)saved.put("whitebalance",p.get("whitebalance"));
         Mode initial=fromScene(scene);
         if(p.containsKey("auto-exposure-lock"))saved.put("auto-exposure-lock",p.get("auto-exposure-lock"));
-        List<String> adopted=NativeSettings.adopt(saved,pending,NATIVE_KEYS);
+        List<String> adopted=NativeSettings.adopt(saved,pending,"iso-sensitivity","whitebalance");
+        if(evPosition==null)adopted.addAll(NativeSettings.adopt(saved,pending,EV));
+        else{
+            // A dial can move before a pending write or its ledger checkpoint.
+            // On recovery the live position supersedes both sides of that ledger.
+            evDialPosition=evPosition;evDialOverrides=true;
+            saved.put(EV,Integer.toString(clampEv(evPosition.intValue())));
+        }
         if(!adopted.isEmpty())log("exposure_native_recovered",adopted.toString());
         this.pending=pending;
         original=saved; // Keep rollback data even if a vendor write partially fails.
@@ -268,7 +280,8 @@ final class ManualExposure {
         if(remembered.whiteBalance!=null&&wbValues.contains(remembered.whiteBalance)&&!remembered.whiteBalance.equals(whiteBalance))
             attempt("whitebalance",new Step(){public void run()throws Exception{applyWhiteBalance(remembered.whiteBalance);}});
         reapplyModeValues();
-        if(remembered.ev!=Integer.MIN_VALUE&&clampEv(remembered.ev)!=evIndex)
+        if(evPosition!=null)reapplyEv();
+        else if(remembered.ev!=Integer.MIN_VALUE&&clampEv(remembered.ev)!=evIndex)
             attempt("ev",new Step(){public void run()throws Exception{applyEv(clampEv(remembered.ev));}});
         read();
         log("exposure_open",state()+" physical_dial="+physicalDial+" fallback_from="+fallbackFrom+" skipped="+notes);
@@ -487,8 +500,7 @@ final class ManualExposure {
         if(whiteBalance!=null&&!whiteBalance.equals(last.get("whitebalance")))
             attempt("whitebalance",new Step(){public void run()throws Exception{applyWhiteBalance(whiteBalance);}});
         if(modeChanged)reapplyModeValues();
-        if(number(last.get("exposure-compensation"))!=evIndex)
-            attempt("ev",new Step(){public void run()throws Exception{applyEv(evIndex);}});
+        reapplyEv();
         read();
     }
     /** App-selected mode for bodies without a PASM dial. */
@@ -505,7 +517,7 @@ final class ManualExposure {
         if(whiteBalance!=null&&!whiteBalance.equals(p.get("whitebalance")))
             attempt("whitebalance",new Step(){public void run()throws Exception{applyWhiteBalance(whiteBalance);}});
         reapplyModeValues();
-        if(number(last.get("exposure-compensation"))!=evIndex)attempt("ev",new Step(){public void run()throws Exception{applyEv(evIndex);}});
+        reapplyEv();
         read();
         log("exposure_mode",state());
     }
@@ -540,28 +552,68 @@ final class ManualExposure {
                 return changed;
             }
             case EV:{
-                if(!evAvailable())return false;
-                int target=clampEv(evIndex+steps);
-                if(target==evIndex)return false;
-                applyEv(target);return true;
+                if(!evAvailable()||evDialLocked())return false;
+                int current=evTarget(),target=clampEv(current+steps);
+                if(target==current)return false;
+                applySoftwareEv(target);return true;
             }
             case ISO:{
                 int index=isoValues.indexOf(Integer.valueOf(iso));
                 if(index<0)index=0;
                 int next=Math.max(0,Math.min(isoValues.size()-1,index+steps));
                 if(next==index)return false;
-                applyIso(isoValues.get(next).intValue());return true;
+                setIso(isoValues.get(next).intValue());return true;
             }
             default:return false;
         }
     }
     /** M with a fixed ISO has nothing for compensation to act on. */
     boolean evAvailable(){return mode!=Mode.M||iso==0;}
-    void resetEv()throws Exception{requireReady();if(evIndex!=0)applyEv(0);}
+    boolean hasEvDial(){return evDialPosition!=null;}
+    boolean evDialLocked(){return hasEvDial()&&evDialPosition.intValue()!=0;}
+    boolean evDialPending(){return evDialPending;}
+    private int evTarget(){return evDialOverrides?clampEv(evDialPosition.intValue()):evIndex;}
+
+    /** Updates the HUD and the native restore target without touching the driver. */
+    boolean followEvDial(int position){
+        if(!hasEvDial()||original==null||evDialPosition.intValue()==position)return false;
+        evDialPosition=Integer.valueOf(position);
+        evDialOverrides=true;
+        evDialPending=true;
+        original.put(EV,Integer.toString(evTarget()));
+        return true;
+    }
+    void writeEvDial()throws Exception{
+        evDialPending=false;
+        if(evAvailable()){
+            read();
+            applyEvTarget();
+        }
+    }
+    private void reapplyEv(){
+        if(evDialPending||(hasEvDial()&&!evAvailable())||number(last.get(EV))==evTarget())return;
+        attempt("ev",new Step(){public void run()throws Exception{applyEv(evTarget());}});
+    }
+    private void applyEvTarget()throws Exception{
+        int target=evTarget();
+        if(number(last.get(EV))!=target)applyEv(target);
+    }
+    private void applySoftwareEv(int target)throws Exception{
+        applyEv(target);
+        evDialOverrides=false;
+        evDialPending=false;
+    }
+    void resetEv()throws Exception{
+        requireReady();
+        if(!evDialLocked()&&evTarget()!=0)applySoftwareEv(0);
+    }
     void setIso(int value)throws Exception{
         requireReady();
         if(!isoValues.contains(Integer.valueOf(value)))throw new IOException("unsupported ISO "+value);
-        if(value!=iso)applyIso(value);
+        if(value!=iso){
+            applyIso(value);
+            if(hasEvDial())reapplyEv();
+        }
     }
     void setWhiteBalance(String value)throws Exception{
         requireReady();
@@ -569,8 +621,8 @@ final class ManualExposure {
         if(!value.equals(whiteBalance))applyWhiteBalance(value);
     }
     private void applyEv(int target)throws Exception{
-        driver.write(one("exposure-compensation",Integer.toString(target)));
-        int actual=number(read().get("exposure-compensation"));
+        driver.write(one(EV,Integer.toString(target)));
+        int actual=number(read().get(EV));
         if(actual!=target)throw new IOException("EV readback "+actual+" expected "+target);
         evIndex=target;
     }
@@ -632,7 +684,7 @@ final class ManualExposure {
     Map<String,String> parameters(){return last;}
     /** Non-P/A/S/M dial position currently running as P, or null. */
     String fallbackFrom(){return fallbackFrom;}
-    String compensationLabel(){return evAvailable()?String.format(Locale.US,"%+.1f EV",evIndex*evStep):"EV --";}
+    String compensationLabel(){return evAvailable()?String.format(Locale.US,"%+.1f EV",evTarget()*evStep):"EV --";}
     String modeLabel(){return mode.name();}
     static String isoLabel(int value){return value==0?"ISO AUTO":"ISO "+value;}
     static String whiteBalanceLabel(String value){
@@ -655,7 +707,7 @@ final class ManualExposure {
     String state(){
         Map<String,String> p=last;
         return "mode="+mode+" scene="+(p==null?null:p.get("scene-mode"))+" iso="+iso+" wb="+whiteBalance
-            +" ev_index="+evIndex+" ev_step="+evStep+" range="+evMin+".."+evMax
+            +" ev_index="+evTarget()+(hasEvDial()?" ev_dial_position="+evDialPosition:"")+" ev_step="+evStep+" range="+evMin+".."+evMax
             +" aperture="+(p==null?null:p.get("aperture"))
             +" shutter="+(p==null?null:p.get("shutter-speed-nume")+"/"+p.get("shutter-speed-deno"));
     }
@@ -700,9 +752,19 @@ final class ManualExposure {
         restore.remove("scene-mode");
         restore.remove("aperture");restore.remove("shutter-speed-nume");restore.remove("shutter-speed-deno");
         String savedIso=restore.remove("iso-sensitivity");
+        // A dial on a fixed-ISO M body remains authoritative, but this mode
+        // cannot apply it. In usable modes restore the dial after ISO.
+        String dialEv=hasEvDial()?restore.remove(EV):null;
         if(!restore.isEmpty())driver.write(restore);
         if(savedIso!=null&&number(driver.read().get("iso-sensitivity"))!=number(savedIso))driver.setIso(number(savedIso));
         Map<String,String> readback=driver.read();
+        if(dialEv!=null&&(target!=Mode.M||number(readback.get("iso-sensitivity"))==0)){
+            if(!dialEv.equals(readback.get(EV))){
+                driver.write(one(EV,dialEv));
+                readback=driver.read();
+            }
+            restore.put(EV,dialEv);
+        }
         if(savedIso!=null)restore.put("iso-sensitivity",savedIso);
         if(targetScene!=null)restore.put("scene-mode",targetScene);
         StringBuilder differs=new StringBuilder();

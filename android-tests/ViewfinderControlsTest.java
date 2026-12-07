@@ -13,7 +13,7 @@ public final class ViewfinderControlsTest {
 
     static class Host implements ViewfinderControls.Host {
         public void kelvinMoved(){changed();}
-        int changed,wb,moved,soon,settled,grids,histograms;String hint="";String failure;CompositionGrid grid;Boolean histogram;
+        int changed,wb,moved,soon,settled,grids,histograms,dialCheckpoints;String hint="";String failure;CompositionGrid grid;Boolean histogram;
         /** The Activity's looper: 1 = flush after the input pause, 2 = flush
          * after the next frame, 0 = nothing scheduled. Without hold every key
          * is followed by a pause (the write runs before the next key). */
@@ -21,6 +21,7 @@ public final class ViewfinderControlsTest {
         public void selectionMoved(){moved++;scheduled=1;if(!hold)idle();}
         public void writeSoon(){soon++;scheduled=2;if(!hold)idle();}
         public void writeSettled(){settled++;scheduled=0;}
+        public void evDialSettled(){dialCheckpoints++;}
         /** The scheduled flush runs (input paused / frame drawn). */
         void idle(){if(scheduled!=0&&controls!=null){scheduled=0;controls.flush();}}
         public void changed(){changed++;}
@@ -31,7 +32,141 @@ public final class ViewfinderControlsTest {
         public void histogramChanged(boolean enabled){histograms++;histogram=Boolean.valueOf(enabled);}
     }
 
+    private static void modeSelectionAndFn()throws Exception{
+        ManualExposureTest.Camera camera=new ManualExposureTest.Camera(ManualExposure.SCENE_P);
+        // Keep main's P/A/M model even when firmware only lists P and S.
+        camera.values.put("scene-mode-values","program-auto,shutter-speed");
+        ManualExposure exposure=new ManualExposure(camera,null);
+        exposure.open(new ManualExposure.Memory(),false);
+        Host host=new Host();
+        ViewfinderControls controls=new ViewfinderControls(exposure,null,new ControlLayout(Arrays.asList(D1,D2)),false,host);
+        host.controls=controls;
+        check(UiKeyActions.fn(0,520)&&UiKeyActions.fn(520,0)&&!UiKeyActions.fn(0,514),"Fn key and scan recognition");
+        check(controls.press(UiKeyActions.FN)&&controls.panel()==ViewfinderControls.Panel.SETTINGS,"Fn opens settings in live view");
+        check(!controls.press(UiKeyActions.FN)&&controls.panelOpen(),"Fn is not a panel action");
+        controls.press(UiKeyActions.OK);
+        check(controls.panel()==ViewfinderControls.Panel.CHOICE&&controls.rowLabels().length==4,"all P/A/S/M modes remain selectable");
+        controls.physicalDialDetected();
+        check(controls.panel()==ViewfinderControls.Panel.SETTINGS&&!Arrays.asList(controls.rowLabels()).contains("曝光模式"),
+            "physical dial closes the software mode choice and removes its row");
+        controls.dialChanged(539);
+        check(exposure.mode()==A,"the physical position wins with a selector formerly open");
+        check(controls.press(UiKeyActions.BACK)&&!controls.panelOpen(),"MENU closes the settings panel");
+        check(!controls.press(UiKeyActions.BACK),"MENU in live view falls through to Activity exit");
+        check(controls.press(UiKeyActions.DOWN)&&controls.panel()==ViewfinderControls.Panel.SETTINGS,"down still opens settings");
+        controls.press(UiKeyActions.BACK);
+        check(controls.press(UiKeyActions.LEFT)&&controls.panel()==ViewfinderControls.Panel.WB,"left still opens WB");
+        controls.press(UiKeyActions.BACK);
+        check(controls.press(UiKeyActions.RIGHT)&&controls.panel()==ViewfinderControls.Panel.ISO,"right still opens ISO");
+        exposure.close();
+
+        exposure=new ManualExposure(camera,null);
+        exposure.open(new ManualExposure.Memory(),false);
+        controls=new ViewfinderControls(exposure,null,new ControlLayout(Arrays.asList(D1,D2)),false,host);
+        host.controls=controls;
+        for(int code=628;code<=631;code++){
+            ManualExposure.Mode requested=ControlLayout.selectionMode(code);
+            controls.selectMode(requested);
+            check(exposure.mode()==requested,"direct mode selection "+code);
+        }
+        controls.press(UiKeyActions.FN);
+        check(Arrays.asList(controls.rowLabels()).contains("曝光模式"),"direct commands never hide the software mode selector");
+        exposure.close();
+    }
+
+    private static final String EV_PARAM="exposure-compensation";
+    private static final class EvCamera extends ManualExposureTest.Camera {
+        final java.util.List<String> changes=new java.util.ArrayList<String>();
+        int evWrites;
+        EvCamera(String scene){super(scene);}
+        @Override public void write(Map<String,String> patch){
+            if(patch.containsKey(EV_PARAM)){
+                check(!ManualExposure.SCENE_M.equals(values.get("scene-mode"))||"0".equals(values.get("iso-sensitivity")),
+                    "fixed ISO M must not write EV");
+                evWrites++;
+                changes.add("ev="+patch.get(EV_PARAM));
+            }
+            super.write(patch);
+        }
+        @Override public void setIso(int iso){changes.add("iso="+iso);super.setIso(iso);}
+    }
+
+    private static void physicalEvDial()throws Exception{
+        EvCamera camera=new EvCamera(ManualExposure.SCENE_P);
+        ManualExposure.Memory memory=new ManualExposure.Memory();memory.ev=7;
+        ManualExposure exposure=new ManualExposure(camera,null);
+        exposure.open(memory,true,null,Integer.valueOf(-3));
+        check(camera.values.get(EV_PARAM).equals("-3")&&exposure.memory().ev==Integer.MIN_VALUE,"entry reads the dial and ignores remembered EV");
+        Host host=new Host();host.hold=true;
+        ViewfinderControls controls=new ViewfinderControls(exposure,null,new ControlLayout(Arrays.asList(D1,D2)),true,host);
+        host.controls=controls;
+        int writes=camera.evWrites;
+        controls.evDialMoved(2);
+        check(exposure.compensationLabel().equals("+0.7 EV")&&host.changed==1&&host.scheduled==1&&camera.evWrites==writes,
+            "dial detent redraws immediately and schedules without a driver write");
+        controls.evDialMoved(999);
+        controls.evDialMoved(-999);
+        check(exposure.compensationLabel().equals("-3.0 EV")&&camera.evWrites==writes&&host.dialCheckpoints==0,
+            "burst clamps at both ends and stays off the camera and disk");
+        host.idle();
+        check(camera.evWrites==writes+1&&camera.values.get(EV_PARAM).equals("-9")&&host.dialCheckpoints==1&&!controls.writePending(),
+            "one deferred write and one checkpoint per burst");
+        controls.rotate(D1,1);
+        check(host.hint.equals("请使用机身曝光补偿转盘")&&camera.evWrites==writes+1,"nonzero dial locks out software EV");
+        host.hint="";
+        controls.press(UiKeyActions.OK);
+        check(host.hint.equals("请使用机身曝光补偿转盘")&&camera.evWrites==writes+1,"nonzero dial locks out center EV reset");
+        controls.evDialMoved(0);host.idle();
+        check(camera.values.get(EV_PARAM).equals("0"),"returning to zero resets EV");
+        controls.rotate(D1,2);
+        check(camera.values.get(EV_PARAM).equals("2"),"software EV is available again at zero");
+        controls.press(UiKeyActions.OK);
+        check(camera.values.get(EV_PARAM).equals("0"),"center resets software EV again at zero");
+
+        controls.dialChanged(540);
+        exposure.setIso(200);
+        writes=camera.evWrites;
+        controls.evDialMoved(99);host.idle();
+        check(camera.evWrites==writes&&exposure.compensationLabel().equals("EV --"),"fixed ISO M defers EV");
+        camera.changes.clear();
+        controls.press(UiKeyActions.RIGHT);controls.rotate(D1,-10);
+        controls.evDialMoved(8);
+        check(camera.evWrites==writes&&camera.values.get("iso-sensitivity").equals("200"),"ISO and EV both wait for the input pause");
+        host.idle();
+        check(camera.changes.equals(Arrays.asList("iso=0","ev=8"))&&camera.values.get(EV_PARAM).equals("8"),
+            "pending Auto ISO goes first, then the newest EV is written once");
+        controls.press(UiKeyActions.OK);host.idle();
+        exposure.setIso(200);
+        controls.evDialMoved(5);host.idle();writes=camera.evWrites;
+        controls.dialChanged(537);
+        check(camera.evWrites==writes+1&&camera.values.get(EV_PARAM).equals("5"),"dial value applies on return to P");
+
+        NativeSettings.Pending checkpoint=NativeSettings.Pending.decode(
+            NativeSettings.encode(exposure.original()),NativeSettings.encode(exposure.left()));
+        check(checkpoint.original.get(EV_PARAM).equals("5")&&checkpoint.left.get(EV_PARAM).equals("5"),"ledger records hardware EV as native");
+        controls.evDialMoved(-2);
+        exposure.close();
+        check(camera.values.get(EV_PARAM).equals("-2"),"exit before debounce keeps latest physical EV");
+
+        // Simulate death after the previous checkpoint and before the next pending write.
+        camera.values.put(EV_PARAM,"5");
+        ManualExposure reopened=new ManualExposure(camera,null);
+        reopened.open(memory,true,checkpoint,Integer.valueOf(-2));
+        check(camera.values.get(EV_PARAM).equals("-2"),"reopen trusts the new position over the old checkpoint and software memory");
+        reopened.close();
+        check(camera.values.get(EV_PARAM).equals("-2")&&reopened.original().get(EV_PARAM).equals("-2"),"crash recovery cannot restore stale EV");
+
+        EvCamera fixed=new EvCamera(ManualExposure.SCENE_M);fixed.values.put("iso-sensitivity","200");
+        exposure=new ManualExposure(fixed,null);
+        exposure.open(memory,true,null,Integer.valueOf(1));
+        exposure.followEvDial(-3);
+        exposure.close();
+        check(fixed.evWrites==0&&exposure.original().get(EV_PARAM).equals("-3"),"exit in fixed ISO M retains dial ownership without writing EV");
+    }
+
     public static void main(String[] args)throws Exception{
+        modeSelectionAndFn();
+        physicalEvDial();
         // Codes recorded on the A6300 (2026-11-12): top dial 525/526, control wheel 528/529.
         check(ControlLayout.input(525)==D1&&ControlLayout.direction(525)==1&&ControlLayout.direction(526)==-1,"DIAL1");
         check(ControlLayout.input(528)==D2&&ControlLayout.direction(528)==1&&ControlLayout.direction(529)==-1,"DIAL2");
