@@ -1,9 +1,9 @@
 # LUT Camera 新手安装与使用教程
 
-适用：支持安装 PMCA 的 Sony 相机；当前版本 **0.12.0**；本说明已按测试版 [v0.12.1-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.2) 更新（三栏首页、分组与收藏、白平衡偏移、直方图、测光与 ISO AUTO、电动变焦与相册放大），0.12.0 正式版的 LUT 库仍是 ← 相册、→ 导入、MENU「更多」。A6300 / 固件 2.01 的保存路径、手动曝光与对焦控制已实拍验证；A6000 等旧机型的保存确认修复和新控制尚待这些机型实拍确认。其他机型的实拍范围见[机型范围](compatibility/README.md)。先用电脑通过 USB 安装一次，以后拍摄和调色都在相机内完成。
+适用：支持安装 PMCA 的 Sony 相机。本文对应 **v0.12.2**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。各机型的实拍验证范围见[机型范围](compatibility/README.md)。
 
-> **[直接下载 LUT Camera v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)**
-> [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
+> **[直接下载 LUT Camera v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)**
+> [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
 
 **操作路线：准备 APK 和安装工具 → 相机设为 MTP → 连接电脑 → 选择本地 APK 安装 → 相机里打开 LUT Camera。**
 
@@ -77,7 +77,7 @@ Windows 与 macOS 打开 PMCA 后，按钮名称相同：
 
 ![LUT Camera 的 LUT 库首页（v0.12.1-beta.1 起的三栏布局）](images/lut-library.png)
 
-*v0.12.1-beta.1 发行包在 640×480 模拟器上的截图，新装应用预装的 10 个 LUT；相机上的宽高比随屏幕不同。0.12.0 正式版的 LUT 库仍是左列表、右参考图的旧布局。*
+*v0.12.1-beta.1 发行包在 640×480 模拟器上的截图，新装应用预装的 10 个 LUT；相机上的宽高比随屏幕不同。*
 
 普通安装与使用不用 ADB、Telnet、“测试连接”或 Wi-Fi，也不需要先安装 OpenMemories: Tweak。PMCA 的 **Tweaks / updater mode / service mode** 不属于这次安装步骤。
 
@@ -89,14 +89,14 @@ Windows 与 macOS 打开 PMCA 后，按钮名称相同：
 Windows PowerShell：
 
 ```powershell
-.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.0.apk"
+.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.2.apk"
 ```
 
 macOS 终端：
 
 ```sh
 chmod +x ./pmca-console-v0.18-osx
-./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.0.apk"
+./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.2.apk"
 ```
 
 如果使用 PMCA 的 Python 源码，则先按其 README 安装 Python 3 和 `requirements.txt` 里的依赖，再执行 `python3 pmca-console.py install -f "安装包完整路径"`。这不是新手图形安装路径的必需步骤。
@@ -267,7 +267,7 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 
 | 遇到的问题 | 按这个顺序检查 |
 | --- | --- |
-| Releases 页面只有源码、找不到 APK | 打开本页顶部的 v0.12.0 发行链接并展开 Assets，选择 `.apk`；不要把源码压缩包改名为 `.apk`。 |
+| Releases 页面只有源码、找不到 APK | 打开本页顶部的 v0.12.2 发行链接并展开 Assets，选择 `.apk`；不要把源码压缩包改名为 `.apk`。 |
 | PMCA 没有找到相机 | 确认相机已开机 → 拔线后确认 USB 连接是 MTP → 换支持数据的线 → 直连电脑 USB 口 → 退出占用相机的程序 → 重新点击 Get camera info。 |
 | 插线后相机菜单不能操作 | 先拔 USB 线，设置 MTP 后再连接。 |
 | Finder 中没有出现 SD 卡盘符 | MTP 不是普通 U 盘模式；以 PMCA 能否读取相机信息为准。复制 LUT 或照片时可以使用读卡器。 |

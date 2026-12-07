@@ -6,13 +6,11 @@
 
 不需要手机、电脑或联网。
 
-[![最新测试版](https://img.shields.io/github/v/release/EnglandLobster/sony-lut-camera?include_prereleases&label=%E6%9C%80%E6%96%B0%E6%B5%8B%E8%AF%95%E7%89%88&color=d4a24c)](https://github.com/EnglandLobster/sony-lut-camera/releases)
+[![最新正式版](https://img.shields.io/github/v/release/EnglandLobster/sony-lut-camera?label=%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88&color=d4a24c)](https://github.com/EnglandLobster/sony-lut-camera/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform: Sony PMCA](https://img.shields.io/badge/platform-Sony%20PMCA-black)](docs/compatibility/README.md)
 
-**[⬇ 下载 v0.12.0 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
-
-测试版 [v0.12.1-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.3) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.3/SonyLutCamera-v0.12.1-beta.3.apk)。修复 NEX-5R／5T／6 进拍摄的 JPEG 画质错误，新增默认标准的「拍摄底色」，可在应用设置中切换「跟随相机」。
+**[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -32,7 +30,7 @@
 
 ## 安装
 
-1. 从[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)下载 `SonyLutCamera-v0.12.0.apk`。注意选 `.apk`，`Source code` 压缩包不是安装包。
+1. 从[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2)下载 `SonyLutCamera-v0.12.2.apk`。注意选 `.apk`，`Source code` 压缩包不是安装包。
 2. 相机 USB 连接设为 MTP，用 [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 安装这个 APK。
 3. 在相机的应用程序列表里打开 **LUT Camera**。第一次打开时会把预装 LUT 写入 SD 卡，稍等片刻。
 
@@ -46,7 +44,7 @@
 | --- | --- |
 | 全画幅 α7 | A7、A7 II、A7R、A7R II、A7S、A7S II |
 | APS-C α | A5000、A5100、A6000、**A6300** ✅、A6500 |
-| NEX | NEX-5R、NEX-5T、NEX-6 |
+| NEX | NEX-5R、NEX-5T、NEX-6（拍摄兼容待真机验证） |
 | RX | RX100 III、RX100 IV、RX100 V、RX10 II、RX10 III †、RX1R II † |
 | HX / WX | HX60 †、HX60V、HX90 †、HX90V †、HX400 †、HX400V、WX500 † |
 
@@ -127,6 +125,12 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.2**
+
+- 三栏 LUT 库、分组收藏、导入提速和界面动效。取景新增实时直方图、白平衡偏移、测光与自动 ISO 设置。
+- 默认采用「拍摄底色：标准」，支持按硬件能力使用电动变焦和回放放大。换卡或格式化后自动重开 LUT 库。
+- 回撤 beta.4–beta.6 的 NEX 实验性快门改动。欢迎持有 NEX-5R／5T／6 的开发者提交 PR 推进实机兼容。
 
 **v0.12.1-beta.3**（预发行测试版）
 

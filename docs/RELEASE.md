@@ -1,3 +1,20 @@
+# v0.12.2 正式版
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](USER_GUIDE.md)
+
+code143，基于 v0.12.1-beta.3。沿用原应用包名和签名，可覆盖 v0.12.0 和 v0.12.1 各测试版。
+
+- LUT 库采用三栏首页，分组、收藏和参考图一目了然。首页和拍摄页加入流畅动效，「全部导入」会跳过已导入且未改动的 LUT（PR #15）。
+- 取景新增实时亮度直方图和白平衡偏移微调。支持的机身可选测光模式和自动 ISO 范围、最低快门。ISO、白平衡等列表随按键即时更新。
+- 默认「拍摄底色：标准」，避免相机的创意风格叠加到 LUT 上造成偏色。可在「MENU → 应用设置 → 拍摄底色」切回「跟随相机」。应用会记住改动前的参数，异常退出后可在重开时尝试恢复。
+- 按机身和镜头能力支持电动变焦拨杆、镜头控制环和焦距显示。相册可用变焦拨杆或 AEL／AF-MF 键放大查看（PR #16）。
+- 修复换卡或机内格式化后 LUT 库打不开的问题，自动重建内置库。安装包比 v0.12.0 小约 0.82 MB。
+- 保留缺少 JPEG 画质档位列表时沿用当前档位的修复（#9）。本版回撤 beta.4–beta.6 的 NEX 实验性快门改动，欢迎持有 NEX-5R／5T／6 真机的社区开发者提交 PR 推进拍摄兼容。
+
+A6300（ILCE-6300）已覆盖安装并确认版本号。本次真机验收到安装为止，拍摄、变焦和机内格式化另待实测。NEX 的 JPEG 画质兜底见[兼容说明](compatibility/JPEG_QUALITY.md)。
+
+## 历史发行记录
+
 # v0.12.1-beta.3 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.3/SonyLutCamera-v0.12.1-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.3) · [安装教程](USER_GUIDE.md)
