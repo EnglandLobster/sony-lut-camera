@@ -1,3 +1,22 @@
+# v0.12.3-beta.3 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.3/SonyLutCamera-v0.12.3-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.3) · [安装教程](USER_GUIDE.md)
+
+code146，沿用 v0.12.2 的应用包名和签名，可直接覆盖安装。最新正式版为 v0.12.2。
+
+- **加快 LUT 导入和预览**。ARM 模拟器基准中，`.cube` 导入提速约 3.5–5.3 倍，首页切换 LUT 时的参考图渲染提速约 3.4 倍。
+- **更快打开相册**。照片历史改用带校验的紧凑索引缓存，模拟器基准提速约 1.4 倍。
+- 优化编译 LUT 缓存读取和拍摄参数快照复用。对比测试中的成片和 3D LUT 数据逐字节一致，核心拍摄 LUT 热路径代码保持原样。
+- 包含自定义白平衡色温、实体 EV 转盘、`Fn` 拍摄设置，以及无实体模式转盘时的 P/A/S/M 菜单。
+
+### 性能验证
+
+API 10 ARMv7 模拟器加载 beta.2、beta.3 签名 APK 各自的生产库，使用同一帧 24 MP UYVY 和同一份编译 LUT，交错各跑四轮。每轮预热三次后取中位数，再取四轮中位数。热态耗时由 **681.869 ms** 增至 **766.926 ms**（约 12.5%），八轮的输出校验值均为 `031fcd05`。
+
+此前在同一模拟器上，仅改变同一批生产对象的链接布局，用 beta.2 热函数的页内偏移测得 **520.005 ms**，用候选包的页内偏移测得 **634.832 ms**。两版签名包的热函数页内偏移与实验的两组一致。真机拍摄和性能待验证。
+
+## 历史发行记录
+
 # v0.12.3-beta.2 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.2/SonyLutCamera-v0.12.3-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.2) · [安装教程](USER_GUIDE.md)
