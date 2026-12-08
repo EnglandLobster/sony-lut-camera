@@ -15,14 +15,54 @@ void checkId(const std::string& id){
     require(id.size()==64&&id.find_first_not_of("0123456789abcdef")==std::string::npos,"invalid compiled LUT source digest");
 }
 void put(std::vector<uint8_t>& b,uint32_t v){for(int i=0;i<4;++i)b.push_back(uint8_t(v>>(8*i)));}
+// The vector's allocator provides fundamental alignment. The format starts
+// each 32-bit field on a four-byte boundary, as does the CRC block loop.
 uint32_t get(const std::vector<uint8_t>& b,size_t p){
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    uint32_t word;
+    const void* bytes=__builtin_assume_aligned(b.data()+p,alignof(uint32_t));
+    std::memcpy(&word,bytes,sizeof(word));
+    return word;
+#else
     return uint32_t(b[p])|(uint32_t(b[p+1])<<8)|(uint32_t(b[p+2])<<16)|(uint32_t(b[p+3])<<24);
+#endif
 }
 int32_t signedGet(const std::vector<uint8_t>& b,size_t p){uint32_t v=get(b,p);return v<=0x7fffffffU?int32_t(v):int32_t(int64_t(v)-4294967296LL);}
+class Crc32 {
+public:
+    Crc32() {
+        for(unsigned i=0;i<256;++i) {
+            uint32_t value=i;
+            for(int bit=0;bit<8;++bit)value=(value>>1)^((value&1)?0xedb88320U:0);
+            table_[0][i]=value;
+        }
+        for(int byte=1;byte<4;++byte)
+            for(unsigned i=0;i<256;++i) {
+                const uint32_t value=table_[byte-1][i];
+                table_[byte][i]=table_[0][value&255]^(value>>8);
+            }
+    }
+
+    uint32_t calculate(const std::vector<uint8_t>& b,size_t length) const {
+        uint32_t value=0xffffffffU;
+        size_t i=0;
+        for(;i+4<=length;i+=4){
+            const uint32_t word=value^get(b,i);
+            value=table_[3][word&255]^table_[2][(word>>8)&255]^
+                table_[1][(word>>16)&255]^table_[0][word>>24];
+        }
+        for(;i<length;++i)value=table_[0][(value^b[i])&255]^(value>>8);
+        return value^0xffffffffU;
+    }
+private:
+    uint32_t table_[4][256];
+};
+
 uint32_t crc(const std::vector<uint8_t>& b,size_t length){
-    uint32_t table[256];for(unsigned i=0;i<256;++i){uint32_t v=i;for(int j=0;j<8;++j)v=(v>>1)^((v&1)?0xedb88320U:0);table[i]=v;}
-    uint32_t v=0xffffffffU;for(size_t i=0;i<length;++i)v=table[(v^b[i])&255]^(v>>8);return v^0xffffffffU;
+    static const Crc32 ieee;
+    return ieee.calculate(b,length);
 }
+
 }
 void Lut::saveCompiled(const std::string& path,const std::string& sourceId) const {
     checkId(sourceId);require(n_>=2&&n_<=65,"no valid LUT to compile");
