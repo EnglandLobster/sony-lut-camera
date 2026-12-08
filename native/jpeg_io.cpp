@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include "jpeg_io.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -236,13 +237,12 @@ Stats process_file(const std::string& input,const std::string& output,const Lut*
     s->success=true;result.readBuffer=s->readBuffer;result.writeBuffer=s->writeBuffer;result.total=milliseconds()-start;return result;
 }
 
-void process_preview(const uint8_t* data,size_t length,const Lut& lut,
-                    Pool& pool,int& width,int& height,Stats& result,std::vector<uint8_t>& rgb) {
+void decode_preview(const uint8_t* data,size_t length,int& width,int& height,std::vector<uint8_t>& rgb) {
     if(!data || !length || length>2*1024*1024) throw std::runtime_error("invalid preview JPEG length");
-    const double start=milliseconds();std::unique_ptr<State> state(new State);State* s=state.get();
+    std::unique_ptr<State> state(new State);State* s=state.get();
     if(setjmp(s->de.jump)) throw std::runtime_error(std::string("preview JPEG: ")+s->de.message);
     jpeg_create_decompress(&s->d);s->dr=true;
-    double t=milliseconds();jpeg_mem_src(&s->d,data,length);jpeg_read_header(&s->d,TRUE);
+    jpeg_mem_src(&s->d,data,length);jpeg_read_header(&s->d,TRUE);
     if(s->d.num_components!=3 || !s->d.image_width || !s->d.image_height ||
        size_t(s->d.image_width)*s->d.image_height>1280*720)
         throw std::runtime_error("preview must be a 3-channel JPEG <=921600 pixels");
@@ -253,8 +253,17 @@ void process_preview(const uint8_t* data,size_t length,const Lut& lut,
         JSAMPROW row=rgb.data()+stride*s->d.output_scanline;
         if(jpeg_read_scanlines(&s->d,&row,1)!=1) throw std::runtime_error("preview decode stalled");
     }
-    jpeg_finish_decompress(&s->d);result.decode=milliseconds()-t;
-    t=milliseconds();pool.run(lut,rgb.data(),width,height,stride);result.lut=milliseconds()-t;
+    jpeg_finish_decompress(&s->d);
+}
+
+void process_preview(const uint8_t* data,size_t length,const Lut& lut,
+                    Pool& pool,int& width,int& height,Stats& result,std::vector<uint8_t>& rgb) {
+    const double start=milliseconds();
+    decode_preview(data,length,width,height,rgb);
+    double t=milliseconds();
+    result.decode=t-start;
+    const size_t stride=size_t(width)*3;
+    pool.run(lut,rgb.data(),width,height,stride);result.lut=milliseconds()-t;
     result.width=width;result.height=height;result.workers=pool.workers();
     result.rowBytes=stride*height;result.lutBytes=lut.bytes();result.total=milliseconds()-start;
 }

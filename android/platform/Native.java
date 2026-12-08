@@ -11,6 +11,8 @@ final class Native {
     static native void destroy(long engine);
     static native String file(long engine,String input,String output,int scale,boolean apply);
     static native String filePipelined(long engine,String input,String output,int scale,boolean apply);
+    static native void decodePreviewRgb(ByteBuffer jpeg,ByteBuffer rgb,int width,int height);
+    static native void renderPreviewRgb(long engine,ByteBuffer rgb,Bitmap output);
     static native String frame(long engine,ByteBuffer jpeg,int length,Bitmap output);
     static native String deviceInfo(Object image);
     static native String devicePreflight();
