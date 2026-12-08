@@ -2,6 +2,9 @@ package io.github.englandlobster.lutcamera;
 
 import java.io.*;
 import java.util.*;
+import java.util.zip.CheckedInputStream;
+import java.util.zip.CheckedOutputStream;
+import java.util.zip.CRC32;
 
 /** Small photo receipts: the graded JPEG, plus the original when one was
  * saved. Never renames, overwrites or deletes DCIM photos itself; a receipt
@@ -78,13 +81,16 @@ final class PhotoCatalog {
     /** Timing of the last list(), for the gallery log. */
     String timing="";
     static final String CACHE="INDEX.CAC";
+    static final int CACHE_MAGIC=0x534c5032; // SLP2
     /** Receipts are the record; INDEX.CAC is a derived copy of the parsed
      * receipts so opening the gallery reads one file instead of one per photo
      * (about 45 ms each on the A6300). Missing, stale or corrupt: rebuilt. */
     synchronized List<Pair> list()throws IOException {pruned=0;long t0=System.currentTimeMillis();
         File[] files=root.listFiles();if(files==null)throw new IOException("无法读取照片记录");
         long t1=System.currentTimeMillis();
-        Map<String,Pair> cached=readCache();int indexed=cached.size();
+        Map<String,Pair> cached=new HashMap<String,Pair>();
+        boolean upgradeCache=readCache(cached);
+        int indexed=cached.size();
         Map<String,Pair> journal=readJournal();cached.putAll(journal);
         boolean journalFile=new File(root,JOURNAL).exists();long t2=System.currentTimeMillis(),parseMs=0;
         // Only trust a missing photo when DCIM itself is readable; an unmounted
@@ -104,7 +110,7 @@ final class PhotoCatalog {
         long t3=System.currentTimeMillis();boolean wrote=false;
         // Stale entries (receipts deleted since) are harmless: only listed
         // receipts are shown. Rewrite when it saves later work.
-        if(parsed>0||journal.size()>=COMPACT_AT||cached.size()-keep.size()>=COMPACT_AT||(journalFile&&journal.isEmpty())){
+        if(upgradeCache||parsed>0||journal.size()>=COMPACT_AT||cached.size()-keep.size()>=COMPACT_AT||(journalFile&&journal.isEmpty())){
             try{writeCache(keep);wrote=true;new File(root,JOURNAL).delete();}catch(IOException e){new File(root,CACHE).delete();}
         }
         Collections.sort(pairs,new Comparator<Pair>(){public int compare(Pair a,Pair b){return b.graded.getPath().compareTo(a.graded.getPath());}});
@@ -129,18 +135,49 @@ final class PhotoCatalog {
         Set<String> names=folders.get(dir);
         return names==null?f.isFile():names.contains(f.getName());
     }
-    private Map<String,Pair> readCache(){
-        Map<String,Pair> out=new HashMap<String,Pair>();File f=new File(root,CACHE);if(!f.isFile())return out;
-        try{Properties p=LutLibrary.readProperties(f);
-            if(!"1".equals(p.getProperty("format"))||!dcim.getPath().equals(p.getProperty("dcim")))return out;
-            int n=Integer.parseInt(p.getProperty("count"));
-            for(int i=0;i<n;i++){String k=i+".";String id=p.getProperty(k+"id"),o=p.getProperty(k+"original");
-                if(id==null||!RECEIPT.matcher(id).matches())return new HashMap<String,Pair>();
-                out.put(id,new Pair(id,p.getProperty(k+"lut","LUT"),Integer.parseInt(p.getProperty(k+"grid")),Long.parseLong(p.getProperty(k+"time")),
-                    Long.parseLong(p.getProperty(k+"display")),Long.parseLong(p.getProperty(k+"ready")),
-                    o==null?null:cachedPhoto(o),cachedPhoto(p.getProperty(k+"graded"))));}
-        }catch(Exception e){return new HashMap<String,Pair>();}
-        return out;
+    /** Returns true when a successfully decoded version 1 cache can be upgraded. */
+    private boolean readCache(Map<String,Pair> out){
+        File file=new File(root,CACHE);
+        if(!file.isFile())return false;
+        try{
+            CheckedInputStream checked=new CheckedInputStream(new BufferedInputStream(new FileInputStream(file)),new CRC32());
+            DataInputStream in=new DataInputStream(checked);
+            try{
+                if(in.readInt()==CACHE_MAGIC){
+                    if(!dcim.getPath().equals(in.readUTF()))return false;
+                    int count=in.readInt();
+                    // Even with empty paths and names, each record needs 34 bytes.
+                    if(count<0||count>file.length()/34)throw new IOException("invalid cache count");
+                    for(int i=0;i<count;++i){
+                        String id=in.readUTF();
+                        if(!RECEIPT.matcher(id).matches()||out.containsKey(id))throw new IOException("invalid cache id");
+                        int grid=in.readInt();
+                        long time=in.readLong(),display=in.readLong(),ready=in.readLong();
+                        String original=in.readUTF();
+                        File graded=cachedPhoto(in.readUTF());
+                        String lut=in.readUTF();
+                        out.put(id,new Pair(id,lut,grid,time,display,ready,
+                            original.length()==0?null:cachedPhoto(original),graded));
+                    }
+                    int checksum=(int)checked.getChecksum().getValue();
+                    if(checksum!=in.readInt()||in.read()!=-1)throw new IOException("invalid cache checksum");
+                    return false;
+                }
+            }finally{in.close();}
+            Properties p=LutLibrary.readProperties(file);
+            if(!"1".equals(p.getProperty("format"))||!dcim.getPath().equals(p.getProperty("dcim")))return false;
+            int count=Integer.parseInt(p.getProperty("count"));
+            for(int i=0;i<count;++i){
+                String k=i+".";
+                String id=p.getProperty(k+"id"),original=p.getProperty(k+"original");
+                if(id==null||!RECEIPT.matcher(id).matches())throw new IOException("invalid cache id");
+                out.put(id,new Pair(id,p.getProperty(k+"lut","LUT"),Integer.parseInt(p.getProperty(k+"grid")),
+                    Long.parseLong(p.getProperty(k+"time")),Long.parseLong(p.getProperty(k+"display")),
+                    Long.parseLong(p.getProperty(k+"ready")),original==null?null:cachedPhoto(original),
+                    cachedPhoto(p.getProperty(k+"graded"))));
+            }
+            return true;
+        }catch(Exception error){out.clear();return false;}
     }
     /** Cached paths were canonical when written; check the boundary without
      * re-resolving every path component. */
@@ -150,16 +187,29 @@ final class PhotoCatalog {
         return f;
     }
     private void writeCache(Map<String,Pair> pairs)throws IOException {
-        Properties p=new Properties();p.setProperty("format","1");p.setProperty("dcim",dcim.getPath());int i=0;
-        for(Pair pair:pairs.values()){String k=(i++)+".";p.setProperty(k+"id",pair.id);p.setProperty(k+"lut",pair.lut);
-            p.setProperty(k+"grid",Integer.toString(pair.grid));p.setProperty(k+"time",Long.toString(pair.time));
-            p.setProperty(k+"display",Long.toString(pair.displayMs));p.setProperty(k+"ready",Long.toString(pair.readyMs));
-            if(pair.original!=null)p.setProperty(k+"original",pair.original.getPath());p.setProperty(k+"graded",pair.graded.getPath());}
-        p.setProperty("count",Integer.toString(i));
         File temp=new File(root,"INDEX.TMP"),dest=new File(root,CACHE);
-        try{LutLibrary.writeProperties(temp,p);if(dest.exists()&&!dest.delete())throw new IOException("cache replace failed");
-            if(!temp.renameTo(dest))throw new IOException("cache rename failed");}
-        finally{temp.delete();}
+        try{
+            CheckedOutputStream checked=new CheckedOutputStream(new BufferedOutputStream(new FileOutputStream(temp)),new CRC32());
+            DataOutputStream out=new DataOutputStream(checked);
+            try{
+                out.writeInt(CACHE_MAGIC);
+                out.writeUTF(dcim.getPath());
+                out.writeInt(pairs.size());
+                for(Pair pair:pairs.values()){
+                    out.writeUTF(pair.id);
+                    out.writeInt(pair.grid);
+                    out.writeLong(pair.time);
+                    out.writeLong(pair.displayMs);
+                    out.writeLong(pair.readyMs);
+                    out.writeUTF(pair.original==null?"":pair.original.getPath());
+                    out.writeUTF(pair.graded.getPath());
+                    out.writeUTF(pair.lut);
+                }
+                out.writeInt((int)checked.getChecksum().getValue());
+            }finally{out.close();}
+            if(dest.exists()&&!dest.delete())throw new IOException("cache replace failed");
+            if(!temp.renameTo(dest))throw new IOException("cache rename failed");
+        }finally{temp.delete();}
     }
     /** Drops one receipt after its photos were deleted. */
     synchronized void remove(Pair pair)throws IOException {
