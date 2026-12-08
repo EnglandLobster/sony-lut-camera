@@ -16,3 +16,24 @@
 | 已暂停的 USB／虚拟机探索 | `inspect_usb_runtime.py`、`usb_debug_host.py`、`usb_service_probe.py`、`parallels_key_input.py`、`pd_event_route_probe.m`、`requirements-pmca.txt` |
 
 Python 数值助手 `test_preview_fit.py` 由对应 shell 脚本调用。原始证据在 `results/<topic>-YYYYMMDD/`；临时输出在 `out/`。不要为了找工具而执行旧设备探针。
+
+### Exact performance comparison
+
+Build `scripts/build_host.sh` first. Use a Sony 24 MP JPEG as the first
+input for the 16/24/42 MP UYVY scene and optionally pass more baseline
+JPEGs. The suite decodes and repacks the scene and also exercises every
+8-bit YUV triplet, every 8-bit RGB triplet for six LUTs, and the bundled
+reference JPEG.
+
+```sh
+bench=out/perf-benchmark
+bash scripts/build_perf_bench.sh f22323f "$bench/baseline"
+bash scripts/build_perf_bench.sh WORKTREE "$bench/candidate"
+python3 scripts/run_perf_bench.py "$bench/baseline/perf-bench" "$bench/baseline" "$bench/fixtures" /path/to/photo.jpg
+python3 scripts/run_perf_bench.py "$bench/candidate/perf-bench" "$bench/candidate" "$bench/fixtures" /path/to/photo.jpg
+python3 scripts/compare_perf_bench.py "$bench/baseline" "$bench/candidate" "$bench"
+```
+
+Use a fresh fixtures directory when changing the first photo. The comparison
+checks full output bytes for cold and warm UYVY, thumbnails, RGB, JPEG and
+compiled LUTs. The fixture and output files can occupy several GB.
