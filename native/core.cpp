@@ -7,6 +7,60 @@
 #include <time.h>
 
 namespace sl {
+namespace {
+bool space(char c) {
+    return c==' ' || (c>='\t' && c<='\r');
+}
+const char* skipSpace(const char* p) {
+    while(space(*p))++p;
+    return p;
+}
+bool digit(char c) {
+    return c>='0' && c<='9';
+}
+
+// Ordinary decimal tokens fit exactly in the integer significand. The
+// binary64 division of two exactly representable operands rounds once,
+// just as the original decimal extraction does. Retain the stream parser
+// for long mantissas and exponents, including any platform edge cases.
+bool decimal(const char*& p,double& value) {
+    p=skipSpace(p);
+    const char* start=p;
+    if(*p=='+' || *p=='-')++p;
+    uint64_t mantissa=0;
+    unsigned digits=0,fraction=0;
+    while(digit(*p) && digits<15) {
+        mantissa=mantissa*10+unsigned(*p++-'0');
+        ++digits;
+    }
+    if(*p=='.') {
+        ++p;
+        while(digit(*p) && digits<15) {
+            mantissa=mantissa*10+unsigned(*p++-'0');
+            ++digits;
+            ++fraction;
+        }
+    }
+    if(!digits || (*p && !space(*p))) {
+        p=start;
+        return false;
+    }
+    static const double powers[]={1.,1e1,1e2,1e3,1e4,1e5,1e6,1e7,
+        1e8,1e9,1e10,1e11,1e12,1e13,1e14,1e15};
+    value=double(mantissa)/powers[fraction];
+    if(*start=='-')value=-value;
+    return true;
+}
+
+bool triple(const char* line,double* values) {
+    const char* p=line;
+    if(decimal(p,values[0]) && decimal(p,values[1]) && decimal(p,values[2]))
+        return *skipSpace(p)=='\0';
+    std::istringstream fallback(line);
+    std::string extra;
+    return bool(fallback>>values[0]>>values[1]>>values[2]) && !(fallback>>extra);
+}
+}
 void Lut::load(const std::string& path) {
     std::ifstream f(path.c_str());
     if(!f) throw std::runtime_error("cannot open cube: "+path);
@@ -22,24 +76,35 @@ void Lut::load(const std::string& path) {
         if(lineNo==1 && line.compare(0,3,"\xef\xbb\xbf")==0) line.erase(0,3);
         if(line.size()>16384) throw std::runtime_error("cube line too long");
         size_t hash=line.find('#'); if(hash!=std::string::npos) line.resize(hash);
-        std::istringstream s(line); std::string key; if(!(s>>key)) continue;
-        if(key=="TITLE") continue;
-        if(key=="LUT_1D_SIZE") throw std::runtime_error("1D / combined LUT unsupported");
-        if(key=="LUT_3D_SIZE") {
-            std::string extra;
-            if(n || !(s>>n) || n<2 || n>65 || (s>>extra)) throw std::runtime_error("cube size must be 2..65, once");
-            continue;
+        if(line.find('\0')!=std::string::npos)throw std::runtime_error("embedded NUL in cube");
+        const char* first=skipSpace(line.c_str());
+        if(!*first)continue;
+        if(*first>='A' && *first<='Z') {
+            std::istringstream directive(first);
+            std::string key;
+            directive>>key;
+            if(key=="TITLE")continue;
+            if(key=="LUT_1D_SIZE")throw std::runtime_error("1D / combined LUT unsupported");
+            if(key=="LUT_3D_SIZE") {
+                std::string extra;
+                if(n || !(directive>>n) || n<2 || n>65 || (directive>>extra))
+                    throw std::runtime_error("cube size must be 2..65, once");
+                values.reserve(size_t(n)*n*n*3);
+                continue;
+            }
+            if(key=="DOMAIN_MIN" || key=="DOMAIN_MAX") {
+                bool& seen=key=="DOMAIN_MIN"?haveLo:haveHi;
+                double* a=key=="DOMAIN_MIN"?lo:hi;
+                std::string extra;
+                if(seen || !(directive>>a[0]>>a[1]>>a[2]) || (directive>>extra))
+                    throw std::runtime_error("invalid cube domain");
+                for(int c=0;c<3;++c)if(!std::isfinite(a[c]))throw std::runtime_error("non-finite domain");
+                seen=true;
+                continue;
+            }
         }
-        if(key=="DOMAIN_MIN" || key=="DOMAIN_MAX") {
-            bool& seen=key=="DOMAIN_MIN"?haveLo:haveHi;
-            double* a=key=="DOMAIN_MIN"?lo:hi;
-            std::string extra;
-            if(seen || !(s>>a[0]>>a[1]>>a[2]) || (s>>extra)) throw std::runtime_error("invalid cube domain");
-            for(int c=0;c<3;++c) if(!std::isfinite(a[c])) throw std::runtime_error("non-finite domain");
-            seen=true; continue;
-        }
-        double v[3]; std::string extra; std::istringstream data(line);
-        if(!n || !(data>>v[0]>>v[1]>>v[2]) || (data>>extra)) throw std::runtime_error("invalid cube data row");
+        double v[3];
+        if(!n || !triple(first,v))throw std::runtime_error("invalid cube data row");
         for(int c=0;c<3;++c) {
             if(!std::isfinite(v[c]) || v[c]<-16 || v[c]>16) throw std::runtime_error("cube output outside supported [-16,16]");
             values.push_back(int32_t(::llround(v[c]*4096)));
