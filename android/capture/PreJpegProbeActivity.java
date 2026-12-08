@@ -841,9 +841,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(captureSetup.recoveryIssue()!=null)event("capture_settings_recovery_deferred",captureSetup.recoveryIssue());
     }
 
-    private void observeCaptureQuality(String stage)throws Exception{
+    private void observeCaptureQuality(String stage,Map<String,String> parameters)throws Exception{
         if(captureQuality==null)return;
-        captureQuality=captureSetup.observeQuality();
+        captureQuality=captureSetup.observeQuality(parameters);
         event(stage,captureQuality.detail());
     }
 
@@ -917,14 +917,20 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             optionsType.getMethod("setOption",String.class,boolean.class).invoke(options,"AUTO_RELEASE_LOCK_ENABLED",true);
             event("register_begin","two-stage map="+mapRevision+" exposure=1 record="+(paired()?2:1)+" automatic release lock");
             sequenceType.getMethod("setShutterSequenceCallback",callback,optionsType).invoke(sequence,rawListener,options);event("register_done","");
-            observeCaptureQuality("quality_after_register");
-            if(managedJpegQuality()){
-                Camera.Size registeredSize=camera.getParameters().getPictureSize();
-                if(registeredSize==null)throw new IOException("picture-size unavailable after registration");
-                captureGeometry.verify(registeredSize.width,registeredSize.height);
+            boolean checkSize=managedJpegQuality();
+            boolean showSettings=productUi();
+            if(captureQuality!=null||checkSize||showSettings){
+                Camera.Parameters registered=camera.getParameters();
+                Map<String,String> snapshot=captureQuality!=null||showSettings?CameraExposureDriver.snapshot(registered):null;
+                observeCaptureQuality("quality_after_register",snapshot);
+                if(checkSize){
+                    Camera.Size registeredSize=registered.getPictureSize();
+                    if(registeredSize==null)throw new IOException("picture-size unavailable after registration");
+                    captureGeometry.verify(registeredSize.width,registeredSize.height);
+                }
+                if(showSettings)settingsNotice=CaptureSettingsNotice.between(initialCaptureSettings,snapshot,captureQuality);
             }
-            if(productUi()){
-                settingsNotice=CaptureSettingsNotice.between(initialCaptureSettings,new CameraExposureDriver(camera).read(),captureQuality);
+            if(showSettings){
                 initialCaptureSettings=null;
                 // 拍摄底色: what the standard look changed for this session.
                 String baseNotice=captureBase==null?"":captureBase.notice();
@@ -1639,8 +1645,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             boolean originalDone=!paired()||((originalFile!=null||originalHandedOff)&&(originalFile==null||!originalFile.equals(gradedFile)));
             if(workerActive||retainedImage!=null||!gradedDone||!originalDone)
                 throw new IllegalStateException("cannot rearm before the declared records complete and buffers transfer");
-            observeCaptureQuality("quality_before_rearm");
-            Camera.Size current=camera.getParameters().getPictureSize();
+            Camera.Parameters parameters=camera.getParameters();
+            if(captureQuality!=null)observeCaptureQuality("quality_before_rearm",CameraExposureDriver.snapshot(parameters));
+            Camera.Size current=parameters.getPictureSize();
             if(current==null)throw new IOException("picture-size unavailable on rearm");
             captureGeometry.verify(current.width,current.height);
             prepareFilter();rearmAt=SystemClock.elapsedRealtime();

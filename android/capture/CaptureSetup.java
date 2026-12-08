@@ -206,7 +206,10 @@ final class CaptureSetup {
     }
 
     CaptureJpegQuality observeQuality() throws Exception {
-        Map<String,String> actual = driver.read();
+        return observeQuality(driver.read());
+    }
+
+    CaptureJpegQuality observeQuality(Map<String,String> actual) throws Exception {
         verify(actual, required, "capture format changed: ");
         boolean changed = !same(quality.actual, actual.get(QUALITY));
         if (restorePending && !snapshot(actual).equals(left)) settle(actual);

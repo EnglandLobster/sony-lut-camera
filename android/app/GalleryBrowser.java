@@ -53,7 +53,7 @@ final class GalleryBrowser {
         if(zoomDirection==0||leaving||destroyed||photos==null||photos.isEmpty())return;
         if(stepZoom(zoomDirection))ui.postDelayed(this,ZOOM_REPEAT_MS);else zoomDirection=0;
     }};
-    private String desiredKey,displayedKey,drawKey;private long requestAt,drawAt;private boolean drawHit;
+    private String desiredKey,displayedKey,drawKey,drawName;private long requestAt,drawAt;private boolean drawHit;
     private final Set<String> failedPrefetch=new HashSet<String>();
     private final Set<String> attempted=new HashSet<String>();
     private final PreviewCache<Bitmap> cache;
@@ -73,7 +73,7 @@ final class GalleryBrowser {
         hud.steady=new PhotoHud.Steady(){public boolean steady(){return active&&!leaving&&!deleting&&!destroyed;}};
         // The viewfinder setting (↓ 设置 → 直方图) also covers the history.
         hud.histogramEnabled=HistogramGate.decode(context.getSharedPreferences("viewfinder_controls",0).getString(HistogramGate.PREFERENCE,null));image=new SonyReviewView(context){@Override protected void pixelAspectChanged(float value){hud.pixelAspect=value;hud.update();}
-            @Override protected void onDraw(Canvas c){super.onDraw(c);if(drawKey!=null&&drawKey.equals(displayedKey)){android.util.Log.i("LutUI","gallery_frame file="+new File(drawKey).getName()+" request_to_draw_ms="+(SystemClock.elapsedRealtime()-drawAt)+" cache_hit="+drawHit+" cache_bytes="+cache.bytes());drawKey=null;}}};
+            @Override protected void onDraw(Canvas c){super.onDraw(c);if(drawKey!=null&&drawKey.equals(displayedKey)){android.util.Log.i("LutUI","gallery_frame file="+drawName+" request_to_draw_ms="+(SystemClock.elapsedRealtime()-drawAt)+" cache_hit="+drawHit+" cache_bytes="+cache.bytes());drawKey=null;}}};
         frame.addView(image,new FrameLayout.LayoutParams(-1,-1));frame.addView(hud,new FrameLayout.LayoutParams(-1,-1));
         hud.detail="正在打开照片";
     }
@@ -132,11 +132,12 @@ final class GalleryBrowser {
             String key=seed.file.getPath();
             if(destroyed||leaving||photos!=null){bitmap.recycle();return;}
             if(!cache.put(key,bitmap,(long)bitmap.getRowBytes()*bitmap.getHeight()))return; // put released it
-            desiredKey=key;cache.pin(key);displayedKey=key;drawKey=key;drawAt=requestAt=SystemClock.elapsedRealtime();drawHit=true;
-            image.setImageBitmap(bitmap);image.invalidate();histogram(bitmap);
+            desiredKey=key;cache.pin(key);displayedKey=key;drawKey=key;drawName=seed.file.getName();
+            drawAt=requestAt=SystemClock.elapsedRealtime();drawHit=true;
+            image.setImageBitmap(bitmap);histogram(bitmap);
             hud.setVisibility(View.VISIBLE);hud.mode="review";hud.name=seed.lut;hud.tag="";hud.original=false;hud.hasOriginal=false;
-            hud.detail=seed.file.getName();hud.footer="正在读取照片列表  半按拍摄";hud.update();
-            android.util.Log.i("LutUI","gallery_seeded file="+seed.file.getName()+" orientation="+turned+" prepare_ms="+ms);
+            hud.detail=drawName;hud.footer="正在读取照片列表  半按拍摄";hud.update();
+            android.util.Log.i("LutUI","gallery_seeded file="+drawName+" orientation="+turned+" prepare_ms="+ms);
         }});
     }
     /** The capture process must survive a failed read: an OutOfMemoryError
@@ -155,13 +156,14 @@ final class GalleryBrowser {
     }
     private void show(Bitmap bitmap,boolean hit){
         PhotoCatalog.Pair pair=photos.get(index);cache.pin(desiredKey);displayedKey=desiredKey;
-        drawKey=desiredKey;drawAt=requestAt;drawHit=hit;image.setImageBitmap(bitmap);image.invalidate();releaseZoomPreview();histogram(bitmap);
+        drawKey=desiredKey;drawName=selectedFile().getName();drawAt=requestAt;drawHit=hit;
+        image.setImageBitmap(bitmap);releaseZoomPreview();histogram(bitmap);
         // Storage is newest-first; display positions follow capture order, oldest = 1.
         int ordinal=photos.size()-index;
         hud.setVisibility(infoVisible?View.VISIBLE:View.INVISIBLE);hud.mode="review";hud.name=pair.lut;hud.tag=ordinal+" / "+photos.size();hud.original=original;
         hud.hasOriginal=pair.original!=null;
-        hud.detail=selectedFile().getName();footer();
-        android.util.Log.i("LutUI","gallery_selected file="+selectedFile().getName()+" ordinal="+ordinal+" total="+photos.size()+" cache_hit="+hit+" request_ms="+(SystemClock.elapsedRealtime()-requestAt));
+        hud.detail=drawName;footer();
+        android.util.Log.i("LutUI","gallery_selected file="+drawName+" ordinal="+ordinal+" total="+photos.size()+" cache_hit="+hit+" request_ms="+(SystemClock.elapsedRealtime()-requestAt));
     }
     /** Review footer: the normal key hints, or the clean zoom overlay while
      * enlarged. The HUD also needs the current pan edges for its arrows. */

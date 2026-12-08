@@ -73,6 +73,30 @@ public final class ProductStorageTest {
             require(catalog.timing.contains("parsed=0")&&catalog.timing.contains("cache_written=false")&&again.size()==indexed.size()
                 &&again.get(0).graded.equals(indexed.get(0).graded)&&again.get(0).lut.equals(indexed.get(0).lut)&&again.get(0).grid==indexed.get(0).grid
                 &&(again.get(0).original==null)==(indexed.get(0).original==null),"index reused without reparsing");
+            java.util.Properties oldIndex=new java.util.Properties();
+            oldIndex.setProperty("format","1");
+            oldIndex.setProperty("dcim",new File(sd,"DCIM").getCanonicalPath());
+            oldIndex.setProperty("count",Integer.toString(indexed.size()));
+            for(int i=0;i<indexed.size();++i){
+                PhotoCatalog.Pair pair=indexed.get(i);
+                String k=i+".";
+                oldIndex.setProperty(k+"id",pair.id);
+                oldIndex.setProperty(k+"graded",pair.graded.getPath());
+                oldIndex.setProperty(k+"original",pair.original.getPath());
+                oldIndex.setProperty(k+"lut",pair.lut);
+                oldIndex.setProperty(k+"grid",Integer.toString(pair.grid));
+                oldIndex.setProperty(k+"time",Long.toString(pair.time));
+                oldIndex.setProperty(k+"display",Long.toString(pair.displayMs));
+                oldIndex.setProperty(k+"ready",Long.toString(pair.readyMs));
+            }
+            LutLibrary.writeProperties(cache,oldIndex);
+            List<PhotoCatalog.Pair> migrated=catalog.list();
+            DataInputStream compact=new DataInputStream(new FileInputStream(cache));
+            int magic;
+            try{magic=compact.readInt();}finally{compact.close();}
+            require(migrated.size()==indexed.size()&&migrated.get(0).lut.equals(indexed.get(0).lut)
+                &&migrated.get(0).original.equals(indexed.get(0).original)&&catalog.timing.contains("parsed=0")
+                &&magic==PhotoCatalog.CACHE_MAGIC,"version 1 cache migrates without reopening receipts");
             File fresh=new File(dcim,"DSC00004.JPG");write(fresh,"new");catalog.save(null,fresh,"新 LUT=暖\n色",17,1,2);
             List<PhotoCatalog.Pair> grown=catalog.list();
             File journal=new File(history,"INDEX.LOG");
@@ -86,6 +110,10 @@ public final class ProductStorageTest {
             write(journal,line.substring(0,line.length()-9));
             require(catalog.list().get(0).grid==17&&catalog.timing.contains("parsed=0"),"truncated journal line ignored");
             require(catalog.list().get(0).lut.equals("新 LUT=暖\n色")&&catalog.timing.contains("parsed=0"),"index round-trips names");
+            byte[] damaged=Files.readAllBytes(cache.toPath());
+            damaged[damaged.length-1]^=1;
+            Files.write(cache.toPath(),damaged);
+            require(catalog.list().size()==grown.size()&&!catalog.timing.contains("parsed=0"),"binary index checksum failure rebuilds from receipts");
             // The journal is folded into the index once it is long.
             File[] many=new File[PhotoCatalog.COMPACT_AT];
             for(int i=0;i<many.length;i++){many[i]=new File(dcim,String.format("DSC%05d.JPG",100+i));write(many[i],"m");catalog.save(null,many[i],"批量",25,1,2);}
