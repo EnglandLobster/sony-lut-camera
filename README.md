@@ -12,7 +12,7 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.3-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.2) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.2/SonyLutCamera-v0.12.3-beta.2.apk)。支持机身曝光补偿转盘、`Fn` 拍摄设置快捷键和自定义白平衡色温。
+测试版 [v0.12.3-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.3) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.3/SonyLutCamera-v0.12.3-beta.3.apk)。加快 LUT 导入、首页参考图和相册加载。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -127,6 +127,11 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3-beta.3**（预发行测试版）
+
+- 模拟器基准中，`.cube` 导入提速约 3.5–5.3 倍，首页 LUT 参考图渲染提速约 3.4 倍，相册打开提速约 1.4 倍。测试样本的成片像素逐字节一致。
+- 包含前两版的自定义白平衡色温、实体 EV 转盘、`Fn` 拍摄设置和无实体模式转盘识别，可从 v0.12.2 直接覆盖升级。
 
 **v0.12.3-beta.2**（预发行测试版）
 
