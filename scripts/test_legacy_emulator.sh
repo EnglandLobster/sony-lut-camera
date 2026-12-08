@@ -44,6 +44,7 @@ with zipfile.ZipFile('out/legacy-smoke/runner.jar', 'w') as archive:
     archive.write('out/legacy-smoke/dex/classes.dex', 'classes.dex')
 PY
 "$adb" -s "$serial" push out/legacy-smoke/runner.jar /data/local/tmp/legacy-smoke.jar
+"$adb" -s "$serial" push android-assets/PREVIEW.JPG /data/local/tmp/lut-reference.jpg
 # Runtime selector tests use only synthetic files / pinned public app tables.
 mkdir -p out/legacy-smoke/maps
 python3 scripts/stage_capture_maps.py out/legacy-smoke/maps
@@ -55,7 +56,7 @@ from pathlib import Path
 import sys
 apk=sys.argv[1]
 lines=['#!/system/bin/sh','set -e','export CLASSPATH=/data/local/tmp/legacy-smoke.jar:'+apk,
-       'app_process -Xmx24m -Djava.library.path=/data/data/io.github.englandlobster.lutcamera/lib /system/bin io.github.englandlobster.lutcamera.LegacyRuntimeSmoke /mnt/sdcard/SONYLUT/LIBRARY']
+       'app_process -Xmx24m -Djava.library.path=/data/data/io.github.englandlobster.lutcamera/lib /system/bin io.github.englandlobster.lutcamera.LegacyRuntimeSmoke /mnt/sdcard/SONYLUT/LIBRARY /data/local/tmp/lut-reference.jpg']
 for suite in ['CaptureSurfaceGateTest','CaptureJpegQualityTest','CaptureStoreEventsTest','CapturePipelineTest','CapturePairCompletionTest','LegacyDcfPredictionTest','CaptureReceiptPipelineTest','CaptureStoreRpcTest','IndexedStoreTest','PhotoIndexTest','CaptureStartupErrorTest','DevelopingPreviewTest','JpegTailTest','ShutterConfirmationTest','ManualExposureTest','ViewfinderControlsTest','WhiteBalanceShiftTest','WhiteBalanceKelvinTest','ExposureOptionsTest','CaptureBaseLookTest','JpegPreviewTest','PhotoDeleteTargetTest','CaptureGeometryTest','LutScanIndexTest','LutCategoryTest','LibraryHomeTest','UiMotionTest','PanelMotionTest','HistogramTest','HistogramGraphicsTest','ZoomControlTest','ZoomGaugeTest','ReviewZoomTest']:
     lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.'+suite+' /data/local/tmp')
 # FAVS.DAT / RECENT.DAT replacement on the emulator's vfat card, as on the camera SD card.
