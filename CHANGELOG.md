@@ -1,5 +1,9 @@
 # Unreleased
 
+- 应用设置新增「打开时直接拍摄」（默认开）：打开应用或相机把 LUT 库带回前台时，直接用上次的 LUT 进入拍摄；从拍摄按 MENU 回到 LUT 库不会再弹回拍摄。进入拍摄前在存储卡写 `SONYLUT/DIAG/CAPENTRY.TXT`，拍摄正常收尾后删除；上次进入拍摄没有正常返回（卡住、崩溃、断电、启动失败）时，下次打开停在 LUT 库一次。日志：`direct_capture`、`direct_capture_skipped reason=`、`capture_entry_guard`。
+- 应用设置新增「开机回到应用」（默认关）：开启后向相机登记 `KEY_POWER_SLIDE_PON`（Sony 自带拍摄应用的做法），在应用里关机再开机直接回到应用；上次进入拍摄没有正常返回时不登记，避免开机反复进入卡住的拍摄。记录启动原因 `boot_factor`（`param_boot_factor`）。
+- 关机／待机收尾日志 `power_off_cleanup`：暂停、推迟（照片仍在写入）、恢复设置和交还快门、释放相机、清除进入标记的各步耗时，以及 SUSPEND 广播到达时的状态。
+
 # v0.12.3-beta.3
 
 - 基准测试中，`.cube` 导入提速约 3.5–5.3 倍，切换首页 LUT 参考图的渲染提速约 3.4 倍。

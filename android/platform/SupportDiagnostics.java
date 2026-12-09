@@ -62,7 +62,7 @@ final class SupportDiagnostics {
     }
     private static void writeEvent(String event,String detail){
         if(session==null)return;String line=line(event,detail);
-        boolean durable=event.equals("failed")||event.equals("uncaught")||event.equals("closed")||event.equals("process_start")||event.equals("camera_open_begin")||event.equals("sequence_open_begin")||event.equals("native_exit_requested")||event.equals("capture_interrupted")||event.equals("store_wait")||event.equals("recovery_snapshot_failed")||event.equals("system_suspend");
+        boolean durable=event.equals("failed")||event.equals("uncaught")||event.equals("closed")||event.equals("process_start")||event.equals("camera_open_begin")||event.equals("sequence_open_begin")||event.equals("native_exit_requested")||event.equals("capture_interrupted")||event.equals("store_wait")||event.equals("recovery_snapshot_failed")||event.equals("system_suspend")||event.equals("power_off_cleanup")||event.equals("direct_capture")||event.equals("direct_capture_skipped")||event.equals("capture_entry_guard")||event.equals("boot_factor");
         if(sd!=null)try{sd.append(line,durable);}catch(Exception e){sdError=e.toString();try{sd.close();}catch(Exception ignored){}sd=null;openFallback();}
         if(sd==null&&internal!=null)try{internal.append(line,durable);}catch(Exception e){internalError=e.toString();try{internal.close();}catch(Exception ignored){}internal=null;}
         if(!flushScheduled&&flusher!=null&&((internal!=null&&internal.hasPending())||(sd!=null&&sd.hasPending())))flushScheduled=flusher.postDelayed(FLUSH,FLUSH_DELAY_MS);
