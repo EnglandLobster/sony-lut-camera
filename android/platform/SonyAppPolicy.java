@@ -109,6 +109,10 @@ final class SonyAppPolicy {
         android.util.Log.i("LutUI","native_exit_requested activity="+activity.getClass().getSimpleName());
         type.getMethod("finish").invoke(manager);
     }
+    /** Per process: set by the library from 开机回到应用 and the entry guard,
+     * and by the capture process from its launch intent. */
+    static volatile boolean powerOnReturn;
+    private static int registeredPowerOn=-1;
     static void register(Activity activity){
         SupportDiagnostics.event("activity_resume",activity.getClass().getSimpleName());
         Intent info=new Intent("com.android.server.DAConnectionManagerService.AppInfoReceive");
@@ -116,11 +120,13 @@ final class SonyAppPolicy {
         info.putExtra("class_name",LibraryActivity.class.getName());
         info.putExtra("large_category","CATEGORY_REC");info.putExtra("small_category","STILL");
         info.putExtra("pullingback_key",new String[]{"KEY_USB_CONNECT"});
-        // Resume automatic sleep/accessory events, but do not request a cold
-        // power-on return to this APK. OFF/ON must remain a user recovery route.
-        info.putExtra("resume_key",new String[]{"KEY_RELEASE_APO","KEY_PLAY_APO",
-            "KEY_MEDIA_INOUT_APO","KEY_LENS_APO","KEY_ACCESSORY_APO","KEY_DEDICATED_APO","KEY_POWER_APO"});
+        // Resume automatic sleep/accessory events. A cold power-on return
+        // (KEY_POWER_SLIDE_PON) only with 开机回到应用 on and the last capture
+        // entry closed: otherwise OFF/ON stays the user's recovery route.
+        boolean powerOn=powerOnReturn;
+        info.putExtra("resume_key",DirectCapturePolicy.resumeKeys(powerOn));
         activity.sendBroadcast(info);
-        android.util.Log.i("LutUI","sony_app_policy activity="+activity.getClass().getSimpleName()+" playback=app pullingback=USB");
+        if((powerOn?1:0)!=registeredPowerOn){registeredPowerOn=powerOn?1:0;SupportDiagnostics.event("power_on_return","registered="+powerOn+" activity="+activity.getClass().getSimpleName());}
+        android.util.Log.i("LutUI","sony_app_policy activity="+activity.getClass().getSimpleName()+" playback=app pullingback=USB power_on_return="+powerOn);
     }
 }

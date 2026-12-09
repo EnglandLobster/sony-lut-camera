@@ -497,6 +497,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             else{android.os.Process.killProcess(android.os.Process.myPid());System.exit(10);}
         }};
         Thread.setDefaultUncaughtExceptionHandler(exceptionHandler);
+        if(productUi()){SonyAppPolicy.powerOnReturn=getIntent().getBooleanExtra(DirectCapturePolicy.EXTRA_POWER_ON,false);registerSuspend();}
         if(getIntent().getBooleanExtra("review_clear_check",false)){
             phase="review";initOnly=true;reviewClearCheck=true;createPage();
             lutReview=Bitmap.createBitmap(30,20,Bitmap.Config.ARGB_8888);
@@ -2330,9 +2331,34 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private static String zoomValues(Camera.Parameters p){StringBuilder s=new StringBuilder();
         for(String key:ZOOM_KEYS)s.append(key).append('=').append(p.get(key)).append(' ');
         return s.append("zoom=").append(p.get("zoom")).toString();}
+    private long pausedAt=-1;private boolean cleanupDeferredLogged,closedWhilePaused;
+    private long sincePause(){return pausedAt<0?-1:SystemClock.elapsedRealtime()-pausedAt;}
+    private CaptureEntryGuard entryGuard;
+    private CaptureEntryGuard entryGuard(){if(entryGuard==null)entryGuard=new CaptureEntryGuard(ProductFiles.captureEntry(),new java.io.File(getFilesDir(),"capture_entry"));return entryGuard;}
+    /** Power switch OFF / standby as this process sees it: Sony pauses the
+     * page first (close() runs there when idle), then broadcasts SUSPEND
+     * (A6300 ~1.7 s after the pause, ILCE-7R 3.20 ~0.4 s after closed). */
+    private android.content.BroadcastReceiver suspendReceiver;
+    private void registerSuspend(){
+        try{
+            suspendReceiver=new android.content.BroadcastReceiver(){@Override public void onReceive(android.content.Context c,android.content.Intent intent){
+                event("power_off_cleanup","step=suspend since_pause_ms="+sincePause()+" closed="+closed+" active="+active+" store_pending="+(storeCompletion!=null&&storeCompletion.pending()));
+                if(!closed)close();
+            }};
+            registerReceiver(suspendReceiver,new android.content.IntentFilter(SupportDiagnostics.SONY_SUSPEND));
+        }catch(Throwable error){suspendReceiver=null;android.util.Log.w("SonyPreJpeg","suspend_receiver_unavailable",error);}
+    }
     private void close(){
         stopZoomNow(SystemClock.uptimeMillis());
-        if(closed||workerActive||storeRpcActive||gate.busy()||(storeCompletion!=null&&storeCompletion.pending()))return;
+        if(closed||workerActive||storeRpcActive||gate.busy()||(storeCompletion!=null&&storeCompletion.pending())){
+            // Paused (power switch, standby) with a shot still going: this
+            // close runs again when the write finishes (stopAfterStore).
+            if(!closed&&!active&&productUi()&&!cleanupDeferredLogged){cleanupDeferredLogged=true;
+                event("power_off_cleanup","step=deferred since_pause_ms="+sincePause()+" worker="+workerActive+" store_rpc="+storeRpcActive+" gate_busy="+gate.busy()+" store_pending="+(storeCompletion!=null&&storeCompletion.pending()));}
+            return;
+        }
+        final boolean pausedClose=!active&&productUi();final long closeStart=SystemClock.elapsedRealtime();long settingsMs=-1,shutterMs=-1;
+        if(pausedClose){closedWhilePaused=true;event("power_off_cleanup","step=close_begin since_pause_ms="+sincePause());}
         if(productUi()){recordPair();recordQueued(queued,true);}
         closed=true;ui.removeCallbacks(storeWatchdog);
         if(storeObserverThread!=null)storeObserverThread.quit();
@@ -2354,6 +2380,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         release(retainedImage);retainedImage=null;
         if(filter!=null)try{filter.getClass().getMethod("release").invoke(filter);}catch(Throwable e){cleanupFailed=true;event("filter_release_error",cause(e).toString());}filter=null;
         for(Object value:new Object[]{sequence,cameraEx})if(value!=null){
+            long settingsStart=SystemClock.elapsedRealtime();
             if(value==cameraEx&&exposure!=null){
                 ui.removeCallbacks(syncDial);ui.removeCallbacks(applySelection);ui.removeCallbacks(unfiredPress);ui.removeCallbacks(saveLeftSettings);
                 if(controls!=null)controls.cancelPending();
@@ -2427,19 +2454,29 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(captureSetup.restoredQuality())event("quality_restored","original JPEG readback matched");
                 captureSetup=null;event("capture_settings_restored","capture format verified on close");
             }catch(Exception e){event("capture_settings_restore_error",cause(e).toString());}
-            if(value==sequence)handBackShutter();
+            if(value==cameraEx)settingsMs=SystemClock.elapsedRealtime()-settingsStart;
+            if(value==sequence){long handback=SystemClock.elapsedRealtime();handBackShutter();shutterMs=SystemClock.elapsedRealtime()-handback;}
             try{
             event("release_begin",value.getClass().getName());value.getClass().getMethod("release").invoke(value);event("release_done",value.getClass().getName());
             if(value==cameraEx&&previewDriver!=null)previewDriver.cameraReleased();
             }catch(Throwable e){cleanupFailed=true;event("close_error",cause(e).toString());}
         }
         sequence=null;cameraEx=null;camera=null;
+        if(pausedClose)event("power_off_cleanup","step=camera_released settings_ms="+settingsMs+" shutter_handback_ms="+shutterMs+" close_ms="+(SystemClock.elapsedRealtime()-closeStart)+" cleanup_failed="+cleanupFailed);
         if(lutCache!=0){Native.releaseDeviceLut(lutCache);lutCache=0;}
         if(lutReview!=null){if(review!=null)review.setImageBitmap(null);lutReview.recycle();lutReview=null;}
         clearOriginalReview();
         if(sourceReference!=null){sourceReference.recycle();sourceReference=null;}
         event("closed","journal_write_ms="+journalWriteMs());closeJournal();if(destroyed&&thread!=null&&pendingReceipts==0)thread.quit();
         if(recoveryFence!=null&&!cleanupFailed)try{recoveryFence.released();}catch(IOException error){cleanupFailed=true;android.util.Log.w("SonyPreJpeg","recovery_fence_retained",error);}
+        // The entry came back: camera released, settings restored, journal
+        // closed. Kept after a failed cleanup so the next open stays in the library.
+        if(productUi()){
+            boolean cleared=!cleanupFailed&&entryGuard().clear();
+            SupportDiagnostics.event(pausedClose?"power_off_cleanup":"capture_entry_guard",(pausedClose?"step=done ":"")+"guard_cleared="+cleared+" cleanup_failed="+cleanupFailed
+                +" total_ms="+(SystemClock.elapsedRealtime()-closeStart)+(pausedClose?" since_pause_ms="+sincePause():""));
+            SupportDiagnostics.flushPending();
+        }
         exitProductProcess();
     }
     @Override protected void onResume(){super.onResume();active=true;
@@ -2449,7 +2486,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // result the library showed 拍摄会话意外结束 after a power cycle on
         // ILCE-7R 3.20, which resumed this page instead of opening the library
         // (NAS a7r1 report, beta.3: the session had logged closed at 480.6 s).
-        if(closed&&startupFailure==null){if(gate.state()!=PreJpegGate.State.FAILED)setResult(RESULT_OK);finish();return;}
+        if(closed&&startupFailure==null){
+            // Closed by the pause itself (power switch, standby): the library
+            // may open shooting again (打开时直接拍摄, trigger=power_resume).
+            if(productUi())event("power_off_cleanup","step=resumed_after_close closed_while_paused="+closedWhilePaused);
+            if(gate.state()!=PreJpegGate.State.FAILED)setResult(RESULT_OK,new android.content.Intent().putExtra("closed_while_paused",closedWhilePaused));finish();return;}
         if(closed&&startupFailure!=null){
             if(review!=null)try{review.startDisplayTracking();review.showGraphicsOutput();}
             catch(Exception e){android.util.Log.e("SonyPreJpeg","error_display_resume_failed",e);}
@@ -2473,14 +2514,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     @Override protected void onStop(){if(productUi())lifecycle("stop");super.onStop();}
     @Override protected void onPause(){
+        pausedAt=SystemClock.elapsedRealtime();cleanupDeferredLogged=false;
         if(productUi())lifecycle("pause");
+        if(productUi()&&!closed)event("power_off_cleanup","step=pause state="+gate.state()+" writing="+writing()+" store_pending="+(storeCompletion!=null&&storeCompletion.pending())+" receipts="+pendingReceipts);
         if(productUi()&&storeCompletion!=null&&storeCompletion.pending()){
             storeCompletion.requestStop();stopAfterStore=true;recoveryDetached=true;
         }
         if(gallery!=null)gallery.pause();
         if(productHud!=null)productHud.finishMotion(); // no frame timer survives a pause
         active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);if(controls!=null)controls.cancelPending();ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
-    @Override protected void onDestroy(){if(productUi())lifecycle("destroy");destroyed=true;closeGallery();close();if(closed&&thread!=null&&pendingReceipts==0)thread.quit();
+    @Override protected void onDestroy(){if(productUi())lifecycle("destroy");destroyed=true;
+        if(suspendReceiver!=null){try{unregisterReceiver(suspendReceiver);}catch(RuntimeException ignored){}suspendReceiver=null;}closeGallery();close();if(closed&&thread!=null&&pendingReceipts==0)thread.quit();
         if(Thread.getDefaultUncaughtExceptionHandler()==exceptionHandler)Thread.setDefaultUncaughtExceptionHandler(previousExceptionHandler);
         super.onDestroy();exitProductProcess();}
     @Override public void onBackPressed(){

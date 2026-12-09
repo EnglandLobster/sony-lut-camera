@@ -7,4 +7,6 @@ final class ProductFiles {
     static File library(){return new File(root(),"LIBRARY");}
     static File photos(){return new File(root(),"PHOTOS");}
     static File builtins(){return new File(root(),"BUILTIN");}
+    /** CaptureEntryGuard marker: on the card so a battery pull keeps it. */
+    static File captureEntry(){return new File(new File(root(),"DIAG"),"CAPENTRY.TXT");}
 }

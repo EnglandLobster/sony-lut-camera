@@ -49,6 +49,11 @@ public final class LibraryActivity extends Activity {
     private long createdAt,fontMs;
     @Override public void onCreate(Bundle state){super.onCreate(state);createdAt=SystemClock.elapsedRealtime();
         if(state!=null){capturePending=state.getBoolean("capture_pending");captureAway=state.getBoolean("capture_away");}
+        // A recreated instance that never got to enter (destroyed while the
+        // library was still loading) still owes this launch its direct entry.
+        autoEnterPending=state==null||!state.getBoolean("auto_enter_done");autoEnterTrigger=state==null?"create":"recreate";
+        noteBoot(getIntent(),"create");if(!capturePending)readEntryGuard("create");
+        registerSuspend();
         try{UiFont.get(this);fontMs=SystemClock.elapsedRealtime()-createdAt;}catch(RuntimeException e){android.util.Log.e("LutLibrary","font_failed",e);android.widget.TextView error=new android.widget.TextView(this);error.setText("Font could not load. Please update LUT Camera.\nMENU: Exit");setContentView(error);return;}
         page=new CameraPage(this);setContentView(page);
         page.motion(motionEnabled());
@@ -85,7 +90,7 @@ public final class LibraryActivity extends Activity {
                 +" retire_ms="+(t3-t2)+" purge_ms="+(t4-t3)+" builtins_ms="+(t5-t4)+" select_ms="+(t6-t5)+" total_ms="+(t6-t0));
         }},new Runnable(){public void run(){mode="library";refreshCategories();home.open(categories,selectedId);render();requestPreview();
             if(reopenNotice){reopenNotice=false;showNotice("LUT 库已重新打开","存储卡已更换或格式化，刚才的操作没有完成。内置 LUT 已恢复，请重新选择后再试。");}
-            if(showingCaptureRecovery)requireReleasedCapture();}});
+            if(showingCaptureRecovery)requireReleasedCapture();else autoEnterCapture();}});
     }
     /** Shows why the library reopened once it is open again. */
     private boolean reopenNotice;
@@ -267,6 +272,8 @@ public final class LibraryActivity extends Activity {
                 else if(item.equals("保存方式"))rows.add(new CameraPage.Row(item,saveOriginal()?"另存一张未调色的 JPEG 原片":saveRaw()?"另存相机 RAW（同编号 ARW），用电脑软件后期":"只存 LUT 成片，出片最快、最省空间",saveModeBadge(saveMode())));
                 else if(item.equals("拍摄底色"))rows.add(new CameraPage.Row(item,CaptureBaseLook.modeDetail(captureBase()),CaptureBaseLook.modeLabel(captureBase())));
                 else if(item.equals("界面动效"))rows.add(new CameraPage.Row(item,motionEnabled()?"焦点滑动、右栏展开和页面过渡":"所有画面立即切换，不播放过渡",motionEnabled()?"开":"关"));
+                else if(item.equals("打开时直接拍摄"))rows.add(new CameraPage.Row(item,directCapture()?"打开应用即用上次的 LUT 拍摄，MENU 回到 LUT 库":"打开应用先显示 LUT 库",directCapture()?"开":"关"));
+                else if(item.equals("开机回到应用"))rows.add(new CameraPage.Row(item,powerOnSetting()?(unfinishedEntry!=null?"上次拍摄未正常返回，本次开机不回到应用":"在应用里关机，再开机直接回到应用"):"关机再开机回到相机原生界面",powerOnSetting()?"开":"关"));
                 else if(item.equals("导出诊断日志"))rows.add(new CameraPage.Row(item,"出问题后导出日志包，交给开发者分析","导出"));
                 else if(item.equals("使用说明"))rows.add(new CameraPage.Row(item,"色彩输入、按键和保存方式","查看"));
                 else if(item.equals("退出应用"))rows.add(new CameraPage.Row(item,"回到相机原生拍摄界面","退出"));
@@ -417,7 +424,80 @@ public final class LibraryActivity extends Activity {
     private void openGallery(String pairId,int offset){openGallery(pairId,offset,null);}
     /** deletePair: delete this pair once listed (confirmed in capture's history). */
     private void openGallery(String pairId,int offset,String deletePair){if(!requireReleasedCapture())return;
-        startActivityForResult(new Intent(this,GalleryActivity.class).putExtra("pair_id",pairId).putExtra("page_offset",offset).putExtra("delete_pair",deletePair),GALLERY_REQUEST);}
+        startActivityForResult(new Intent(this,GalleryActivity.class).putExtra("pair_id",pairId).putExtra("page_offset",offset).putExtra("delete_pair",deletePair),GALLERY_REQUEST);ownActivityAway=true;}
+    /* 打开时直接拍摄: a new library, or Sony bringing this one back to the
+     * front (A7 II OFF/ON resumes it without onCreate), opens straight into
+     * shooting with the last LUT. Not after MENU from shooting, the photos or
+     * the helper; never after an entry that did not come back (entry guard). */
+    private boolean autoEnterPending,resumedNow,stoppedSinceResume,suspendedSinceResume,ownActivityAway;
+    private String autoEnterTrigger="",bootKind="launcher";
+    /** State of a capture entry that never came back, read at create/reopen. */
+    private String unfinishedEntry;
+    private CaptureEntryGuard entryGuard;
+    private CaptureEntryGuard entryGuard(){if(entryGuard==null)entryGuard=new CaptureEntryGuard(ProductFiles.captureEntry(),new File(getFilesDir(),"capture_entry"));return entryGuard;}
+    private final Runnable tryAutoEnter=new Runnable(){public void run(){autoEnterCapture();}};
+    private boolean directCapture(){return getSharedPreferences(CAPTURE_OPTIONS,0).getBoolean(DirectCapturePolicy.DIRECT_CAPTURE,DirectCapturePolicy.DIRECT_DEFAULT);}
+    private boolean powerOnSetting(){return getSharedPreferences(CAPTURE_OPTIONS,0).getBoolean(DirectCapturePolicy.POWER_ON_RETURN,DirectCapturePolicy.POWER_ON_DEFAULT);}
+    private void noteBoot(Intent intent,String origin){
+        String factor=intent==null?null:intent.getStringExtra(DirectCapturePolicy.EXTRA_BOOT_FACTOR);bootKind=DirectCapturePolicy.bootKind(factor);
+        SupportDiagnostics.event("boot_factor","value="+factor+" kind="+bootKind+" origin="+origin);
+    }
+    private void readEntryGuard(String origin){
+        String line=entryGuard().read();unfinishedEntry=CaptureEntryGuard.state(line);
+        if(line!=null)SupportDiagnostics.event("capture_entry_guard","step=found origin="+origin+" "+line);
+        updatePowerOnReturn();
+    }
+    private void updatePowerOnReturn(){SonyAppPolicy.powerOnReturn=DirectCapturePolicy.powerOnReturn(powerOnSetting(),unfinishedEntry!=null);}
+    private LutLibrary.Entry directEntry(){
+        for(LutLibrary.Entry e:luts)if(e.id.equals(selectedId))return e;
+        return luts.isEmpty()?null:highlighted();
+    }
+    private void autoEnterCapture(){
+        if(!autoEnterPending||destroyed)return;
+        // Waits for the loaded list and the foreground; onResume and the
+        // load both try again.
+        if(page!=null&&(mode.equals("loading")||busy||!resumedNow))return;
+        autoEnterPending=false;
+        boolean startupFailed=page==null||(mode.equals("notice")&&previous.equals("loading"));
+        LutLibrary.Entry entry=startupFailed?null:directEntry();
+        String reason=DirectCapturePolicy.skipReason(directCapture(),startupFailed,unfinishedEntry,captureRecoveryBlocked(),exiting||pendingExit||capturePending,
+            mode.equals("library")&&!showingCaptureRecovery,entry!=null);
+        if(reason!=null){
+            SupportDiagnostics.event("direct_capture_skipped","reason="+reason+" trigger="+autoEnterTrigger+" boot="+bootKind+" mode="+mode);
+            // Shown once: the library is on screen, the next open may enter again.
+            if(unfinishedEntry!=null&&page!=null){boolean cleared=entryGuard().clear();unfinishedEntry=null;SupportDiagnostics.event("capture_entry_guard","step=cleared_after_skip cleared="+cleared);updatePowerOnReturn();}
+            return;
+        }
+        SupportDiagnostics.event("direct_capture","trigger="+autoEnterTrigger+" boot="+bootKind+" lut_id="+entry.id+(entry.id.equals(selectedId)?" source=last":" source=highlighted"));
+        startCapture(entry);
+    }
+    private void toggleDirectCapture(){
+        boolean next=!directCapture();
+        if(!getSharedPreferences(CAPTURE_OPTIONS,0).edit().putBoolean(DirectCapturePolicy.DIRECT_CAPTURE,next).commit()){showNotice("设置未保存","请检查后重试。");return;}
+        SupportDiagnostics.event("direct_capture_option","value="+next);render();
+    }
+    private void togglePowerOnReturn(){
+        boolean next=!powerOnSetting();
+        if(!getSharedPreferences(CAPTURE_OPTIONS,0).edit().putBoolean(DirectCapturePolicy.POWER_ON_RETURN,next).commit()){showNotice("设置未保存","请检查后重试。");return;}
+        SupportDiagnostics.event("power_on_return_option","value="+next+" entry_unfinished="+(unfinishedEntry!=null));
+        updatePowerOnReturn();SonyAppPolicy.register(this);render();
+    }
+    /** Power switch OFF / standby while the library is in front: nothing is
+     * held open here (journals open-append-close); log it for the next open. */
+    private android.content.BroadcastReceiver suspendReceiver;
+    private void registerSuspend(){
+        try{
+            suspendReceiver=new android.content.BroadcastReceiver(){@Override public void onReceive(android.content.Context c,Intent intent){
+                suspendedSinceResume=true;
+                SupportDiagnostics.event("power_off_cleanup","step=library_suspend mode="+mode+" capture_pending="+capturePending+" resumed="+resumedNow);
+                SupportDiagnostics.flushPending();
+            }};
+            registerReceiver(suspendReceiver,new android.content.IntentFilter(SupportDiagnostics.SONY_SUSPEND));
+        }catch(Throwable error){suspendReceiver=null;android.util.Log.w("LutLibrary","suspend_receiver_unavailable",error);}
+    }
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);
+        if(Intent.ACTION_MAIN.equals(intent.getAction())&&!capturePending){noteBoot(intent,"new_intent");autoEnterPending=true;autoEnterTrigger="new_intent";readEntryGuard("new_intent");}
+    }
     private void startCapture(final LutLibrary.Entry entry){
         if(!requireReleasedCapture())return;
         // Capture never waits for an animation: land everything, stop the frame timer.
@@ -440,7 +520,11 @@ public final class LibraryActivity extends Activity {
     }
     private void launchCapture(LutLibrary.Entry entry){
         if(!requireReleasedCapture())return;
-            capturePending=true;captureAway=false;
+            capturePending=true;captureAway=false;ownActivityAway=true;
+            // Entry guard: on the card before shooting starts; capture removes
+            // it once it closed cleanly, so a hang or power loss leaves it.
+            long markStart=SystemClock.elapsedRealtime();boolean marked=entryGuard().mark("entering",entry.id,System.currentTimeMillis());
+            SupportDiagnostics.event("capture_entry_guard","step=marked written="+marked+" ms="+(SystemClock.elapsedRealtime()-markStart)+" lut_id="+entry.id);
             // 常用 changed; the list shows the capture LUT on return.
             mode="library";rebuildHome(entry.id);home.reveal(entry.id);render();page.finishMotion();startActivityForResult(new Intent(LibraryActivity.this,PhotoActivity.class).putExtra("lut_id",entry.id).putExtra("lut_dir",entry.file.getParent())
                     .putExtra("develop_animation",getIntent().getBooleanExtra("develop_animation",true))
@@ -452,7 +536,14 @@ public final class LibraryActivity extends Activity {
                     // 拍摄底色 for the capture process, like 界面动效.
                     .putExtra(CaptureBaseLook.EXTRA,captureBase())
                     .putExtra("motion_probe",getIntent().getBooleanExtra("motion_probe",false))
+                    .putExtra(DirectCapturePolicy.EXTRA_POWER_ON,SonyAppPolicy.powerOnReturn)
                     .putExtra("store_test",getIntent().getStringExtra("store_test")),CAPTURE_REQUEST);
+    }
+    /** A capture result that says how the session ended (not an interruption). */
+    private static boolean knownCaptureResult(Intent data){
+        if(data==null)return false;
+        for(String key:new String[]{"shot_failure","capture_recovery","restart_capture","exit_app","open_gallery"})if(data.hasExtra(key))return true;
+        return false;
     }
     private int captureRestarts;
     /** The capture screen found its process left over from a session that auto
@@ -504,6 +595,16 @@ public final class LibraryActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
         if(request==CAPTURE_REQUEST){capturePending=false;captureAway=false;
+            // Entry guard: a normal return clears it; a startup failure or a
+            // session that ended without a result keeps the library next open.
+            String entryState=data!=null&&data.hasExtra("startup_failure")?"startup_failed":result==RESULT_CANCELED&&!knownCaptureResult(data)?"interrupted":null;
+            if(entryState!=null){entryGuard().mark(entryState,selectedId,System.currentTimeMillis());unfinishedEntry=entryState;}
+            else{entryGuard().clear();unfinishedEntry=null;}
+            SupportDiagnostics.event("capture_entry_guard","step=capture_returned result="+result+" kept="+entryState);
+updatePowerOnReturn();
+            // Capture closed itself on a pause (power switch OFF, standby) and
+            // Sony brought it back: count it as an open, like a resumed library.
+            if(entryState==null&&result==RESULT_OK&&data!=null&&data.getBooleanExtra("closed_while_paused",false)){autoEnterPending=true;autoEnterTrigger="power_resume";ownActivityAway=false;}
             // Trash key in shooting: the session has closed; leave through the
             // same native exit as MENU → 退出应用 once this screen resumes.
             if(data!=null&&data.getBooleanExtra("exit_app",false)){pendingExit=true;SupportDiagnostics.event("exit_from_capture","");}
@@ -545,6 +646,8 @@ public final class LibraryActivity extends Activity {
             else if(row.equals("保存方式")){cycleSaveMode();return;}
             else if(row.equals("拍摄底色")){cycleCaptureBase();return;}
             else if(row.equals("界面动效")){toggleMotion();return;}
+            else if(row.equals("打开时直接拍摄")){toggleDirectCapture();return;}
+            else if(row.equals("开机回到应用")){togglePowerOnReturn();return;}
             else if(row.equals("导出诊断日志")){exportDiagnostics();return;}
             render();
         }else if(mode.equals("delete_confirm")){if(selection==1)deleteLut();else libraryPage();
@@ -586,7 +689,7 @@ public final class LibraryActivity extends Activity {
     private void showExitFailure(String detail){mode="exit_error";selection=0;notice=detail;render();}
     private void openDebugHelper(){
         if(!requireReleasedCapture())return;
-        try{SonyAppPolicy.openDebugHelper(this);}
+        try{SonyAppPolicy.openDebugHelper(this);ownActivityAway=true;}
         catch(RuntimeException error){android.util.Log.e("LutUI","debug_helper_start_failed",error);showExitFailure("测试连接未能打开，请检查安装状态。");}
     }
     @Override public void onBackPressed(){if(exiting)return;if(page==null){exitToCamera();return;}if(busy)return;if(mode.equals("library")){
@@ -623,7 +726,7 @@ public final class LibraryActivity extends Activity {
             .setPositiveButton("返回 LUT 库",null).show();
     }
     @Override protected void onSaveInstanceState(Bundle state){
-        state.putBoolean("capture_pending",capturePending);state.putBoolean("capture_away",captureAway);super.onSaveInstanceState(state);
+        state.putBoolean("capture_pending",capturePending);state.putBoolean("auto_enter_done",!autoEnterPending);state.putBoolean("capture_away",captureAway);super.onSaveInstanceState(state);
     }
     private final Runnable recoveryRefresh=new Runnable(){public void run(){
         if(destroyed)return;
@@ -632,17 +735,28 @@ public final class LibraryActivity extends Activity {
         SonyAppPolicy.register(LibraryActivity.this);
         if(page!=null&&!displayStarted)try{page.startDisplayTracking();displayStarted=true;}catch(Exception error){android.util.Log.w("LutLibrary","display_resume_after_recovery",error);}
     }};
-    @Override protected void onResume(){super.onResume();
+    @Override protected void onResume(){super.onResume();resumedNow=true;
+        // Brought back to the front by Sony (stopped or suspended since the
+        // last resume) without this app having opened capture or photos.
+        boolean reopened=(stoppedSinceResume||suspendedSinceResume)&&!ownActivityAway&&!capturePending&&!pendingExit;
+        String reopenTrigger=exiting?"reopen_after_exit":suspendedSinceResume&&!stoppedSinceResume?"wake":"reopen";
+        stoppedSinceResume=false;suspendedSinceResume=false;ownActivityAway=false;
+        if(reopened&&!autoEnterPending){autoEnterPending=true;autoEnterTrigger=reopenTrigger;readEntryGuard(reopenTrigger);}
+        if(autoEnterPending){ui.removeCallbacks(tryAutoEnter);ui.post(tryAutoEnter);}
         if(pendingExit){ui.removeCallbacks(runPendingExit);ui.post(runPendingExit);}
         if(captureRecoveryBlocked()){ui.removeCallbacks(recoveryRefresh);ui.postDelayed(recoveryRefresh,3000);requireReleasedCapture();return;}
 
-        if(capturePending&&captureAway){capturePending=false;captureAway=false;showInterruptedCapture();}
+        if(capturePending&&captureAway){capturePending=false;captureAway=false;
+            // No result at all (capture process died): keep the library next open.
+            boolean marked=entryGuard().mark("interrupted",selectedId,System.currentTimeMillis());unfinishedEntry="interrupted";updatePowerOnReturn();
+            SupportDiagnostics.event("capture_entry_guard","step=capture_lost kept=interrupted written="+marked);
+            showInterruptedCapture();}
 if(exiting&&page!=null){page.busy=false;exiting=false;render();}exiting=false;SonyAppPolicy.register(this);
         // Formatted or replaced card while this activity stayed alive, e.g.
         // 退出应用 → native format → open again (see reopenLibrary).
         if(page!=null&&!busy&&!pendingExit&&library!=null&&!capturePending&&!library.current())reopenLibrary("resume",false);
         if(page!=null)try{page.startDisplayTracking();displayStarted=true;}catch(ClassNotFoundException e){android.util.Log.i("LutLibrary","non-Sony UI preview");}catch(Exception e){showNotice("屏幕初始化失败",explain(e));}}
-    @Override protected void onStop(){SupportDiagnostics.lifecycle(this,"stop");super.onStop();}
-    @Override protected void onPause(){SupportDiagnostics.lifecycle(this,"pause");ui.removeCallbacks(recoveryRefresh);ui.removeCallbacks(runPendingExit);if(capturePending)captureAway=true;ui.removeCallbacks(exitTimeout);if(exitRequest!=null)exitRequest.cancel();if(exiting)android.util.Log.i("LutUI","native_exit_activity_paused");if(page!=null)page.finishMotion();if(displayStarted){page.stopDisplayTracking();displayStarted=false;}super.onPause();}
-    @Override protected void onDestroy(){SupportDiagnostics.lifecycle(this,"destroy");destroyed=true;previewRequests.next();io.shutdown();ui.removeCallbacksAndMessages(null);if(page!=null){page.finishMotion();page.clearPreview();}if(previews!=null)previews.clear();super.onDestroy();}
+    @Override protected void onStop(){SupportDiagnostics.lifecycle(this,"stop");stoppedSinceResume=true;super.onStop();}
+    @Override protected void onPause(){SupportDiagnostics.lifecycle(this,"pause");resumedNow=false;ui.removeCallbacks(tryAutoEnter);ui.removeCallbacks(recoveryRefresh);ui.removeCallbacks(runPendingExit);if(capturePending)captureAway=true;ui.removeCallbacks(exitTimeout);if(exitRequest!=null)exitRequest.cancel();if(exiting)android.util.Log.i("LutUI","native_exit_activity_paused");if(page!=null)page.finishMotion();if(displayStarted){page.stopDisplayTracking();displayStarted=false;}super.onPause();}
+    @Override protected void onDestroy(){SupportDiagnostics.lifecycle(this,"destroy");if(suspendReceiver!=null){try{unregisterReceiver(suspendReceiver);}catch(RuntimeException ignored){}suspendReceiver=null;}destroyed=true;previewRequests.next();io.shutdown();ui.removeCallbacksAndMessages(null);if(page!=null){page.finishMotion();page.clearPreview();}if(previews!=null)previews.clear();super.onDestroy();}
 }
