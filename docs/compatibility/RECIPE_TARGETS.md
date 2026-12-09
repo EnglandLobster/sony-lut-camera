@@ -1,5 +1,7 @@
 # Recipe Lab 机型逐项覆盖
 
+> **当前支持状态（v0.12.2）**：[README 支持机型](../../README.md#支持机型)里除 NEX-5R / 5T / 6 以外的 24 款机型都已实测可用；NEX-5R / 5T / 6 暂未支持。下表是 rc.6 时期（2026-11）的工作清单，“待实拍”“待核验”是当时的状态，保留作开发记录。
+
 范围：Recipe Lab 表格 27 行，展开 HX60/HX90/HX400 的 V 型号，再加表后单列的 RX100 II、初代 RX10，共 32 个型号。此表是工作清单，不参与运行时拦截。
 
 [Recipe Lab 固定版本](https://github.com/voxivoid/recipe-lab-sony-pmca/blob/c5a345d80177b45f3ee6fc93a5841ad771ea60bb/README.md) · [Sony PMCA 机型列表](https://www.sony-asia.com/electronics/support/digital-cameras-interchangeable-lens-cameras/articles/00288923)
