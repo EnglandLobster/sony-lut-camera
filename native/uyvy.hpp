@@ -34,7 +34,6 @@ struct PreviewTarget {uint8_t* rgba;int width,height;size_t stride;};
 struct UyvyRegion {
     int x,y,width,height;
     static UyvyRegion centered(int width,int height,int targetWidth,int targetHeight);
-    UyvyRegion expanded(int width,int height,int margin) const;
     bool fits(int width,int height) const;
     size_t offset(size_t stride) const {return size_t(y)*stride+size_t(x)*2;}
 };

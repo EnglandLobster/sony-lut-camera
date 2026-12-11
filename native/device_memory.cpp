@@ -120,7 +120,7 @@ private:
 
 std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTable* table,int workers,
         const sl::PreviewTarget* preview=nullptr,const sl::PreviewTarget* source=nullptr,
-        int cropWidth=0,int cropHeight=0,bool gradeCrop=false){
+        int cropWidth=0,int cropHeight=0){
     double callStart=sl::milliseconds();
     void* m=memory(e,image);
     unsigned w,h;
@@ -132,15 +132,13 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
         const sl::UyvyRegion bounds{0,0,int(layout.width),int(layout.height)};
         const sl::UyvyRegion visible=cropWidth>0
             ?sl::UyvyRegion::centered(bounds.width,bounds.height,cropWidth,cropHeight):bounds;
-        // Include nearby encoder center and alignment rounding in the LUT.
-        const sl::UyvyRegion grade=gradeCrop?visible.expanded(bounds.width,bounds.height,16):bounds;
-        const sl::UyvyRegion sampled{visible.x-grade.x,visible.y-grade.y,visible.width,visible.height};
-        w=grade.width;h=grade.height;
-        size_t stride=layout.stride,first=layout.first+grade.offset(stride);
+        // Only review sampling uses the crop. The store receives every graded target pixel.
+        w=layout.width;h=layout.height;
+        size_t stride=layout.stride,first=layout.first;
         properties=sl::milliseconds()-callStart-mapTime;
         double start=sl::milliseconds();if(table)table->prepare(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers);prepare=sl::milliseconds()-start;
         entriesPrepared=table?table->populatedEntries():0;
-        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview,source,&sampled);elapsed=sl::milliseconds()-start;unmapStart=sl::milliseconds();
+        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview,source,&visible);elapsed=sl::milliseconds()-start;unmapStart=sl::milliseconds();
     }
     double unmapTime=sl::milliseconds()-unmapStart;
     std::ostringstream out;out<<"{\"lut_size\":"<<lut.size()<<",\"lut_ms\":"<<elapsed<<",\"properties_ms\":"<<properties<<",\"map_ms\":"<<mapTime<<",\"unmap_ms\":"<<unmapTime<<",\"table_prepare_ms\":"<<prepare<<",\"table_resident_bytes\":"<<(table?table->residentBytes():0)<<",\"cache_page_bytes\":"<<(table?table->pageBytes():0)<<",\"cache_evicted_pages\":"<<(table?table->evictedPages():0)<<",\"cache_sampled_pairs\":"<<(table?table->sampledPairs():0)<<",\"table_entries_before\":"<<entriesBefore<<",\"table_entries_reused\":"<<entriesPrepared<<",\"table_entries\":"<<(table?table->populatedEntries():0)<<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h<<"}";return out.str();
@@ -196,13 +194,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
 }
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceLutReviewRegion(
         JNIEnv* e,jclass,jobject image,jlong cache,jobject graded,jobject source,jint cropWidth,jint cropHeight,
-        jboolean gradeCrop,jint step,jintArray gradedBins,jintArray sourceBins){
+        jint step,jintArray gradedBins,jintArray sourceBins){
     try {
         if(!cache||!graded)throw std::runtime_error("missing prepared LUT or review");
         CachedLut& c=*reinterpret_cast<CachedLut*>(cache);
         ReviewBitmap review(e,graded),reference(e,source);
         std::string result=applyImage(e,image,c.lut,&c.table,c.workers,&review.target,
-            source?&reference.target:nullptr,cropWidth,cropHeight,gradeCrop);
+            source?&reference.target:nullptr,cropWidth,cropHeight);
         review.histogram(step,gradedBins);
         reference.histogram(step,sourceBins);
         return e->NewStringUTF(result.c_str());
@@ -252,7 +250,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native
     }catch(const std::exception& x){fail(e,x.what());}
 }
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePrescaleInfo(
-        JNIEnv* e,jclass,jobject image,jobject source,jint width,jint height){
+        JNIEnv* e,jclass,jobject image,jobject developed,jobject input,jint width,jint height){
     try {
         void* m=memory(e,image);
         unsigned address=0;
@@ -266,11 +264,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
         const sl::UyvyLayout layout(cw,ch,w,h,x,y,offset,reported);
         if(layout.width!=unsigned(width)||layout.height!=unsigned(height))
             throw std::runtime_error("pre-scale output and UYVY target dimensions differ");
-        unsigned inputAddress=0;
-        unsigned inputSpan=memorySpan(memory(e,source),inputAddress);
-        if(uint64_t(address)<uint64_t(inputAddress)+inputSpan
-                &&uint64_t(inputAddress)<uint64_t(address)+span)
-            throw std::runtime_error("pre-scale output aliases its input memory");
+        auto checkIndependent=[&](jobject source){
+            unsigned inputAddress=0;
+            unsigned inputSpan=memorySpan(memory(e,source),inputAddress);
+            if(uint64_t(address)<uint64_t(inputAddress)+inputSpan
+                    &&uint64_t(inputAddress)<uint64_t(address)+span)
+                throw std::runtime_error("pre-scale output aliases its input memory");
+        };
+        checkIndependent(input);
+        if(!e->IsSameObject(input,developed))checkIndependent(developed);
         std::ostringstream info;
         info<<"out_canvas="<<cw<<"x"<<ch<<" out_target="<<w<<"x"<<h<<"+"<<x<<"+"<<y
             <<" out_offset="<<offset<<" out_mem="<<reported;

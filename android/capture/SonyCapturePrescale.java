@@ -7,11 +7,14 @@ import java.lang.reflect.Method;
 abstract class SonyCapturePrescale implements CapturePrescale.Camera {
     private static final String PACKAGE = "com.sony.scalar.graphics.";
 
-    public CapturePrescale.Filter open() throws Exception {
-        return new SonyFilter(Class.forName(PACKAGE + "imagefilter.ScaleImageFilter"));
+    public CapturePrescale.Filter open(CapturePrescale.Step step) throws Exception {
+        Class<?> type = Class.forName(PACKAGE + "imagefilter."
+            + (step.crop ? "CropImageFilter" : "ScaleImageFilter"));
+        return new SonyFilter(type);
     }
 
-    public String validate(Object output, Object source, CaptureGeometry expected) throws Exception {
+    public String validate(Object output, Object developed, Object source,
+                           CaptureGeometry expected) throws Exception {
         Class<?> type = Class.forName(PACKAGE + "OptimizedImage");
         if (!Boolean.TRUE.equals(type.getMethod("isValid").invoke(output)))
             throw new IOException("invalid OptimizedImage");
@@ -19,7 +22,7 @@ abstract class SonyCapturePrescale implements CapturePrescale.Camera {
         if (format != 0) throw new IOException("output format=" + format);
         expected.verify((Integer) type.getMethod("getWidth").invoke(output),
             (Integer) type.getMethod("getHeight").invoke(output));
-        return "out_format=" + format + " " + Native.devicePrescaleInfo(output, source,
+        return "out_format=" + format + " " + Native.devicePrescaleInfo(output, developed, source,
             expected.width, expected.height);
     }
 
@@ -45,8 +48,13 @@ abstract class SonyCapturePrescale implements CapturePrescale.Camera {
                 .invoke(filter, image, false);
         }
 
-        public void configure(CaptureGeometry size) throws Exception {
-            type.getMethod("setDestSize", int.class, int.class).invoke(filter, size.width, size.height);
+        public void configure(CapturePrescale.Step step) throws Exception {
+            if (step.crop) {
+                type.getMethod("setSrcRect", int.class, int.class, int.class, int.class)
+                    .invoke(filter, step.left, step.top, step.left + step.size.width, step.top + step.size.height);
+            } else {
+                type.getMethod("setDestSize", int.class, int.class).invoke(filter, step.size.width, step.size.height);
+            }
         }
 
         public boolean execute() throws Exception { return (Boolean) call("execute"); }
