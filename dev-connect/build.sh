@@ -25,8 +25,10 @@ with zipfile.ZipFile('vendor/packages/OpenMemories-Tweak-release-0.11.apk') as s
         target='out/dev-connect/'+name
         with open(target,'wb') as out:out.write(src.read('lib/armeabi/'+name))
 PY
-javac --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/org/hongen/sonydevconnect/WpaProfile.java dev-connect/tests/WpaProfileTest.java
+javac -encoding UTF-8 --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/org/hongen/sonydevconnect/WpaProfile.java dev-connect/tests/WpaProfileTest.java
 java -cp out/dev-connect/tests org.hongen.sonydevconnect.WpaProfileTest
+javac -encoding UTF-8 --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/org/hongen/sonydevconnect/WpaProfile.java dev-connect/src/org/hongen/sonydevconnect/WifiSeed.java dev-connect/tests/WifiSeedTest.java
+java -Dfile.encoding=UTF-8 -cp out/dev-connect/tests org.hongen.sonydevconnect.WifiSeedTest out/dev-connect/tests
 javac --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/org/hongen/sonydevconnect/ConnectionGate.java dev-connect/src/org/hongen/sonydevconnect/AdbShutdown.java dev-connect/tests/DebugLifecycleTest.java
 java -cp out/dev-connect/tests org.hongen.sonydevconnect.DebugLifecycleTest
 javac --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/org/hongen/sonydevconnect/ExitVisit.java dev-connect/tests/ExitVisitTest.java

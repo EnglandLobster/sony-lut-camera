@@ -27,11 +27,15 @@ import java.util.Properties;
 
 /** Explicitly opened development connector; no boot receiver or camera API. */
 public final class ConnectActivity extends Activity {
+    /** Preferred network when importing from the camera's saved Wi-Fi list. */
     private static final String NETWORK = "he_2.4G_test";
     // /data/system and /data/data are RAM disks on this A6300. /data itself is
     // persistent flash. Use our own 8.3 directory and owner-only profile.
     private static final File DIR = new File("/data/SONYDEV");
     private static final File PROFILE = new File(DIR,"NET.CFG");
+    /** App-private copy (0600). Persistent on bodies whose /data/data is flash;
+     * also covers the rest of this boot if the root copy cannot be written. */
+    private static final String LOCAL_PROFILE = "NET.CFG";
     private final Handler ui = new Handler();
     private HandlerThread thread;
     private Handler work;
@@ -117,19 +121,31 @@ public final class ConnectActivity extends Activity {
     }
     private void runConnection(final long token) throws Exception {
         GATE.check(token);
-        StartupDiagnostics.phase("native_profile_load_begin");
-        WpaProfile profile=load();
-        StartupDiagnostics.phase("native_profile_load_returned");
+        String seedNote="";
+        WpaProfile profile=null;
+        // 1. One-shot SONYLUT/WIFI.TXT: store privately, then wipe it from the card.
+        StartupDiagnostics.phase("wifi_seed_check");
+        WifiSeed.Result seed=WifiSeed.importFrom(seedFile(),new WifiSeed.Store(){public void save(WpaProfile p)throws Exception{saveProfile(p);}},
+            new WifiSeed.Journal(){public void phase(String event){StartupDiagnostics.phase(event);}});
+        if(seed!=null){
+            profile=seed.profile;
+            seedNote=seed.deleted?"\n已导入 WIFI.TXT 并从卡上删除。":"\n已导入 WIFI.TXT，但未能删除，请用读卡器删掉 SONYLUT/WIFI.TXT。";
+        }
         GATE.check(token);
-        if(profile!=null) {
-            if(!NETWORK.equals(WpaProfile.unquote(profile.ssid)))throw new IOException("保存的网络与测试网络不一致");
-            android.util.Log.i("SonyDevConnect","profile_loaded persistent=true");
-        }else{
-            // First run on this body: no private profile yet. Import the test
-            // network from the camera's own saved Wi-Fi list; it does not have
-            // to be connected right now.
+        // 2. Our own saved profile.
+        if(profile==null){
+            StartupDiagnostics.phase("native_profile_load_begin");
+            profile=loadProfile();
+            StartupDiagnostics.phase("native_profile_load_returned found="+(profile!=null));
+            if(profile!=null)android.util.Log.i("SonyDevConnect","profile_loaded persistent=true");
+        }
+        GATE.check(token);
+        if(profile==null){
+            // 3. First run on this body: import from the camera's own saved
+            // Wi-Fi list (it does not have to be connected right now). Prefer
+            // the test network, else the first usable saved network.
             StartupDiagnostics.phase("native_profile_import_begin");
-            show(token,"正在读取相机已保存的测试网络…");
+            show(token,"正在读取相机已保存的 Wi-Fi…");
             profile=importSaved();
             if(profile==null&&!wifi.isWifiEnabled()){
                 // Some bodies only write the supplicant list once Wi-Fi is on.
@@ -138,26 +154,34 @@ public final class ConnectActivity extends Activity {
             }
             if(profile==null){
                 StartupDiagnostics.phase("native_profile_import_not_saved");
-                throw new IOException("首次设置：相机里还没有保存 "+NETWORK+"。\n请先在相机的 Wi-Fi 设置（访问点设置）里连接一次，或用 Tweak 连上，再打开此应用。");
+                throw new IOException("首次设置：相机里还没有保存可用的 Wi-Fi。\n请在 SD 卡 SONYLUT 文件夹放入 WIFI.TXT（第一行 SSID=网络名，第二行 PSK=密码），或先在相机的 Wi-Fi 设置里连接一次，再打开此应用。");
             }
-            save(profile);
+            saveProfile(profile);
             StartupDiagnostics.phase("native_profile_import_returned");
             android.util.Log.i("SonyDevConnect","profile_saved persistent=true");
         }
         GATE.check(token);
-        StartupDiagnostics.phase("wifi_connect_begin");
+        final WpaProfile selected=profile;
+        final String name=selected.name();
+        StartupDiagnostics.phase("wifi_connect_begin security="+(selected.isOpen()?"open":"wpa-psk")+" seed="+(seed!=null));
         enableWifi(token);
         WifiInfo current=wifi.getConnectionInfo();
-        if(!connected(current)){
-            show(token,"正在连接 "+NETWORK+"…");
-            final WpaProfile selected=profile;
+        if(!connected(current,name)){
+            show(token,"正在连接 "+name+"…"+seedNote);
             GATE.mutate(token,new ConnectionGate.Action(){public void run()throws Exception{
-                WifiConfiguration config=new WifiConfiguration();config.SSID=selected.ssid;config.preSharedKey=selected.psk;
-                config.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK);
+                // Same sequence as 0.6–0.8 on the A6300 (API 16 and API 10):
+                // add or update, save, enable with disableOthers, reconnect.
+                WifiConfiguration config=new WifiConfiguration();config.SSID=selected.ssid;
+                if(selected.isOpen()){
+                    config.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);
+                }else{
+                    config.preSharedKey=selected.psk;
+                    config.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK);
+                }
                 List<WifiConfiguration> known=wifi.getConfiguredNetworks();
                 if(known!=null)for(WifiConfiguration c:known)if(selected.ssid.equals(c.SSID)){config.networkId=c.networkId;break;}
                 int id=config.networkId<0?wifi.addNetwork(config):wifi.updateNetwork(config);
-                if(id<0)throw new IOException("系统未接受测试网络配置");
+                if(id<0)throw new IOException("系统未接受网络配置");
                 if(!wifi.saveConfiguration())throw new IOException("系统未保存网络配置");
                 if(!wifi.enableNetwork(id,true)||!wifi.reconnect())throw new IOException("系统未启动网络连接");
             }});
@@ -165,12 +189,12 @@ public final class ConnectActivity extends Activity {
         long end=SystemClock.elapsedRealtime()+25000;
         while(!destroyed&&GATE.active(token)&&SystemClock.elapsedRealtime()<end){
             current=wifi.getConnectionInfo();
-            if(connected(current))break;
+            if(connected(current,name))break;
             SystemClock.sleep(250);
         }
         GATE.check(token);
         if(destroyed)return;
-        if(!connected(current))throw new IOException("连接测试网络超时；请检查 AP 是否开启");
+        if(!connected(current,name))throw new IOException("连接 "+name+" 超时；请检查 AP 是否开启、密码是否正确"+seedNote);
         show(token,"Wi-Fi 已连接，正在启动调试服务…");
         StartupDiagnostics.phase("native_daemons_begin");
         GATE.mutate(token,new ConnectionGate.Action(){public void run()throws Exception{
@@ -186,7 +210,7 @@ public final class ConnectActivity extends Activity {
         StartupDiagnostics.phase("connection_ready");
         String ip=Formatter.formatIpAddress(current.getIpAddress());
         android.util.Log.i("SonyDevConnect","ready ip="+ip+" adb=5555 telnet=23");
-        show(token,"已连接 "+NETWORK+"\nIP："+ip+"\nADB 5555  ·  Telnet 23\n下次打开此应用会自动连接。");
+        show(token,"已连接 "+name+"\nIP："+ip+"\nADB 5555  ·  Telnet 23\n下次打开此应用会自动连接。"+seedNote);
     }
     private void enableWifi(long token) throws Exception {
         if(wifi.isWifiEnabled())return;
@@ -199,7 +223,16 @@ public final class ConnectActivity extends Activity {
         GATE.check(token);
         if(!wifi.isWifiEnabled())throw new IOException("Wi-Fi 开启超时");
     }
-    /** Test network from the camera's saved supplicant list, or null if absent. */
+    /** SONYLUT/WIFI.TXT on the card, matched case-insensitively; null without a card. */
+    private static File seedFile(){
+        File exact=StartupDiagnostics.cardFile(WifiSeed.CARD_PATH);
+        if(exact==null||exact.isFile())return exact;
+        File[] names=exact.getParentFile().listFiles();
+        if(names!=null)for(File f:names)if(f.getName().equalsIgnoreCase(exact.getName())&&f.isFile())return f;
+        return exact;
+    }
+    /** Test network, else the first usable network, from the camera's saved
+     * supplicant list; null if none. */
     private WpaProfile importSaved() throws Exception {
         final File ready=new File(getCacheDir(),"NET.IN");
         if(ready.exists()&&!ready.delete())throw new IOException("无法清理导入临时文件");
@@ -209,8 +242,62 @@ public final class ConnectActivity extends Activity {
             if(ready.length()>65536)throw new IOException("网络配置过大");
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();FileInputStream in=new FileInputStream(ready);
             try{byte[] buf=new byte[2048];int n;while((n=in.read(buf))>0){bytes.write(buf,0,n);if(bytes.size()>65536)throw new IOException("网络配置过大");}}finally{in.close();}
-            return WpaProfile.find(new String(bytes.toByteArray(),"UTF-8"),NETWORK);
+            String conf=new String(bytes.toByteArray(),"UTF-8");
+            WpaProfile found=WpaProfile.find(conf,NETWORK);
+            if(found!=null){StartupDiagnostics.phase("native_profile_import_found source=test_network");return found;}
+            found=WpaProfile.firstUsable(conf);
+            if(found!=null)StartupDiagnostics.phase("native_profile_import_found source=first_usable security="+(found.isOpen()?"open":"wpa-psk"));
+            return found;
         }finally{ready.delete();}
+    }
+    /** App-private copy first (newest if the root copy failed), then the root copy. */
+    private WpaProfile loadProfile() throws Exception {
+        File local=new File(getFilesDir(),LOCAL_PROFILE);
+        if(local.isFile()){
+            try{
+                WpaProfile p=readProfile(local);
+                StartupDiagnostics.phase("profile_source=local");
+                return p;
+            }catch(IOException broken){
+                StartupDiagnostics.phase("profile_local_invalid");
+                local.delete();
+            }
+        }
+        WpaProfile p=load();
+        if(p!=null)StartupDiagnostics.phase("profile_source=root");
+        return p;
+    }
+    private static WpaProfile readProfile(File file) throws IOException {
+        if(file.length()>2048)throw new IOException("保存的网络配置格式不正确");
+        Properties p=new Properties();FileInputStream in=new FileInputStream(file);try{p.load(in);}finally{in.close();}
+        return WpaProfile.fromProperties(p);
+    }
+    /** Root copy on persistent flash plus the app-private copy. Succeeds if
+     * either is written; the local copy is removed first so a stale one can
+     * never shadow a newer root copy. */
+    private void saveProfile(WpaProfile profile) throws Exception {
+        File local=new File(getFilesDir(),LOCAL_PROFILE);
+        local.delete();
+        Throwable rootError=null;
+        try{save(profile);StartupDiagnostics.phase("profile_saved_root=true");}
+        catch(Exception | LinkageError error){
+            rootError=error;
+            StartupDiagnostics.phase("profile_saved_root=false type="+error.getClass().getName());
+        }
+        boolean localSaved=false;
+        File next=new File(getFilesDir(),"NET.NEW");
+        try{
+            FileOutputStream out=openFileOutput(next.getName(),MODE_PRIVATE);
+            try{profile.properties().store(out,"Sony development network");out.flush();out.getFD().sync();}finally{out.close();}
+            localSaved=next.renameTo(local);
+        }catch(IOException error){
+            localSaved=false;
+        }finally{next.delete();}
+        StartupDiagnostics.phase("profile_saved_local="+localSaved);
+        if(rootError!=null&&!localSaved){
+            if(rootError instanceof Exception)throw (Exception)rootError;
+            throw (Error)rootError;
+        }
     }
     private WpaProfile load() throws Exception {
         File privateCopy=new File(getCacheDir(),"LOAD.CFG");
@@ -220,8 +307,7 @@ public final class ConnectActivity extends Activity {
             RootTask.copyToPrivate(this,RootTask.nativePath(PROFILE),privateCopy,true);
             if(!privateCopy.isFile())return null;
             if(privateCopy.length()>2048)throw new IOException("保存的网络配置格式不正确");
-            Properties p=new Properties();FileInputStream in=new FileInputStream(privateCopy);try{p.load(in);}finally{in.close();}
-            return new WpaProfile(p.getProperty("ssid"),p.getProperty("psk"));
+            return readProfile(privateCopy);
         }finally{privateCopy.delete();}
     }
     private void save(WpaProfile profile) throws Exception {
@@ -236,7 +322,7 @@ public final class ConnectActivity extends Activity {
     }
     private static String quote(String value){return "'"+value.replace("'","'\\''")+"'";}
     private static String cleanSsid(String value){if(value==null)return "";try{return WpaProfile.unquote(value);}catch(IOException e){return value;}}
-    private static boolean connected(WifiInfo info){return info!=null&&info.getIpAddress()!=0&&info.getSupplicantState()==SupplicantState.COMPLETED&&NETWORK.equals(cleanSsid(info.getSSID()));}
+    private static boolean connected(WifiInfo info,String name){return info!=null&&info.getIpAddress()!=0&&info.getSupplicantState()==SupplicantState.COMPLETED&&name.equals(cleanSsid(info.getSSID()));}
     private boolean listening(int port){Socket socket=new Socket();try{socket.connect(new InetSocketAddress("127.0.0.1",port),400);return true;}catch(IOException e){return false;}finally{try{socket.close();}catch(IOException e){}}}
     private void enterVisit(boolean explicitLaunch){
         boolean recovered=visit.enter(explicitLaunch);

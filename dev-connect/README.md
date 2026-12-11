@@ -4,11 +4,22 @@
 
 **0.8** 修复 A7R II 4.01 上「findLibrary returned null」导致无法启动：安装包与 LUT Camera 相同，`lib/armeabi-v7a/` 和 `lib/armeabi/` 都带 `libtweak.so`、`libadbd.so`（0755）；若系统的 nativeLibraryDir 里仍缺少这两个文件，应用会从自己的 APK 取出同样的字节到私有目录再加载。首次在新机身打开时，直接从相机已保存的 Wi-Fi 列表导入测试网络，不再要求当时已连上；相机里没有保存该网络时会提示先在相机 Wi-Fi 设置里连接一次。
 
+**0.9** 新机身零输入联网：在 SD 卡 `SONYLUT/` 放一个 `WIFI.TXT`，打开应用即自动导入并连接，导入成功后先清零再删除这个文件，之后无需此文件也会自动连接。格式二选一：
+
+```
+SSID=网络名
+PSK=密码
+```
+
+或只写两行：第一行网络名，第二行密码。兼容 Windows 换行、BOM、`#` 注释和空行；键名不分大小写、两侧可有空格；网络名和密码中间的空格原样保留，首尾空格会去掉（需要首尾空格时用双引号括住整个值）。密码留空或省略即开放网络；64 位十六进制按原始 WPA 密钥处理。格式不对或保存失败时文件保留在卡上，屏幕显示原因。密码不写入 `DEVCONN.TXT`、logcat 或屏幕，只记录 `wifi_seed_imported`、`wifi_seed_deleted=true/false` 这类状态。
+
+网络选择顺序：`WIFI.TXT` → 应用保存的配置（应用私有目录 `files/NET.CFG`，以及持久的 `/data/SONYDEV/NET.CFG`）→ 相机已保存的 Wi-Fi 列表里的 `he_2.4G_test` → 列表中第一个可用的 WPA2-PSK 或开放网络。连接沿用 0.6–0.8 在 A6300 上验证过的顺序：`addNetwork`／`updateNetwork` → `saveConfiguration` → `enableNetwork(id, true)` → `reconnect`。
+
 插入可写的 SD 卡后，启动日志写在卡上的 `SONYLUT/DEVCONN.TXT`：机型、API、`Build.CPU_ABI`/`CPU_ABI2`、nativeLibraryDir，缺库时附目录清单，以及 Wi-Fi 和原生桥的启动阶段、Java 异常类型与堆栈。打开后如仍失败或退回拍摄画面，请用读卡器取出此文件。
 
 ## 网络配置
 
-当前开发 SSID 在 `src/org/hongen/sonydevconnect/ConnectActivity.java` 的 `NETWORK` 常量中。迁移到另一网络时先修改目标 SSID。首次需要通过原版 Tweak 连上该网络，辅助应用才从相机内部 supplicant 配置读取并保存匹配项。密码不写入源码、APK、日志或主机。
+换网络最简单的方法是放一个新的 `WIFI.TXT`（见上）。从相机 Wi-Fi 列表导入时优先的 SSID 在 `src/org/hongen/sonydevconnect/ConnectActivity.java` 的 `NETWORK` 常量中。密码不写入源码、APK、日志或主机。
 
 A6300 的 `/data/data` 与 `/data/system` 位于 RAM 盘；配置另存持久 `/data/SONYDEV/NET.CFG`，通过原生 bridge 访问。不要把配置文件加入 Git。
 

@@ -42,10 +42,16 @@ final class StartupDiagnostics {
         return append(trace.toString());
     }
 
+    /** A file on the mounted SD card (the same root DEVCONN.TXT uses), or null. */
+    static File cardFile(String path) {
+        if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) return null;
+        return new File(Environment.getExternalStorageDirectory(), path);
+    }
+
     private static synchronized boolean append(String event) {
         try {
-            if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) return false;
-            File file = new File(Environment.getExternalStorageDirectory(), CARD_PATH);
+            File file = cardFile(CARD_PATH);
+            if (file == null) return false;
             File directory = file.getParentFile();
             if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) return false;
             byte[] bytes = (System.currentTimeMillis() + " uptime=" + SystemClock.elapsedRealtime()
