@@ -43,7 +43,7 @@ public final class ViewfinderControlsTest {
         check(UiKeyActions.fn(0,520)&&UiKeyActions.fn(520,0)&&!UiKeyActions.fn(0,514),"Fn key and scan recognition");
         check(controls.press(UiKeyActions.FN)&&controls.panel()==ViewfinderControls.Panel.SETTINGS,"Fn opens settings in live view");
         check(!controls.press(UiKeyActions.FN)&&controls.panelOpen(),"Fn is not a panel action");
-        controls.press(UiKeyActions.OK);
+        controls.press(UiKeyActions.DOWN);controls.press(UiKeyActions.OK);
         check(controls.panel()==ViewfinderControls.Panel.CHOICE&&controls.rowLabels().length==4,"all P/A/S/M modes remain selectable");
         controls.physicalDialDetected();
         check(controls.panel()==ViewfinderControls.Panel.SETTINGS&&!Arrays.asList(controls.rowLabels()).contains("曝光模式"),
@@ -85,6 +85,7 @@ public final class ViewfinderControlsTest {
                 evWrites++;
                 changes.add("ev="+patch.get(EV_PARAM));
             }
+            if(patch.containsKey("scene-mode"))changes.add("scene="+patch.get("scene-mode"));
             super.write(patch);
         }
         @Override public void setIso(int iso){changes.add("iso="+iso);super.setIso(iso);}
@@ -110,17 +111,25 @@ public final class ViewfinderControlsTest {
         host.idle();
         check(camera.evWrites==writes+1&&camera.values.get(EV_PARAM).equals("-9")&&host.dialCheckpoints==1&&!controls.writePending(),
             "one deferred write and one checkpoint per burst");
-        controls.rotate(D1,1);
-        check(host.hint.equals("请使用机身曝光补偿转盘")&&camera.evWrites==writes+1,"nonzero dial locks out software EV");
+        check(controls.liveHint().isEmpty()&&!controls.hint().contains("EV"),"locked dial hides software EV hints");
+        controls.rotate(D1,1);controls.rotate(D2,1);
+        check(host.hint.equals("请使用机身曝光补偿转盘")&&camera.evWrites==writes+1&&!controls.writePending(),
+            "nonzero dial locks out both software EV dials");
         host.hint="";
         controls.press(UiKeyActions.OK);
         check(host.hint.equals("请使用机身曝光补偿转盘")&&camera.evWrites==writes+1,"nonzero dial locks out center EV reset");
         controls.evDialMoved(0);host.idle();
         check(camera.values.get(EV_PARAM).equals("0"),"returning to zero resets EV");
-        controls.rotate(D1,2);
+        controls.rotate(D1,2);host.idle();
         check(camera.values.get(EV_PARAM).equals("2"),"software EV is available again at zero");
-        controls.press(UiKeyActions.OK);
+        controls.press(UiKeyActions.OK);host.idle();
         check(camera.values.get(EV_PARAM).equals("0"),"center resets software EV again at zero");
+        writes=camera.evWrites;
+        controls.rotate(D2,2);controls.evDialMoved(-3);
+        check(!controls.selectionPending()&&"-1.0 EV".equals(controls.compensationText())&&camera.evWrites==writes,
+            "physical position supersedes a pending rotary target immediately");
+        host.idle();
+        check(camera.evWrites==writes+1&&"-3".equals(camera.values.get(EV_PARAM)),"only the physical position reaches the driver");
 
         controls.dialChanged(540);
         exposure.setIso(200);
@@ -173,7 +182,7 @@ public final class ViewfinderControlsTest {
         focus.open(new FocusControls.Memory());
         Host host=new Host();
         ViewfinderControls two=new ViewfinderControls(exposure,focus,new ControlLayout(Arrays.asList(D1,D2)),true,host);
-        check(two.hint().contains("● 对焦点"),"live hint advertises Center OK");
+        check(two.liveHint().equals("● 对焦点 · ↓ EV"),"live hint fits both shortcuts");
         two.press(UiKeyActions.OK);
         check(two.panel()==ViewfinderControls.Panel.POINT&&two.afEditing(),"multi-dial Center OK enters point");
         two.press(UiKeyActions.RIGHT);two.rotate(D2,1);
@@ -189,10 +198,10 @@ public final class ViewfinderControlsTest {
 
         ViewfinderControls one=new ViewfinderControls(exposure,focus,new ControlLayout(Arrays.asList(D2)),true,new Host());
         check(!one.hint().contains("● 对焦点"),"shared dial hint takes precedence");
-        one.press(UiKeyActions.OK);one.rotate(D2,1);
+        one.press(UiKeyActions.OK);one.rotate(D2,1);one.flush();
         check(!one.panelOpen()&&exposure.evTarget()==1,"Center OK still toggles shared dial to EV");
         focus.setArea("center");
-        two.press(UiKeyActions.OK);
+        two.press(UiKeyActions.OK);two.flush();
         check(!two.panelOpen()&&exposure.evTarget()==0,"Center OK resets EV outside flex");
     }
 
@@ -204,9 +213,9 @@ public final class ViewfinderControlsTest {
             Host host=new Host();host.hold=true;
             ViewfinderControls view=new ViewfinderControls(exposure,null,new ControlLayout(Arrays.asList(D1,D2)),true,host);
             host.controls=view;
-            check(view.hint().contains("↓ 曝光补偿"),"M plus Auto ISO advertises EV");
+            check(view.liveHint().equals("↓ EV"),"M plus Auto ISO advertises EV");
             view.press(UiKeyActions.FN);
-            check("曝光补偿".equals(view.rowLabels()[view.selected()]),"M plus Auto ISO has a software EV row");
+            check(view.selected()==0&&"曝光补偿".equals(view.rowLabels()[0]),"M plus Auto ISO opens with EV first");
             int writes=camera.evWrites;
             view.press(UiKeyActions.RIGHT);view.press(UiKeyActions.RIGHT);
             check(camera.evWrites==writes&&host.scheduled==1&&"+0.7 EV".equals(view.rowValues()[view.selected()])
@@ -227,10 +236,66 @@ public final class ViewfinderControlsTest {
             }
             exposure.setIso(200);
             view.closePanel();view.press(UiKeyActions.DOWN);
-            check(!Arrays.asList(view.rowLabels()).contains("曝光补偿")&&!view.hint().contains("↓ 曝光补偿"),"fixed ISO M hides software EV");
+            check(!Arrays.asList(view.rowLabels()).contains("曝光补偿")&&view.liveHint().isEmpty(),"fixed ISO M hides software EV");
             view.press(UiKeyActions.BACK);view.press(UiKeyActions.OK);
             check(host.failure==null&&"1".equals(camera.values.get(EV_PARAM)),"fixed ISO M skips the live EV reset");
         }
+    }
+
+    private static void rotaryEv()throws Exception{
+        EvCamera camera=new EvCamera(ManualExposure.SCENE_P);
+        ManualExposure exposure=new ManualExposure(camera,null);
+        exposure.open(new ManualExposure.Memory(),true);
+        FocusControls focus=new FocusControls(camera,null);focus.open(new FocusControls.Memory());
+        Host host=new Host();host.hold=true;
+        ViewfinderControls view=new ViewfinderControls(exposure,focus,new ControlLayout(Arrays.asList(D1,D2)),true,host);
+        host.controls=view;
+
+        for(ManualExposure.Mode mode:Arrays.asList(P,A,S)){
+            view.selectMode(mode);
+            check(view.liveHint().equals("↓ EV")&&view.hint().endsWith("↓ EV"),mode+" advertises the EV shortcut");
+            for(int key:new int[]{UiKeyActions.DOWN,UiKeyActions.FN}){
+                view.press(key);
+                check(view.selected()==0&&"曝光补偿".equals(view.rowLabels()[0]),mode+" opens settings with EV first");
+                view.press(UiKeyActions.BACK);
+            }
+        }
+
+        view.selectMode(P);
+        int writes=camera.evWrites,reads=camera.reads,redraws=host.changed,moves=host.moved;
+        view.rotate(D1,1);
+        check("+0.3 EV".equals(view.compensationText()),"DIAL1 previews the first notch");
+        view.rotate(D2,1);
+        check("+0.7 EV".equals(view.compensationText()),"DIAL2 builds on the pending target");
+        view.rotate(D2,2);
+        check("+1.3 EV".equals(view.compensationText())&&host.changed==redraws+3&&host.moved==moves+3
+            &&host.scheduled==1&&camera.evWrites==writes&&camera.reads==reads,"each turn redraws and restarts the wait without camera I/O");
+        host.idle();
+        check(camera.evWrites==++writes&&"4".equals(camera.values.get(EV_PARAM))&&!view.writePending(),"one camera write after the pause");
+
+        view.rotate(D1,-3);view.shutter(true);
+        check(camera.evWrites==++writes&&"1".equals(camera.values.get(EV_PARAM))&&host.scheduled==0,"shutter flushes before capture");
+        view.rotate(D2,2);redraws=host.changed;view.shutter(false);
+        check(camera.evWrites==writes&&host.changed==redraws+1&&"+0.3 EV".equals(view.compensationText())&&host.scheduled==0,
+            "an unwritable shutter discards the target and redraws the actual EV");
+
+        view.rotate(D2,2);view.press(UiKeyActions.OK);
+        check("+0.0 EV".equals(view.compensationText())&&camera.evWrites==writes,"OK shows zero without applying the intermediate target");
+        host.idle();
+        check(camera.evWrites==++writes&&"0".equals(camera.values.get(EV_PARAM)),"only the reset reaches the camera");
+        view.rotate(D2,-2);view.press(UiKeyActions.OK);host.idle();
+        check(camera.evWrites==writes&&!view.writePending(),"OK cancels a pending target when the camera is already at zero");
+
+        camera.changes.clear();
+        view.rotate(D1,2);view.dialChanged(539);
+        check(camera.changes.size()>=2&&camera.changes.subList(0,2).equals(Arrays.asList("ev=2","scene=aperture-priority")),
+            "pending EV reaches the camera before the mode switch");
+        writes=camera.evWrites;
+        view.rotate(D2,1);view.closePanel(true);view.flushEvOnClose();
+        check(camera.evWrites==writes+1&&exposure.memory().ev==3&&!view.writePending()&&host.scheduled==0&&host.failure==null,
+            "close saves the last EV target in exposure memory");
+        exposure.close();
+        check("0".equals(camera.values.get(EV_PARAM)),"native EV is restored after memory is saved");
     }
 
     public static void main(String[] args)throws Exception{
@@ -238,6 +303,7 @@ public final class ViewfinderControlsTest {
         physicalEvDial();
         directFocusPoint();
         softwareEvRow();
+        rotaryEv();
         // Codes recorded on the A6300 (2026-11-12): top dial 525/526, control wheel 528/529.
         check(ControlLayout.input(525)==D1&&ControlLayout.direction(525)==1&&ControlLayout.direction(526)==-1,"DIAL1");
         check(ControlLayout.input(528)==D2&&ControlLayout.direction(528)==1&&ControlLayout.direction(529)==-1,"DIAL2");
@@ -252,7 +318,7 @@ public final class ViewfinderControlsTest {
         check(two.action(A,D1,false)==AP&&two.action(A,D2,false)==EV,"A");
         check(two.action(S,D1,false)==SH&&two.action(S,D2,false)==EV,"S");
         check(two.action(M,D1,false)==AP&&two.action(M,D2,false)==SH,"M");
-        check(two.hint(M,false,true).equals("拨轮 光圈 · 控制轮 快门 · ↓ 曝光补偿"),two.hint(M,false,true));
+        check(two.hint(M,false,true).equals("拨轮 光圈 · 控制轮 快门"),two.hint(M,false,true));
         check(new ControlLayout(Collections.<ControlLayout.Input>emptyList()).action(A,D1,false)==AP,"unknown probe assumes two inputs");
         // A7: front/rear plus control wheel for ISO.
         ControlLayout three=new ControlLayout(Arrays.asList(WHEEL,D2,D1));
@@ -514,13 +580,13 @@ public final class ViewfinderControlsTest {
         ManualExposureTest.Camera nodial=new ManualExposureTest.Camera("program-auto");
         ManualExposure ne=new ManualExposure(nodial,null);ne.open(new ManualExposure.Memory(),false);
         ViewfinderControls nv=new ViewfinderControls(ne,null,one,false,new Host());
-        nv.press(UiKeyActions.DOWN);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("曝光模式","曝光补偿","网格线","直方图")),"mode, grid and histogram rows");
-        nv.press(UiKeyActions.RIGHT);check(nodial.values.get("scene-mode").equals("aperture-priority"),"mode row selects A");
+        nv.press(UiKeyActions.DOWN);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("曝光补偿","曝光模式","网格线","直方图")),"mode, grid and histogram rows");
+        nv.press(UiKeyActions.DOWN);nv.press(UiKeyActions.RIGHT);check(nodial.values.get("scene-mode").equals("aperture-priority"),"mode row selects A");
         nv.press(UiKeyActions.OK);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("P 程序自动","A 光圈优先","S 快门优先","M 手动曝光"))&&nv.selected()==1,"mode options");
         nv.press(UiKeyActions.DOWN);nv.press(UiKeyActions.DOWN);nv.press(UiKeyActions.OK);check(nodial.values.get("scene-mode").equals("manual-exposure"),"M from list");
         nv.press(UiKeyActions.OK);nv.press(UiKeyActions.UP);nv.press(UiKeyActions.UP);nv.press(UiKeyActions.OK);check(nodial.values.get("scene-mode").equals("aperture-priority"),"A from list");
         nv.press(UiKeyActions.BACK);nv.rotate(D2,2);check(nodial.values.get("aperture").equals("710"),"single input aperture");
-        nv.press(UiKeyActions.OK);nv.rotate(D2,1);check(ne.compensationLabel().equals("+0.3 EV"),"centre switches to EV");
+        nv.press(UiKeyActions.OK);nv.rotate(D2,1);check(nv.compensationText().equals("+0.3 EV"),"centre switches to EV");
         ne.close();check(nodial.values.get("scene-mode").equals("program-auto"),"app mode restored");
         // Grid without focus controls on a dial body: the list still opens.
         ManualExposureTest.Camera bare=new ManualExposureTest.Camera("program-auto");

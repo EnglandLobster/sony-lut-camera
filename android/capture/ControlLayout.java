@@ -124,17 +124,19 @@ final class ControlLayout {
     }
 
     /** Short on-screen legend for the current mode. */
-    String hint(ManualExposure.Mode mode,boolean alternate,boolean evAvailable){
+    String hint(ManualExposure.Mode mode,boolean alternate,boolean softwareEvAvailable){
         StringBuilder text=new StringBuilder();
         String[] names=names();
         for(int i=0;i<order.size()&&i<3;i++){
             Action action=action(mode,order.get(i),alternate);
-            if(action==Action.NONE)continue;
+            if(action==Action.NONE||action==Action.EV&&!softwareEvAvailable)continue;
             if(text.length()>0)text.append(" · ");
             text.append(names[i]).append(' ').append(label(action));
         }
-        if(shared(mode))text.append(" · ● 切换");
-        if(mode==ManualExposure.Mode.M&&evAvailable)text.append(" · ↓ 曝光补偿");
+        if(shared(mode)){
+            if(text.length()>0)text.append(" · ");
+            text.append("● 切换");
+        }
         return text.toString();
     }
     /** A6300: DIAL1 top dial, DIAL2 control wheel. A7: DIAL1/DIAL2 front/rear

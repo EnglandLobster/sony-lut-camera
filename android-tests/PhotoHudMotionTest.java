@@ -35,8 +35,8 @@ public final class PhotoHudMotionTest {
         int[] v={0,100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000,20000,25600,32000,40000,51200};
         String[] rows=new String[v.length];for(int i=0;i<v.length;i++)rows[i]=v[i]==0?"AUTO":Integer.toString(v[i]);return rows;
     }
-    static final String[] SETTINGS={"移动对焦点","对焦区域","人脸优先","测光模式","ISO AUTO 下限","ISO AUTO 上限","ISO AUTO 最低快门","曝光补偿","网格线","直方图"};
-    static final String[] SETTING_VALUES={"","自由点","开","多重","100","6400","标准","+0.3 EV","九宫格","开"};
+    static final String[] SETTINGS={"曝光补偿","移动对焦点","对焦区域","人脸优先","测光模式","ISO AUTO 下限","ISO AUTO 上限","ISO AUTO 最低快门","网格线","直方图"};
+    static final String[] SETTING_VALUES={"+0.3 EV","","自由点","开","多重","100","6400","标准","九宫格","开"};
     static final String[] CONFIRM={"取消","删除"};
 
     static PhotoHud live(boolean motion){
@@ -147,10 +147,10 @@ public final class PhotoHudMotionTest {
         play(tag+"-iso-close",f,on,off,new Scene(){public void apply(PhotoHud h){h.panelTitle=null;h.panelRows=null;h.panelHint="";}},t+=1000,false);
         // ↓ shooting settings with values; ←→ value change redraws without motion.
         play(tag+"-settings-enter",f,on,off,new Scene(){public void apply(PhotoHud h){
-            h.panelTitle="拍摄设置";h.panelRows=SETTINGS;h.panelValues=SETTING_VALUES;h.panelSelected=1;h.panelHint="● 选择 · ←→ 快速切换 · MENU 返回";}},t+=1000,true);
-        play(tag+"-settings-slide",f,on,off,new Scene(){public void apply(PhotoHud h){h.panelSelected=0;}},t+=1000,true);
+            h.panelTitle="拍摄设置";h.panelRows=SETTINGS;h.panelValues=SETTING_VALUES;h.panelSelected=0;h.panelHint="←→ 调节 · ● 归零 · MENU 返回";}},t+=1000,true);
+        play(tag+"-settings-slide",f,on,off,new Scene(){public void apply(PhotoHud h){h.panelSelected=1;}},t+=1000,true);
         play(tag+"-settings-value",f,on,off,new Scene(){public void apply(PhotoHud h){
-            String[] values=SETTING_VALUES.clone();values[2]="关";h.panelValues=values;h.panelSelected=0;}},t+=1000,false);
+            String[] values=SETTING_VALUES.clone();values[0]="+0.7 EV";h.panelValues=values;h.panelSelected=1;}},t+=1000,false);
         // ● option list in the open card: placed, not animated.
         play(tag+"-options",f,on,off,new Scene(){public void apply(PhotoHud h){
             h.panelTitle="对焦区域";h.panelRows=new String[]{"广域","中间","自由点"};h.panelValues=null;h.panelSelected=2;h.panelHint="↑↓ 选择 · ● 确认并移动对焦点 · MENU 返回";}},t+=1000,false);

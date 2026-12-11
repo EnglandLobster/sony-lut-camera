@@ -272,32 +272,32 @@ public final class ExposureOptionsTest {
             host.controls=v;v.exposureOptions(o);
             v.press(UiKeyActions.DOWN);
             List<String> rows=Arrays.asList(v.rowLabels());
-            check(rows.equals(Arrays.asList("测光模式","ISO AUTO 下限","ISO AUTO 上限","ISO AUTO 最低快门","曝光补偿","网格线","直方图"))&&"拍摄设置".equals(v.title()),"settings rows "+rows);
-            check(Arrays.asList(v.rowValues()).subList(0,4).equals(Arrays.asList("多重","100","6400","标准")),"row values "+Arrays.asList(v.rowValues()));
+            check(rows.equals(Arrays.asList("曝光补偿","测光模式","ISO AUTO 下限","ISO AUTO 上限","ISO AUTO 最低快门","网格线","直方图"))&&"拍摄设置".equals(v.title()),"settings rows "+rows);
+            check(Arrays.asList(v.rowValues()).subList(1,5).equals(Arrays.asList("多重","100","6400","标准")),"row values "+Arrays.asList(v.rowValues()));
             // ←→ quick change: the row moves at once, the camera after the pause.
             int w=c.writes;
-            v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.RIGHT);
-            check(v.rowValues()[0].equals("点测光")&&c.writes==w&&host.moved==2&&host.scheduled==1&&v.writePending(),"two quick changes, no write yet");
+            v.press(UiKeyActions.DOWN);v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.RIGHT);
+            check(v.rowValues()[1].equals("点测光")&&c.writes==w&&host.moved==2&&host.scheduled==1&&v.writePending(),"two quick changes, no write yet");
             check(v.pendingState().equals("OPTION METERING=center-spot"),v.pendingState());
             host.idle();check(c.values.get("metering-mode").equals("center-spot")&&c.writes==w+1&&!v.writePending(),"one write after the pause");
-            v.press(UiKeyActions.RIGHT);check(v.rowValues()[0].equals("多重")&&v.writePending(),"metering wraps");
-            v.press(UiKeyActions.LEFT);check(!v.writePending()&&v.rowValues()[0].equals("点测光"),"back on the camera's value drops the write");
+            v.press(UiKeyActions.RIGHT);check(v.rowValues()[1].equals("多重")&&v.writePending(),"metering wraps");
+            v.press(UiKeyActions.LEFT);check(!v.writePending()&&v.rowValues()[1].equals("点测光"),"back on the camera's value drops the write");
             // ISO lower limit: ↓ to the row, quick change above the upper limit.
             v.press(UiKeyActions.DOWN);
             for(int i=0;i<7;i++)v.press(UiKeyActions.RIGHT);
-            check(v.rowValues()[1].equals("12800")&&v.rowValues()[2].equals("12800")&&c.values.get("iso-auto-min").equals("100"),"upper limit follows in the HUD before the write "+Arrays.asList(v.rowValues()));
+            check(v.rowValues()[2].equals("12800")&&v.rowValues()[3].equals("12800")&&c.values.get("iso-auto-min").equals("100"),"upper limit follows in the HUD before the write "+Arrays.asList(v.rowValues()));
             // Moving to the next row writes the pending limit first.
             v.press(UiKeyActions.DOWN);
-            check(c.values.get("iso-auto-min").equals("12800")&&c.values.get("iso-auto-max").equals("12800")&&v.selected()==2,"settled on the next key");
+            check(c.values.get("iso-auto-min").equals("12800")&&c.values.get("iso-auto-max").equals("12800")&&v.selected()==3,"settled on the next key");
             for(int i=0;i<20;i++)v.press(UiKeyActions.RIGHT);
-            check(v.rowValues()[2].equals("51200"),"upper limit stops at the end");
+            check(v.rowValues()[3].equals("51200"),"upper limit stops at the end");
             v.press(UiKeyActions.LEFT);v.press(UiKeyActions.LEFT);v.press(UiKeyActions.LEFT);v.press(UiKeyActions.LEFT);v.press(UiKeyActions.LEFT);
-            check(v.rowValues()[2].equals("1600")&&v.rowValues()[1].equals("1600"),"lower limit follows down "+Arrays.asList(v.rowValues()));
+            check(v.rowValues()[3].equals("1600")&&v.rowValues()[2].equals("1600"),"lower limit follows down "+Arrays.asList(v.rowValues()));
             // A shutter press writes what the HUD shows.
             v.shutter(true);
             check(c.values.get("iso-auto-max").equals("1600")&&c.values.get("iso-auto-min").equals("1600")&&!v.panelOpen(),"shutter flushes and closes");
             // Minimum shutter list: centre opens at the current value.
-            v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);
+            v.press(UiKeyActions.DOWN);v.rotate(ControlLayout.Input.DIAL2,rows.indexOf("ISO AUTO 最低快门"));
             check(v.rowLabels()[v.selected()].equals("ISO AUTO 最低快门"),"on the shutter row");
             v.press(UiKeyActions.OK);
             check(v.panel()==ViewfinderControls.Panel.CHOICE&&"ISO AUTO 最低快门".equals(v.title())&&v.rowLabels()[v.selected()].equals("标准")
@@ -314,12 +314,12 @@ public final class ExposureOptionsTest {
             check(!v.panelOpen()&&c.values.get("iso-auto-min-shut-speed-deno").equals("60"),"MENU writes the pending value first");
             // A refused option reports and the row shows the camera's value.
             c.refuseMetering=true;
-            v.press(UiKeyActions.DOWN);v.press(UiKeyActions.RIGHT);host.idle();
-            check(host.failure!=null&&host.failure.startsWith("option_METERING")&&v.rowValues()[0].equals("点测光"),"refusal reported: "+host.failure);
+            v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.RIGHT);host.idle();
+            check(host.failure!=null&&host.failure.startsWith("option_METERING")&&v.rowValues()[1].equals("点测光"),"refusal reported: "+host.failure);
             c.refuseMetering=false;
             // A dropped write (camera busy too long) returns to the camera's value.
-            v.press(UiKeyActions.RIGHT);check(v.rowValues()[0].equals("多重"),"pending");
-            v.cancelPending();check(!v.writePending()&&v.rowValues()[0].equals("点测光")&&c.values.get("metering-mode").equals("center-spot"),"cancelPending drops");
+            v.press(UiKeyActions.RIGHT);check(v.rowValues()[1].equals("多重"),"pending");
+            v.cancelPending();check(!v.writePending()&&v.rowValues()[1].equals("点测光")&&c.values.get("metering-mode").equals("center-spot"),"cancelPending drops");
             v.closePanel();
         }
         // ---- metering-only body: only the metering row ---------------------------
@@ -332,8 +332,8 @@ public final class ExposureOptionsTest {
             ViewfinderControls v=new ViewfinderControls(e,null,new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL2)),true,host);
             host.controls=v;v.exposureOptions(o);
             v.press(UiKeyActions.DOWN);
-            check(Arrays.asList(v.rowLabels()).equals(Arrays.asList("测光模式","曝光补偿","网格线","直方图")),"metering only "+Arrays.asList(v.rowLabels()));
-            v.press(UiKeyActions.OK);
+            check(Arrays.asList(v.rowLabels()).equals(Arrays.asList("曝光补偿","测光模式","网格线","直方图")),"metering only "+Arrays.asList(v.rowLabels()));
+            v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
             check(Arrays.asList(v.rowLabels()).equals(Arrays.asList("多重","中心","点测光"))&&v.selected()==0,"metering options");
             v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
             check(c.values.get("metering-mode").equals("center-weighted")&&v.panel()==ViewfinderControls.Panel.SETTINGS,"centre chooses (written after the frame)");
