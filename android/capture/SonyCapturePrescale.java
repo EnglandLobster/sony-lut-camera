@@ -13,8 +13,7 @@ abstract class SonyCapturePrescale implements CapturePrescale.Camera {
         return new SonyFilter(type);
     }
 
-    public String validate(Object output, Object developed, Object source,
-                           CaptureGeometry expected) throws Exception {
+    public String validate(Object output, Object source, CaptureGeometry expected) throws Exception {
         Class<?> type = Class.forName(PACKAGE + "OptimizedImage");
         if (!Boolean.TRUE.equals(type.getMethod("isValid").invoke(output)))
             throw new IOException("invalid OptimizedImage");
@@ -22,7 +21,7 @@ abstract class SonyCapturePrescale implements CapturePrescale.Camera {
         if (format != 0) throw new IOException("output format=" + format);
         expected.verify((Integer) type.getMethod("getWidth").invoke(output),
             (Integer) type.getMethod("getHeight").invoke(output));
-        return "out_format=" + format + " " + Native.devicePrescaleInfo(output, developed, source,
+        return "out_format=" + format + " " + Native.devicePrescaleInfo(output, source,
             expected.width, expected.height);
     }
 

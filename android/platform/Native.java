@@ -15,7 +15,7 @@ final class Native {
     static native void renderPreviewRgb(long engine,ByteBuffer rgb,Bitmap output);
     static native String frame(long engine,ByteBuffer jpeg,int length,Bitmap output);
     static native void deviceValidateUyvy(Object image,int width,int height);
-    static native String devicePrescaleInfo(Object image,Object developed,Object input,int width,int height);
+    static native String devicePrescaleInfo(Object image,Object input,int width,int height);
     static native String deviceInfo(Object image);
     static native String devicePreflight();
     static native byte[] deviceRead(Object image,int offset,int length);
