@@ -9,11 +9,11 @@ public final class CaptureSetupTest {
     static class Driver implements ParameterDriver {
         final Map<String,String> values=new LinkedHashMap<String,String>();
         final List<Map<String,String>> patches=new ArrayList<Map<String,String>>();
-        boolean reject,partial;int writes;
+        boolean reject,partial;int reads,writes;
         Driver(){values.put("drive-mode","burst");values.put("drive-mode-values","single,burst,bracket");
             values.put("storage-fmt","raw+jpeg");values.put("picture-size","3008x2000");
             values.put("picture-size-values","6000x4000,3008x2000");values.put("jpeg-quality","50");values.put("whitebalance","daylight");}
-        public Map<String,String> read(){return new LinkedHashMap<String,String>(values);}
+        public Map<String,String> read(){reads++;return new LinkedHashMap<String,String>(values);}
         public void write(Map<String,String> patch)throws Exception{
             patches.add(new LinkedHashMap<String,String>(patch));
             writes++;if(partial){values.put("drive-mode",patch.get("drive-mode"));throw new IOException("vendor partially rejected");}
@@ -43,8 +43,10 @@ public final class CaptureSetupTest {
         d.values.put("picture-size-values","3008x2000");int writes=d.writes;failed=false;
         try{setup.open();}catch(IOException e){failed=true;}check(failed&&d.writes==writes,"unsupported size rejected before writing");
         d.values.put("drive-mode","single");d.values.put("storage-fmt","jpeg");d.values.put("picture-size","6000x4000");
-        d.values.remove("picture-size-values");setup.open();setup.close();check(d.writes==writes,"already-correct session untouched");
+        d.values.remove("picture-size-values");setup.open();
+        int reads=d.reads;setup.close();check(d.writes==writes&&d.reads==reads,"already-correct close does no camera I/O");
         contextualFormatRecovery();
+        batchedClose();
         File sd=Files.createTempDirectory("capture-diagnostics-").toFile();
         try{
             CaptureDiagnostics report=new CaptureDiagnostics(sd);report.append("platform memory=unknown");report.append("camera_open_begin");report.failure(new IOException("unsupported camera"));
@@ -55,6 +57,69 @@ public final class CaptureSetupTest {
         }finally{delete(sd);}
         System.out.println("PASS capture startup: inherited RAW/burst/size, rollback on partial writes and readback mismatch, unsupported settings, bounded persistent diagnostics");
     }
+    private static void batchedClose() throws Exception {
+        final CaptureSetup.Recovery[] record = new CaptureSetup.Recovery[1];
+        CaptureSetup.Journal journal = new CaptureSetup.Journal() {
+            public boolean save(CaptureSetup.Recovery recovery) {
+                record[0] = recovery;
+                return true;
+            }
+        };
+        final String zoom = "smart-zoom";
+        class CheckedDriver extends Driver {
+            boolean refuseZoom, refuseBatch;
+            @Override public void write(Map<String,String> patch)throws Exception {
+                if(patch.containsKey(zoom)&&"true".equals(patch.get(zoom))){
+                    check(record[0]!=null&&"true".equals(record[0].requested.get(zoom)),
+                        "restore intent must be durable before camera write");
+                    if(refuseBatch&&patch.containsKey(CaptureJpegQuality.KEY)){
+                        values.put(CaptureJpegQuality.KEY,patch.get(CaptureJpegQuality.KEY));
+                        throw new IOException("partial batch");
+                    }
+                    if(refuseZoom)return;
+                }
+                super.write(patch);
+            }
+        }
+        for(int scenario=0;scenario<3;scenario++){
+            CheckedDriver d=new CheckedDriver();
+            d.values.put("drive-mode","single");
+            d.values.put("storage-fmt","jpeg");
+            d.values.put("picture-size","6000x4000");
+            d.values.put("jpeg-quality-values","95,50,25");
+            d.values.put(zoom,"true");
+            Map<String,String> baseline=d.read();
+            CaptureGeometry size=new CaptureGeometry(6000,4000);
+            CaptureSetup setup=new CaptureSetup(d,size,journal);
+            setup.open();
+            setup.disableDigitalZoom(d.read());
+            setup.configureQuality(false);
+            check("false".equals(d.values.get(zoom))&&"95".equals(d.values.get("jpeg-quality")),"session overrides active");
+            if(scenario==2){
+                d.refuseZoom=true;
+                try{setup.close();throw new AssertionError("unverified batch cleared");}
+                catch(IOException expected){
+                    check(record[0]!=null&&"false".equals(record[0].left.get(zoom)),"mismatch retains journal");
+                }
+                d.refuseZoom=false;
+                CaptureSetup reopened=new CaptureSetup(d,size,journal);
+                reopened.open(true,record[0]);
+                reopened.close();
+            }else{
+                d.refuseBatch=scenario==1;
+                int reads=d.reads,writes=d.writes;
+                setup.close();
+                if(scenario==0)
+                    check(d.writes==writes+1&&d.reads==reads+2&&d.patches.get(writes).size()==2,
+                        "one batch, one pre-write snapshot and one final readback");
+                else
+                    check(d.writes==writes+1&&d.patches.get(writes).equals(Collections.singletonMap(zoom,"true")),
+                        "partial batch retries only the outstanding zoom key");
+            }
+            check(d.values.equals(baseline)&&record[0]==null,"verified native format, quality and zoom restored");
+        }
+    }
+
     private static void contextualFormatRecovery() throws Exception {
         final CaptureSetup.Recovery[] record = new CaptureSetup.Recovery[1];
         CaptureSetup.Journal journal = new CaptureSetup.Journal() {

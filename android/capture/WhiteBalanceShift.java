@@ -272,6 +272,10 @@ final class WhiteBalanceShift {
     void close(boolean restoreSelected)throws Exception{
         if(!ready){return;}
         ready=false;
+        boolean pendingChanges=false;
+        if(pending!=null)for(String key:pending.original.keySet())
+            pendingChanges|=NativeSettings.leftChanged(pending,key);
+        if(!restoreSelected&&touched.isEmpty()&&adopted.isEmpty()&&!pendingChanges)return;
         List<String> failed=new ArrayList<String>();
         Map<String,String> p=driver.read();
         String last=p.get(WB);Value lastSeen=value(p);
@@ -309,7 +313,8 @@ final class WhiteBalanceShift {
         }
         // The preset left selected last, also when only others were restored:
         // on a body with one shared pair this is the pair that remains.
-        if(last!=null&&(restoreSelected||!order.isEmpty()||!unseen.isEmpty()||touched.contains(last)||adopted.contains(last))){
+        if(last!=null&&(!order.isEmpty()||!unseen.isEmpty()||!lastSeen.equals(natives.get(last)))
+                &&(restoreSelected||!order.isEmpty()||!unseen.isEmpty()||touched.contains(last)||adopted.contains(last))){
             Value target=natives.get(last);
             try{
                 driver.setWhiteBalanceShift(last,target.ab,target.gm);

@@ -32,7 +32,7 @@ public final class CaptureBaseLookTest {
         boolean refuseSlotRestore,failReadOnce,failReadAfterColor;
         int dieAfterWrite,dieAfterDetail;
         Store verifyJournal;
-        int writes;
+        int reads,writes;
         final StringBuilder trace=new StringBuilder();
         Camera put(String key,String value){values.put(key,value);return this;}
         static Camera a6300(){
@@ -145,7 +145,7 @@ public final class CaptureBaseLookTest {
             check(capture.contains("CaptureBaseLook.mode(getIntent().getStringExtra(CaptureBaseLook.EXTRA))"),"capture process reads the extra (missing = 标准)");
             // Entry after ManualExposure.open, before the preview session; exit before the exposure restore.
             int exposureOpen=capture.indexOf("exposure.open(ManualExposure.Memory.decode"),baseOpen=capture.indexOf("captureBase.open(baseMode");
-            int baseClose=capture.indexOf("captureBase.close()"),exposureClose=capture.indexOf("exposure.close();event(\"exposure_restored\"");
+            int baseClose=capture.indexOf("captureBase.close("),exposureClose=capture.indexOf("exposure.close(");
             int previewClose=capture.indexOf("isolationPreview.close();event(\"isolation_closed\"");
             check(exposureOpen>0&&baseOpen>exposureOpen,"entry after ManualExposure.open");
             check(previewClose>0&&baseClose>previewClose&&exposureClose>baseClose,"exit after the preview baseline, before the exposure restore");
@@ -170,7 +170,8 @@ public final class CaptureBaseLookTest {
             CaptureBaseLook b=new CaptureBaseLook(c,log);
             check(b.open(null,null,store)&&b.owned()&&c.writes==0,"neutral body: no writes "+c.trace);
             check(b.notice().equals(""),"no notice when nothing changed: "+b.notice());
-            b.close();check(c.writes==0,"close writes nothing "+c.trace);
+            int reads=c.reads;
+            b.close();check(c.reads==reads&&c.writes==0,"neutral close does no camera I/O "+c.trace);
             check(c.values.get("dro-mode").equals("auto")&&c.values.get("pro-color-mode").equals("pro-vivid"),"DRO and pro-color-mode untouched");
         }
 

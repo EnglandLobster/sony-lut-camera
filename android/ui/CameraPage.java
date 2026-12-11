@@ -110,6 +110,9 @@ final class CameraPage extends SonyReviewView {
     private String position="";private int positionAt=-1,positionOf=-1;
     private String position(int at,int of){if(at!=positionAt||of!=positionOf){positionAt=at;positionOf=of;position=(at+1)+" / "+of;}return position;}
 
+    private Runnable firstDraw;
+    void onNextDraw(Runnable listener){firstDraw=listener;invalidate();}
+
     @Override protected void onDraw(Canvas c){super.onDraw(c);
         long now=SystemClock.uptimeMillis();int allocations=probe?Debug.getThreadAllocCount():0;
         scale=getHeight()/480f;if(scale<=0)return;logicalWidth=getWidth()*pixelAspect/scale;
@@ -139,6 +142,7 @@ final class CameraPage extends SonyReviewView {
             else{doneFrames=runFrames;doneMs=(int)(now-runStart);doneMaxDraw=runMaxDraw;doneFirstAllocs=runFirstAllocs;doneFrameAllocs=runFrameAllocs;runFrames=0;frames.post(report);}
         }
         drawnHome=h;drawnRows=rows;drawnSelected=selected;
+        if(firstDraw!=null){frames.post(firstDraw);firstDraw=null;}
     }
     /** Content band between the bars: the highlight is clipped to it and
      * animation frames redraw inside it. */

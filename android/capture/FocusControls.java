@@ -26,7 +26,7 @@ final class FocusControls {
     private Map<String,String> original;
     private final List<String> areas=new ArrayList<String>();
     private String area,face;
-    private boolean faceAvailable,pointAvailable,editing;
+    private boolean faceAvailable,pointAvailable,editing,restorePending;
     private int x,y,editX,editY;
 
     FocusControls(Driver driver,Log log){this.driver=driver;this.log=log;}
@@ -99,7 +99,7 @@ final class FocusControls {
             if(p.get(key)!=null)saved.put(key,p.get(key));
         List<String> adopted=NativeSettings.adopt(saved,pending,NATIVE_KEYS);
         if(!adopted.isEmpty())log("focus_native_recovered",adopted.toString());
-        original=saved;
+        original=saved;restorePending=!adopted.isEmpty();
         area=p.get("focus-area-type");
         areas.clear();areas.addAll(areaValues(p.get("focus-area-type-values"),area));
         if(area!=null&&!areas.contains(area))areas.add(0,area);
@@ -160,6 +160,7 @@ final class FocusControls {
     void setFace(boolean on)throws Exception{
         if(!faceAvailable)throw new IOException("face detection unavailable");
         String value=on?"auto":"off";
+        restorePending=true;
         driver.setFaceDetection(value);
         String actual=driver.read().get("face-detection-mode");
         if(!value.equals(actual))throw new IOException("face detection readback "+actual+" expected "+value);
@@ -167,6 +168,7 @@ final class FocusControls {
     }
     private void commit(String value,int px,int py)throws Exception{
         Map<String,String> before=driver.read();
+        restorePending=true;
         driver.setFocusArea(value,px,py);
         Map<String,String> p=driver.read();
         String problem=verify(value,px,py,before,p);
@@ -239,15 +241,18 @@ final class FocusControls {
     }
     String state(){return "area="+area+" x="+x+" y="+y+" face="+face+" point="+pointAvailable+" face_available="+faceAvailable;}
 
-    void close()throws Exception{
+    void close()throws Exception{close(false);}
+    void close(boolean sceneMayHaveChanged)throws Exception{
         editing=false;if(original==null)return;
         Map<String,String> saved=original;original=null;
+        if(!restorePending&&!sceneMayHaveChanged)return;
         Map<String,String> now=driver.read();
         StringBuilder differs=new StringBuilder();
         String savedFace=saved.get("face-detection-mode");
         if(savedFace!=null&&!savedFace.equals(now.get("face-detection-mode"))){
             driver.setFaceDetection(savedFace);
-            if(!savedFace.equals(driver.read().get("face-detection-mode")))differs.append("face-detection-mode ");
+            now=driver.read();
+            if(!savedFace.equals(now.get("face-detection-mode")))differs.append("face-detection-mode ");
         }
         String savedArea=saved.get("focus-area-type");
         boolean pointChanged=saved.get("focus-point-x")!=null&&(!saved.get("focus-point-x").equals(now.get("focus-point-x"))
@@ -262,6 +267,8 @@ final class FocusControls {
             driver.setFocusArea(savedArea,sx,sy);
             Map<String,String> after=driver.read();
             if(!savedArea.equals(after.get("focus-area-type")))differs.append("focus-area-type ");
+            if(pointChanged&&pointAvailable&&(!saved.get("focus-point-x").equals(after.get("focus-point-x"))
+                    ||!saved.get("focus-point-y").equals(after.get("focus-point-y"))))differs.append("focus-point ");
             log("focus_close","area="+after.get("focus-area-type")+" point="+after.get("focus-point-x")+","+after.get("focus-point-y")
                 +" saved="+savedArea+" "+sx+","+sy);
         }

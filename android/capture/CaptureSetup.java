@@ -13,7 +13,9 @@ final class CaptureSetup {
     private static final String SIZE = PhotoFormat.PICTURE;
     private static final String[] DIMENSIONS = {PhotoFormat.ASPECT, PhotoFormat.SIZE, SIZE};
     private static final String QUALITY = CaptureJpegQuality.KEY;
-    private static final String[] KEYS = {DRIVE, STORAGE, PhotoFormat.ASPECT, PhotoFormat.SIZE, SIZE, QUALITY};
+    static final String[] DIGITAL_ZOOM = {"smart-zoom","super-resolution-zoom","precision-zoom"};
+    private static final String[] KEYS = {DRIVE, STORAGE, PhotoFormat.ASPECT, PhotoFormat.SIZE, SIZE, QUALITY,
+        DIGITAL_ZOOM[0], DIGITAL_ZOOM[1], DIGITAL_ZOOM[2]};
 
     interface Journal {
         boolean save(Recovery recovery);
@@ -76,6 +78,18 @@ final class CaptureSetup {
         this.journal = journal;
         this.preference = preference;
         target = geometry;
+    }
+
+    void disableDigitalZoom(Map<String,String> observed) throws Exception {
+        Map<String,String> patch = new LinkedHashMap<String,String>();
+        for (String key : DIGITAL_ZOOM)
+            if ("true".equals(observed.get(key))) patch.put(key, "false");
+        if (patch.isEmpty()) return;
+        // A deferred older record must survive. Use the same in-process
+        // rollback as mandatory format normalization in that recovery case.
+        Map<String,String> current = writeObserved(observed, patch, !journalDeferred, null);
+        if (current == null) throw new IOException("digital zoom recovery record unavailable");
+        verify(current, patch, "digital zoom disable differs: ");
     }
 
     void open() throws Exception {
@@ -223,6 +237,13 @@ final class CaptureSetup {
                 }
             }
         }
+        for (String key : DIGITAL_ZOOM) {
+            String live = now.get(key);
+            String nativeValue = pending.original.get(key);
+            if (live != null && nativeValue != null &&
+                    (live.equals(pending.left.get(key)) || live.equals(pending.requested.get(key))))
+                original.put(key, nativeValue);
+        }
         try {
             if (original.equals(now) && jpegOriginal == null) clearJournal();
             else {
@@ -323,67 +344,80 @@ final class CaptureSetup {
             return;
         }
         Map<String,String> current = driver.read();
-        boolean jpegContext=JPEG.equals(original.get(STORAGE));
-        if (jpegOriginal != null && !jpegContext) {
-            restoreJpeg(current);
-            current = driver.read();
+        boolean jpegContext = JPEG.equals(original.get(STORAGE));
+        Map<String,String> zoom = NativeSettings.project(original, Arrays.asList(DIGITAL_ZOOM));
+        if (!jpegContext) {
+            // The temporary JPEG tier belongs to the JPEG context. Restore
+            // it before switching back to RAW, where it may be hidden.
+            if (jpegOriginal != null) current = restoreJpeg(current);
+            Map<String,String> patch = differences(current, zoom);
+            if (!patch.isEmpty()) current = writeObserved(current, patch, false, null);
+            verify(current, zoom, "digital zoom restore differs: ");
         }
         Map<String,String> format = new LinkedHashMap<String,String>(original);
         format.remove(QUALITY);
-        Map<String,String> patch = differences(current, format);
-        // Restore storage first because it can reselect logical format values.
+        for (String key : DIGITAL_ZOOM) format.remove(key);
         boolean logical = format.containsKey(PhotoFormat.ASPECT) || format.containsKey(PhotoFormat.SIZE);
         if (logical) {
+            // Drive/storage may load a different set of advertised sizes.
             Map<String,String> mode = differences(current, NativeSettings.project(format, Arrays.asList(DRIVE, STORAGE)));
-            if (!mode.isEmpty()) {
-                write(current, mode, false);
-                current = driver.read();
-            }
-            patch = differences(current, format);
-            patch.remove(SIZE);
+            if (!mode.isEmpty()) current = writeObserved(current, mode, false, null);
         }
-        if (!patch.isEmpty()) {
-            write(current, patch, false, logical ? parseSize(format.get(SIZE)) : null);
-            current = driver.read();
-        }
+        Map<String,String> patch = differences(current, format);
+        if (logical) patch.remove(SIZE);
+        if (!patch.isEmpty()) current = writeObserved(current, patch, false, logical ? parseSize(format.get(SIZE)) : null);
         if (logical && format.containsKey(SIZE) && !same(format.get(SIZE), current.get(SIZE))) {
             if (!listed(current.get(SIZE+"-values"), format.get(SIZE)))
                 throw new IOException("native picture-size is unavailable: " + format.get(SIZE));
-            write(current, single(SIZE, format.get(SIZE)), false);
-            current = driver.read();
+            current = writeObserved(current, single(SIZE, format.get(SIZE)), false, null);
         }
+
         verify(current, format, "capture restore differs: ");
         String nativeQuality = original.get(QUALITY);
-        if (jpegOriginal != null && jpegContext) {
-            // The pre-session JPEG tier belongs to the restored size/aspect.
-            jpegOriginal = nativeQuality;
-            if (jpegOriginal != null) {
-                restoreJpeg(current);
-                current = driver.read();
-                verify(current, format, "capture restore differs: ");
-            }
+        if (jpegContext) {
+            jpegOriginal = jpegOriginal == null ? null : nativeQuality;
+            current = restoreJpegAndZoom(current, nativeQuality, zoom);
+            verify(current, zoom, "digital zoom restore differs: ");
         }
-        if (!same(nativeQuality, current.get(QUALITY)) && JPEG.equals(current.get(STORAGE))
-                && current.containsKey(QUALITY)
-                && new CaptureJpegQuality(current, nativeQuality, "restoring", true).canRestore(nativeQuality)) {
-            write(current, single(QUALITY, nativeQuality), false);
-            current = driver.read();
-            verify(current, format, "capture restore differs: ");
-            restoredQuality = same(nativeQuality, current.get(QUALITY));
-        }
+        verify(current, format, "capture restore differs: ");
         if (!same(nativeQuality, current.get(QUALITY)))
-            throw new IOException("JPEG quality restore differs: expected=" + original.get(QUALITY)
+            throw new IOException("JPEG quality restore differs: expected=" + nativeQuality
                 + " actual=" + current.get(QUALITY));
         clearJournal();
         restorePending = false;
         original = null;
     }
 
+    /** Quality and digital zoom can share a write within the same settled
+     * JPEG format. Bodies that reject the combination keep the separate
+     * verified writes. No retry is needed for keys already applied. */
+    private Map<String,String> restoreJpegAndZoom(Map<String,String> current, String nativeQuality,
+                                                  Map<String,String> zoom) throws Exception {
+        Map<String,String> zoomPatch = differences(current, zoom);
+        boolean qualityDiffers = !same(nativeQuality, current.get(QUALITY));
+        if (qualityDiffers && nativeQuality != null && !zoomPatch.isEmpty()
+                && new CaptureJpegQuality(current, nativeQuality, "restoring", true).canRestore(nativeQuality)) {
+            zoomPatch.put(QUALITY, nativeQuality);
+            try {
+                current = writeObserved(current, zoomPatch, false, null);
+            } catch (Exception rejected) {
+                current = driver.read();
+            }
+        }
+        zoomPatch = differences(current, zoom);
+        if (!zoomPatch.isEmpty()) current = writeObserved(current, zoomPatch, false, null);
+        if (nativeQuality != null && (jpegOriginal != null || !same(nativeQuality, current.get(QUALITY)))) {
+            jpegOriginal = nativeQuality;
+            current = restoreJpeg(current);
+        }
+        return current;
+    }
+
     boolean restoredQuality() {
         return restoredQuality;
     }
 
-    private void restoreJpeg(Map<String,String> current) throws Exception {
+    private Map<String,String> restoreJpeg(Map<String,String> current) throws Exception {
         if (!JPEG.equals(current.get(STORAGE)))
             throw new IOException("JPEG quality restore needs the original JPEG context");
         String expected = jpegOriginal;
@@ -392,17 +426,17 @@ final class CaptureSetup {
                 throw new IOException("JPEG quality restore tier unavailable: " + expected);
             Exception rejected = null;
             try {
-                write(current, single(QUALITY, expected), false);
+                current = writeObserved(current, single(QUALITY, expected), false, null);
             } catch (Exception error) {
                 rejected = error;
+                current = driver.read();
             }
-            current = driver.read();
             if (!JPEG.equals(current.get(STORAGE)) || !expected.equals(current.get(QUALITY)))
                 throw new IOException("JPEG quality restore differs: expected=" + expected + " actual=" + current.get(QUALITY), rejected);
         }
         restoredQuality = true;
         jpegOriginal = null;
-        settle(current);
+        return current;
     }
 
     /**
@@ -415,12 +449,17 @@ final class CaptureSetup {
 
     private boolean write(Map<String,String> current, Map<String,String> patch, boolean optional,
                           CaptureGeometry expectedDimensions) throws Exception {
+        return writeObserved(current, patch, optional, expectedDimensions) != null;
+    }
+
+    private Map<String,String> writeObserved(Map<String,String> current, Map<String,String> patch, boolean optional,
+                                            CaptureGeometry expectedDimensions) throws Exception {
         Map<String,String> before = snapshot(current);
         Map<String,String> requested = new LinkedHashMap<String,String>(before);
         requested.putAll(patch);
         if (expectedDimensions != null) requested.put(SIZE, expectedDimensions.toString());
         boolean saved = save(before, requested);
-        if (optional && journal != null && !saved) return false;
+        if (optional && journal != null && !saved) return null;
         restorePending = true;
         try {
             driver.write(patch);
@@ -429,8 +468,9 @@ final class CaptureSetup {
             catch (Exception ignored) { /* Keep the committed pre-write record. */ }
             throw error;
         }
-        settle(driver.read());
-        return true;
+        Map<String,String> after = driver.read();
+        settle(after);
+        return after;
     }
 
     private void settle(Map<String,String> current) {

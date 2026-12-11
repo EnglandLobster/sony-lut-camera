@@ -10,7 +10,7 @@ import java.util.Map;
  * thread that owns the preview session, so a full-parameter write can never
  * interleave with a preview matrix write. Exact values are verified by the
  * pure session classes; this driver only chooses Sony's write path. */
-final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver,WhiteBalanceKelvin.Driver,ExposureOptions.Driver,CaptureBaseLook.Driver {
+final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver,WhiteBalanceKelvin.Driver,ExposureOptions.Driver,ExposureOptions.BatchedRestore,CaptureBaseLook.Driver {
     private final Object cameraEx;
     private final Camera camera;
     private final CameraExposureDriver parameters;
@@ -18,6 +18,7 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
     CameraControlDriver(Object cameraEx,Camera camera){
         this.cameraEx=cameraEx;this.camera=camera;parameters=new CameraExposureDriver(camera);
     }
+    void beginRestore(){parameters.beginRestore();}
     public Map<String,String> read(){return parameters.read();}
     public void write(Map<String,String> patch){parameters.write(patch);}
 
@@ -57,6 +58,7 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
     public void pause(int ms)throws InterruptedException{Thread.sleep(ms);}
     public long millis(){return android.os.SystemClock.uptimeMillis();}
     private void invoke(String name)throws Exception{
+        parameters.invalidateWriteBase();
         try{cameraEx.getClass().getMethod(name).invoke(cameraEx);}
         catch(NoSuchMethodException e){throw new UnsupportedOperationException("CameraEx."+name+" unavailable",e);}
     }
@@ -163,6 +165,15 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
         patch.put(ExposureOptions.ISO_MIN,Integer.toString(min));patch.put(ExposureOptions.ISO_MAX,Integer.toString(max));
         if(writeKeys(patch))return;
         modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+            m.getClass().getMethod("setISOAutoMin",int.class).invoke(m,Integer.valueOf(min));
+            m.getClass().getMethod("setISOAutoMax",int.class).invoke(m,Integer.valueOf(max));
+        }});
+    }
+    // Both settings use the same PASM context. The caller checks one readback
+    // and falls back to the individual paths for older firmware.
+    public void restoreMeteringAndIsoRange(final String mode,final int min,final int max)throws Exception{
+        modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+            m.getClass().getMethod("setMeteringMode",String.class).invoke(m,mode);
             m.getClass().getMethod("setISOAutoMin",int.class).invoke(m,Integer.valueOf(min));
             m.getClass().getMethod("setISOAutoMax",int.class).invoke(m,Integer.valueOf(max));
         }});
@@ -292,6 +303,7 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
 
     private interface Patch { void apply(Object modifier,Camera.Parameters empty) throws Exception; }
     private void modify(Patch patch)throws Exception{
+        parameters.invalidateWriteBase();
         Method empty=cameraEx.getClass().getMethod("createEmptyParameters");
         Camera.Parameters p=(Camera.Parameters)empty.invoke(cameraEx);
         if(p==null)throw new IOException("createEmptyParameters returned null");

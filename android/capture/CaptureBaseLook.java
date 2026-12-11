@@ -103,6 +103,7 @@ final class CaptureBaseLook {
     private final List<String> details=new ArrayList<String>();
     private final Map<String,String> slot=new LinkedHashMap<String,String>();
     private Map<String,String> original,closedOriginal;
+    private boolean restorePending;
     private Store store;
     private final List<String> refused=new ArrayList<String>();
     private boolean detailsChanged;
@@ -179,7 +180,7 @@ final class CaptureBaseLook {
         }
 
         if(!adopted.isEmpty()){
-            owned=true;
+            owned=true;restorePending=true;
             log("capture_base_native_recovered",adopted.toString());
         }else if(pending!=null){
             // A missing live key cannot prove that an earlier change has settled.
@@ -267,7 +268,7 @@ final class CaptureBaseLook {
 
     private boolean prepareWrite(Map<String,String> now,Map<String,String> requested){
         if(!save(now,requested))return false;
-        owned=true;
+        owned=true;restorePending=true;
         return true;
     }
 
@@ -362,8 +363,12 @@ final class CaptureBaseLook {
     /** Puts the user's look back. Run after the colour preview restored its
      * baseline and before the exposure restore leaves P/A/S/M.
      * @throws IOException naming each part whose readback differs */
-    void close()throws Exception{
+    void close()throws Exception{close(false);}
+    void close(boolean sceneMayHaveChanged)throws Exception{
         if(!owned)return;
+        if(!restorePending&&!sceneMayHaveChanged){
+            owned=false;pendingSettled=true;closedOriginal=record();return;
+        }
         List<String> differs=restore(original,driver.read());
         log("capture_base_close","native="+NativeSettings.encode(original)+" standard_slot="+slot+" failed="+differs);
         if(!differs.isEmpty())throw new IOException("capture base restore differs: "+differs);
@@ -397,13 +402,13 @@ final class CaptureBaseLook {
                 }
             }
             // 2. The user's style.
-            now=driver.read();
             if(!c.equals(now.get(COLOR))){
                 if(!stage(now,COLOR,c))throw new IOException("capture base journal unavailable during style restore");
                 try{driver.setColorMode(c);}catch(Exception e){log("capture_base_restore_error","color-mode "+e);}
+                now=driver.read();
                 rewrite=true;
             }
-            Map<String,String> after=driver.read();
+            Map<String,String> after=now;
             if(!c.equals(after.get(COLOR)))differs.add(COLOR);
             else{
                 // 3. Its details, after the style: a switch may load another
@@ -416,6 +421,7 @@ final class CaptureBaseLook {
                     try{driver.setStyleDetails(put);}catch(Exception e){log("capture_base_restore_error","details "+e);}
                     after=driver.read();
                 }
+                now=after;
                 for(String k:details){
                     String v=saved.get(k);
                     if(v==null||v.equals(after.get(k)))continue;
@@ -427,7 +433,6 @@ final class CaptureBaseLook {
         // 4. The Picture Effect last: an effect greys out the style.
         if(!differs.isEmpty())return differs;
         String e=saved.get(EFFECT);
-        now=driver.read();
         if(e!=null&&!e.equals(now.get(EFFECT))){
             if(!stage(now,EFFECT,e))throw new IOException("capture base journal unavailable during effect restore");
             try{driver.setPictureEffect(e);}catch(Exception error){log("capture_base_restore_error","picture-effect "+error);}

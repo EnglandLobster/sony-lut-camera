@@ -47,6 +47,10 @@ final class ExposureOptions {
     static final String ISO_MIN="iso-auto-min",ISO_MAX="iso-auto-max",ISO_VALUES="iso-auto-max-min-values";
     static final String SHUTTER_MODE="iso-auto-min-shut-speed-mode",SHUTTER_MODE_VALUES="iso-auto-min-shut-speed-mode-values";
     static final String SHUTTER_NUME="iso-auto-min-shut-speed-nume",SHUTTER_DENO="iso-auto-min-shut-speed-deno";
+    interface BatchedRestore {
+        void restoreMeteringAndIsoRange(String metering,int min,int max)throws Exception;
+    }
+
     static final String MANUAL="manual";
     /** Joint keys for {@link NativeSettings#adopt}: parts restored together. */
     private static final String[] NATIVE_KEYS={METERING,ISO_MIN+"+"+ISO_MAX,SHUTTER_MODE+"+"+SHUTTER_NUME+"+"+SHUTTER_DENO};
@@ -86,6 +90,7 @@ final class ExposureOptions {
     private String metering,shutter;
     private int isoMin,isoMax;
     private Map<String,String> original,closedOriginal;
+    private boolean restorePending;
 
     ExposureOptions(Driver driver,Log log){this.driver=driver;this.log=log;}
 
@@ -164,7 +169,7 @@ final class ExposureOptions {
         }
         List<String> adopted=NativeSettings.adopt(saved,pending,NATIVE_KEYS);
         if(!adopted.isEmpty())log("exposure_options_native_recovered",adopted.toString());
-        original=saved;ready=true;
+        original=saved;ready=true;restorePending=!adopted.isEmpty();
         List<String> skipped=new ArrayList<String>();
         if(remembered!=null){
             if(remembered.metering!=null&&meteringAvailable&&meteringValues.contains(remembered.metering)&&!remembered.metering.equals(metering))
@@ -218,6 +223,7 @@ final class ExposureOptions {
         requireReady();
         if(!meteringAvailable||!meteringValues.contains(value))throw new IOException("unsupported metering mode "+value);
         if(value.equals(metering))return;
+        restorePending=true;
         try{driver.setMeteringMode(value);}
         finally{metering=driver.read().get(METERING);}
         if(!value.equals(metering)){
@@ -234,6 +240,7 @@ final class ExposureOptions {
         if(!isoAvailable||!isoValues.contains(Integer.valueOf(min))||!isoValues.contains(Integer.valueOf(max)))throw new IOException("unsupported ISO AUTO range "+min+"-"+max);
         if(min>max)throw new IOException("ISO AUTO lower limit "+min+" above upper "+max);
         if(min==isoMin&&max==isoMax)return;
+        restorePending=true;
         try{driver.setIsoAutoRange(min,max);}
         finally{Map<String,String> p=driver.read();isoMin=number(p.get(ISO_MIN));isoMax=number(p.get(ISO_MAX));}
         if(isoMin!=min||isoMax!=max){
@@ -246,6 +253,7 @@ final class ExposureOptions {
         requireReady();
         if(!shutterAvailable||!shutterChoices.contains(choice))throw new IOException("unsupported ISO AUTO minimum shutter "+choice);
         if(choice.equals(shutter))return;
+        restorePending=true;
         try{
             if(manualShutter(choice)){
                 String[] v=choice.split("/");
@@ -262,24 +270,31 @@ final class ExposureOptions {
     /** Puts back each native value that differs now. Run before the exposure
      * restore leaves P/A/S/M.
      * @throws IOException naming each part whose readback differs */
-    void close()throws Exception{
+    void close()throws Exception{close(false);}
+    void close(boolean sceneMayHaveChanged)throws Exception{
         if(!ready)return;
         ready=false;
         Map<String,String> saved=original;closedOriginal=new LinkedHashMap<String,String>(saved);
+        if(!restorePending&&!sceneMayHaveChanged)return;
         Map<String,String> now=driver.read();
         List<String> differs=new ArrayList<String>();StringBuilder trace=new StringBuilder();
         String m=saved.get(METERING);
+        int lo=number(saved.get(ISO_MIN)),hi=number(saved.get(ISO_MAX));
+        if(driver instanceof BatchedRestore&&m!=null&&!m.equals(now.get(METERING))&&lo>0&&hi>0
+                &&(lo!=number(now.get(ISO_MIN))||hi!=number(now.get(ISO_MAX)))){
+            try{((BatchedRestore)driver).restoreMeteringAndIsoRange(m,lo,hi);}
+            catch(Exception error){log("exposure_options_batch_error",error.toString());}
+            now=driver.read();
+            trace.append("batched ");
+        }
         if(m!=null&&!m.equals(now.get(METERING))){
             try{driver.setMeteringMode(m);}catch(Exception e){log("exposure_options_restore_error","metering "+e);}
-            String after=driver.read().get(METERING);
-            if(!m.equals(after))differs.add(METERING);
+            now=driver.read();
             trace.append("metering=").append(m).append(' ');
         }
-        int lo=number(saved.get(ISO_MIN)),hi=number(saved.get(ISO_MAX));
         if(lo>0&&hi>0&&(lo!=number(now.get(ISO_MIN))||hi!=number(now.get(ISO_MAX)))){
             try{driver.setIsoAutoRange(lo,hi);}catch(Exception e){log("exposure_options_restore_error","iso_auto "+e);}
-            Map<String,String> after=driver.read();
-            if(lo!=number(after.get(ISO_MIN))||hi!=number(after.get(ISO_MAX)))differs.add("iso-auto");
+            now=driver.read();
             trace.append("iso_auto=").append(lo).append('-').append(hi).append(' ');
         }
         String mode=saved.get(SHUTTER_MODE);
@@ -293,7 +308,7 @@ final class ExposureOptions {
                     if(values)driver.setIsoAutoMinShutter(MANUAL,n,d);
                     if(!MANUAL.equals(mode)||!values)driver.setIsoAutoMinShutter(mode,0,0);
                 }catch(Exception e){log("exposure_options_restore_error","min_shutter "+e);}
-                Map<String,String> after=driver.read();
+                Map<String,String> after=now=driver.read();
                 boolean valuesOk=!(n>0&&d>0)||(n==number(after.get(SHUTTER_NUME))&&d==number(after.get(SHUTTER_DENO)));
                 if(!mode.equals(after.get(SHUTTER_MODE)))differs.add(SHUTTER_MODE);
                 else if(!valuesOk){
@@ -305,6 +320,8 @@ final class ExposureOptions {
                 trace.append("min_shutter=").append(mode).append(n>0?" "+n+"/"+d:"");
             }
         }
+        if(m!=null&&!m.equals(now.get(METERING)))differs.add(METERING);
+        if(lo>0&&hi>0&&(lo!=number(now.get(ISO_MIN))||hi!=number(now.get(ISO_MAX))))differs.add("iso-auto");
         log("exposure_options_close","restored="+trace.toString().trim()+" failed="+differs);
         if(!differs.isEmpty())throw new IOException("exposure options restore differs: "+differs);
     }
