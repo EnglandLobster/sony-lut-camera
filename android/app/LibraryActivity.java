@@ -180,6 +180,97 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.event("save_mode","value="+next);
         render();
     }
+    private static final String PHOTO_FORMAT="照片规格";
+    private PhotoFormat formats;
+    private FormatRow formatRow;
+
+    private enum FormatRow {
+        ASPECT(PhotoFormat.ASPECT,"画幅比例"),
+        SIZE(PhotoFormat.SIZE,"照片像素"),
+        QUALITY(PhotoFormat.QUALITY,"JPEG 画质");
+
+        final String key,title;
+        FormatRow(String key,String title){this.key=key;this.title=title;}
+        List<String> values(PhotoFormat formats,PhotoFormat.Choice choice){
+            switch(this){
+                case ASPECT:return formats.aspects;
+                case SIZE:return formats.sizes(choice.aspect);
+                default:return formats.qualities;
+            }
+        }
+        String value(PhotoFormat.Choice choice){
+            return this==ASPECT?choice.aspect:this==SIZE?choice.size:choice.quality;
+        }
+        String label(PhotoFormat formats,PhotoFormat.Choice choice,String value){
+            return this==SIZE?formats.sizeOption(choice.aspect,value):this==QUALITY?CaptureJpegQuality.label(value):value;
+        }
+    }
+
+    private PhotoFormat.Choice photoFormat(){
+        android.content.SharedPreferences prefs=getSharedPreferences(PhotoFormat.OPTIONS,0);
+        return new PhotoFormat.Choice(prefs.getString(PhotoFormat.ASPECT,null),
+            prefs.getString(PhotoFormat.SIZE,null),prefs.getString(PhotoFormat.QUALITY,null));
+    }
+
+    private void openPhotoFormat(){
+        if(!requireReleasedCapture())return;
+        runTask("正在读取照片规格",new Task(){public void run()throws Exception{
+            try{formats=new PhotoFormat(CameraExposureDriver.readFormats(),null);}
+            catch(Exception error){formats=null;SupportDiagnostics.failure("photo_format_capabilities",error);}
+            catch(LinkageError error){formats=null;SupportDiagnostics.failure("photo_format_capabilities",error);}
+        }},new Runnable(){public void run(){mode="photo_format";selection=0;render();}});
+    }
+
+    private List<FormatRow> formatRows(PhotoFormat.Choice choice){
+        List<FormatRow> rows=new ArrayList<FormatRow>();
+        for(FormatRow row:FormatRow.values())if(row.values(formats,choice).size()>1)rows.add(row);
+        return rows;
+    }
+
+    private void formatPage(List<CameraPage.Row> rows){
+        page.section=PHOTO_FORMAT;page.title=PHOTO_FORMAT;page.subtitle="";page.note="";
+        PhotoFormat.Choice choice=formats==null?null:formats.resolve(photoFormat());
+        if(choice==null||!formats.variable(choice)){
+            page.empty=formats==null?"未能读取相机照片规格":"当前相机没有可选档位";
+            page.footer="MENU 返回";return;
+        }
+        if(mode.equals("photo_format")){
+            for(FormatRow row:formatRows(choice))
+                rows.add(new CameraPage.Row(row.title,"",row.label(formats,choice,row.value(choice))));
+        }else{
+            page.title=formatRow.title;
+            for(String value:formatRow.values(formats,choice))
+                rows.add(new CameraPage.Row(formatRow.label(formats,choice,value),"",
+                    value.equals(formatRow.value(choice))?"当前":""));
+        }
+    }
+
+    private void formatAction(){
+        if(formats==null||page.rows.isEmpty())return;
+        PhotoFormat.Choice choice=formats.resolve(photoFormat());
+        if(mode.equals("photo_format")){
+            formatRow=formatRows(choice).get(selection);
+            selection=Math.max(0,formatRow.values(formats,choice).indexOf(formatRow.value(choice)));
+            mode="photo_format_choice";render();return;
+        }
+        String value=formatRow.values(formats,choice).get(selection);
+        PhotoFormat.Choice defaults=formats.resolve(new PhotoFormat.Choice(choice.aspect,null,null));
+        android.content.SharedPreferences.Editor edit=getSharedPreferences(PhotoFormat.OPTIONS,0).edit();
+        if(formatRow==FormatRow.ASPECT)
+            defaults=formats.resolve(new PhotoFormat.Choice(null,null,null));
+        if(value.equals(formatRow.value(defaults)))edit.remove(formatRow.key);
+        else edit.putString(formatRow.key,value);
+        if(!edit.commit()){showNotice("设置未保存","请检查后重试。");return;}
+        SupportDiagnostics.event("photo_format_option",formatRow.key+"="+value);
+        closeFormatChoice();
+    }
+
+    private void closeFormatChoice(){
+        mode="photo_format";
+        selection=Math.max(0,formatRows(formats.resolve(photoFormat())).indexOf(formatRow));
+        render();
+    }
+
     /** 拍摄底色 (应用设置, owner 2026-12-03): standard by default, so the
      * LUT sees the standard look; 跟随相机 keeps the camera's own. */
     private String captureBase(){return CaptureBaseLook.mode(getSharedPreferences(CaptureBaseLook.OPTIONS,0).getString(CaptureBaseLook.OPTION_KEY,null));}
@@ -198,7 +289,7 @@ public final class LibraryActivity extends Activity {
         page.motion(next);render();
     }
     /** How far a page is from the home screen, for the direction of its entry. */
-    private static int depth(String mode){return mode.equals("library")?0:mode.equals("options")?1:2;}
+    private static int depth(String mode){return mode.equals("library")?0:mode.equals("options")?1:mode.equals("photo_format_choice")?3:2;}
     /** The page drawn last, to play an entry only when the page changes. */
     private String shownMode;
     private void pageShown(){
@@ -232,7 +323,7 @@ public final class LibraryActivity extends Activity {
     private void showNotice(String title,String detail){previous=mode.equals("notice")?previous:mode;mode="notice";selection=0;notice=detail;render();page.title=title;page.invalidate();}
     private void render(){if(destroyed||busy)return;List<CameraPage.Row> rows=new ArrayList<CameraPage.Row>();
         page.home=null;page.section=mode.equals("library")?"LUT 库 · "+luts.size():"LUT CAMERA";page.title="选择你的色彩";page.subtitle="方向键 / 拨轮选择 · 中央键开始拍摄";page.empty="还没有 LUT";
-        page.note=saveOriginal()?"全尺寸 · 原片与成片分别保存":saveRaw()?"全尺寸 · LUT 成片 + RAW":"全尺寸 · 保存 LUT 成片";page.footer="↑↓ 选择   ● 确认   MENU 返回";
+        page.note=saveOriginal()?"原片与成片分别保存":saveRaw()?"LUT 成片 + RAW":"保存 LUT 成片";page.footer="↑↓ 选择   ● 确认   MENU 返回";
         page.emptyDetail="MENU → 导入 LUT";
         if(mode.equals("library")){
             page.section="LUT 库";page.title=home.group();page.home=homeView();groupShown=home.group();
@@ -265,6 +356,7 @@ public final class LibraryActivity extends Activity {
                 if(item.equals("导入 LUT"))rows.add(new CameraPage.Row(item,"从 SD 卡 LUTS 文件夹加入色彩","打开"));
                 else if(item.equals("应用内相册"))rows.add(new CameraPage.Row(item,"本应用拍摄的照片 · 也可按 PLAY 键","打开"));
                 else if(item.equals("保存方式"))rows.add(new CameraPage.Row(item,saveOriginal()?"另存一张未调色的 JPEG 原片":saveRaw()?"另存相机 RAW（同编号 ARW），用电脑软件后期":"只存 LUT 成片，出片最快、最省空间",saveModeBadge(saveMode())));
+                else if(item.equals(PHOTO_FORMAT))rows.add(new CameraPage.Row(item,"画幅比例、照片像素和 JPEG 画质","打开"));
                 else if(item.equals("拍摄底色"))rows.add(new CameraPage.Row(item,CaptureBaseLook.modeDetail(captureBase()),CaptureBaseLook.modeLabel(captureBase())));
                 else if(item.equals("界面动效"))rows.add(new CameraPage.Row(item,motionEnabled()?"焦点滑动、右栏展开和页面过渡":"所有画面立即切换，不播放过渡",motionEnabled()?"开":"关"));
                 else if(item.equals("导出诊断日志"))rows.add(new CameraPage.Row(item,"出问题后导出日志包，交给开发者分析","导出"));
@@ -293,6 +385,8 @@ public final class LibraryActivity extends Activity {
             rows.add(new CameraPage.Row("返回 LUT 库","保留当前选择","返回"));
             page.note=previewChoice==null?"预览偏好无法读取，请重新选择":fittedPreview!=null&&fittedPreview.largeError()?"近似效果差异较大，仍可自由选择使用":"半按对焦时恢复原色 · 成片使用完整 LUT";
             page.footer="↑↓ 选择   ● 确认   MENU 返回";
+        }else if(mode.equals("photo_format")||mode.equals("photo_format_choice")){
+            formatPage(rows);
         }else if(mode.equals("exit_error")){
             page.section="退出应用";page.title="退出未完成";page.subtitle=notice;
             rows.add(new CameraPage.Row("重试退出","重新结束当前应用会话","重试"));
@@ -311,7 +405,7 @@ public final class LibraryActivity extends Activity {
             rows.add(new CameraPage.Row("分组与 LUT 选项","← 左栏分组；选中 LUT 按 → 收藏、取景方式、删除","分组"));
             rows.add(new CameraPage.Row("快速对照与继续拍摄",saveOriginal()?"左右翻图，中央键对照，半按返回取景":"左右翻图，半按返回取景","回看"));
             rows.add(new CameraPage.Row("删除键退出","拍摄页和 LUT 库按删除键，安全返回原生拍摄","退出"));
-            page.note="效果参考图不是实时取景；成片保留本机全尺寸";page.footer="MENU 返回";
+            page.note="效果参考图不是实时取景";page.footer="MENU 返回";
         }else{
             page.section="提示";page.title="请检查后重试";page.subtitle=notice;page.note="已有 LUT 和照片均已保留";
             rows.add(new CameraPage.Row(previous.equals("loading")?"重试":"返回",notice,"确认"));rows.add(new CameraPage.Row("导出诊断日志","将问题记录保存到 SD 卡","导出"));page.footer=previous.equals("loading")?"● 重试   MENU 退出":"● 返回   MENU 返回";
@@ -441,12 +535,16 @@ public final class LibraryActivity extends Activity {
     private void launchCapture(LutLibrary.Entry entry){
         if(!requireReleasedCapture())return;
             capturePending=true;captureAway=false;
+        PhotoFormat.Choice format=photoFormat();
             // 常用 changed; the list shows the capture LUT on return.
             mode="library";rebuildHome(entry.id);home.reveal(entry.id);render();page.finishMotion();startActivityForResult(new Intent(LibraryActivity.this,PhotoActivity.class).putExtra("lut_id",entry.id).putExtra("lut_dir",entry.file.getParent())
                     .putExtra("develop_animation",getIntent().getBooleanExtra("develop_animation",true))
                     .putExtra("develop_animation_alternate",getIntent().getBooleanExtra("develop_animation_alternate",false))
                     .putExtra("save_original",saveOriginal())
                     .putExtra("save_raw",saveRaw())
+                    .putExtra(PhotoFormat.ASPECT,format.aspect)
+                    .putExtra(PhotoFormat.SIZE,format.size)
+                    .putExtra(PhotoFormat.QUALITY,format.quality)
                     // 界面动效 for the capture process: it never reads the preference file.
                     .putExtra(UiMotion.EXTRA_ENABLED,motionEnabled())
                     // 拍摄底色 for the capture process, like 界面动效.
@@ -543,10 +641,12 @@ public final class LibraryActivity extends Activity {
             else if(row.equals("应用内相册")){gallery();return;}else if(row.equals("退出应用")){exitToCamera();return;}
             else if(row.equals("测试连接")){openDebugHelper();return;}
             else if(row.equals("保存方式")){cycleSaveMode();return;}
+            else if(row.equals(PHOTO_FORMAT)){openPhotoFormat();return;}
             else if(row.equals("拍摄底色")){cycleCaptureBase();return;}
             else if(row.equals("界面动效")){toggleMotion();return;}
             else if(row.equals("导出诊断日志")){exportDiagnostics();return;}
             render();
+        }else if(mode.equals("photo_format")||mode.equals("photo_format_choice")){formatAction();
         }else if(mode.equals("delete_confirm")){if(selection==1)deleteLut();else libraryPage();
         }else if(mode.equals("diagnostics")){if(selection==0)exportDiagnostics();else libraryPage();
         }else if(mode.equals("preview_options")||mode.equals("preview_warning")||mode.equals("preview_error")){
@@ -593,6 +693,8 @@ public final class LibraryActivity extends Activity {
             // MENU closes the LUT actions first; on the list or sidebar it opens the app settings.
             if(home.key(UiKeys.BACK)==LibraryHome.MOVED){render();requestPreview();return;}
             diagnosticExport="";mode="options";selection=0;render();}
+        else if(mode.equals("photo_format_choice"))closeFormatChoice();
+        else if(mode.equals("photo_format")){mode="options";optionsFocus=PHOTO_FORMAT;render();}
         else if(mode.equals("notice")){if(previous.equals("loading"))exitToCamera();else action();}else if(mode.equals("help")){mode="options";optionsFocus="使用说明";render();}else libraryPage();}
     private void moveSelection(int delta){if(page.rows.isEmpty())return;selection=UiList.move(selection,delta,page.rows.size());render();}
     @Override public boolean dispatchKeyEvent(KeyEvent e){if(UiKeys.modeDial(e))return true; // Sony owns the PASM dial; never let it close the app.

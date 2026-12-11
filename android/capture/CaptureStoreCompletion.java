@@ -34,17 +34,22 @@ final class CaptureStoreCompletion {
     static final long HANDOFF_MS=4000,HANDOFF_LIMIT_MS=25000;
     static final class ConfirmedInvalid extends IOException {
         final File file;
-        ConfirmedInvalid(File file){super("saved picture-size differs from capture geometry: "+file.getName());this.file=file;}
+        final CaptureGeometry geometry;
+        ConfirmedInvalid(File file,CaptureGeometry geometry){
+            super("saved picture-size differs from capture geometry: "+file.getName()+" sof="+geometry);
+            this.file=file;this.geometry=geometry;
+        }
     }
     static final class Receipt {
-        final File file;final boolean recovered,predicted,stopRequested;
-        Receipt(File file,boolean recovered,boolean predicted,boolean stopRequested){
-            this.file=file;this.recovered=recovered;this.predicted=predicted;this.stopRequested=stopRequested;
+        final File file;final CaptureGeometry geometry;final boolean recovered,predicted,stopRequested;
+        Receipt(File file,CaptureGeometry geometry,boolean recovered,boolean predicted,boolean stopRequested){
+            this.file=file;this.geometry=geometry;this.recovered=recovered;this.predicted=predicted;this.stopRequested=stopRequested;
         }
     }
     private final PhotoFiles files;private final Registration registration;
     private final boolean namedProtocol;
     private long generation,started;private boolean pending,notified,stopRequested,rpcActive,rpcComplete,confirmed;
+    private CaptureGeometry confirmedGeometry;
     private File confirmedFile;private boolean confirmedRecovered,confirmedPredicted,confirmedValid;
     private boolean recoveryAvailable,continuationAllowed,continuation;
     /** Legacy only: first poll after storeImage returned, or -1. */
@@ -175,12 +180,12 @@ final class CaptureStoreCompletion {
         }
         if(ready==null){stage="await_file";return null;}
         begin=System.nanoTime();
-        boolean valid;
-        try{valid=files.expectedHeader(ready);}finally{fileNanos+=System.nanoTime()-begin;}
+        CaptureGeometry geometry;
+        try{geometry=files.savedGeometry(ready);}finally{fileNanos+=System.nanoTime()-begin;}
         synchronized(this){
             if(!active(token)||ready==null)return null;
             try{registration.accepted(ready);}catch(Exception error){recoveryAvailable=false;readFailed(error);}
-            confirmed=true;confirmedFile=ready;confirmedRecovered=recovered;confirmedPredicted=predicted;confirmedValid=valid;
+            confirmed=true;confirmedFile=ready;confirmedRecovered=recovered;confirmedPredicted=predicted;confirmedGeometry=geometry;confirmedValid=files.expectedGeometry(geometry);
             stage="confirmed";
             return finishConfirmed();
         }
@@ -189,8 +194,8 @@ final class CaptureStoreCompletion {
         // Keep the ownership guard at the final transition as well.
         if(rpcActive)return null;
         pending=false;
-        if(!confirmedValid)throw new ConfirmedInvalid(confirmedFile);
+        if(!confirmedValid)throw new ConfirmedInvalid(confirmedFile,confirmedGeometry);
         continuationAllowed=!continuation;
-        return new Receipt(confirmedFile,confirmedRecovered,confirmedPredicted,stopRequested);
+        return new Receipt(confirmedFile,confirmedGeometry,confirmedRecovered,confirmedPredicted,stopRequested);
     }
 }

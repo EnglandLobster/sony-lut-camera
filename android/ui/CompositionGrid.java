@@ -22,21 +22,27 @@ enum CompositionGrid {
         CompositionGrid[] all=values();
         return all[((ordinal()+direction)%all.length+all.length)%all.length];
     }
-    /** Line segments {x0,y0,x1,y1} in 0..1 of the 3:2 capture frame. */
-    float[][] lines(){
+    float[][] lines(){return lines(1.5f);}
+    /** Line segments {x0,y0,x1,y1} in 0..1 of the capture frame. */
+    float[][] lines(float aspect){
         switch(this){
             case THIRDS:return thirds(false);
             case THIRDS_DIAGONAL:return thirds(true);
             case SQUARE:{
-                // 6×4 cells are square on the 3:2 frame.
-                float[][] out=new float[8][];int n=0;
-                for(int i=1;i<6;i++)out[n++]=new float[]{i/6f,0,i/6f,1};
+                // Four rows. Centre full square cells and let the two
+                // outside cells absorb any fractional column.
+                int columns=Math.max(1,Math.round(4*aspect));
+                float step=1/(4*aspect);
+                float[][] out=new float[columns+2][];int n=0;
+                for(int i=1;i<columns;i++){
+                    float x=.5f+(i-columns/2f)*step;
+                    out[n++]=new float[]{x,0,x,1};
+                }
                 for(int i=1;i<4;i++)out[n++]=new float[]{0,i/4f,1,i/4f};
                 return out;
             }
             case CENTER:{
-                // Equal arm length on screen: the frame is 3 wide by 2 high.
-                float ax=0.03f,ay=ax*1.5f;
+                float ax=0.03f,ay=ax*aspect;
                 return new float[][]{{.5f-ax,.5f,.5f+ax,.5f},{.5f,.5f-ay,.5f,.5f+ay}};
             }
             default:return new float[0][];

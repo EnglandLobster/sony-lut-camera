@@ -10,9 +10,10 @@ final class CaptureSetup {
     private static final String STORAGE = "storage-fmt";
     private static final String JPEG = "jpeg";
     private static final String DRIVE = "drive-mode";
-    private static final String SIZE = "picture-size";
+    private static final String SIZE = PhotoFormat.PICTURE;
+    private static final String[] DIMENSIONS = {PhotoFormat.ASPECT, PhotoFormat.SIZE, SIZE};
     private static final String QUALITY = CaptureJpegQuality.KEY;
-    private static final String[] KEYS = {DRIVE, STORAGE, SIZE, QUALITY};
+    private static final String[] KEYS = {DRIVE, STORAGE, PhotoFormat.ASPECT, PhotoFormat.SIZE, SIZE, QUALITY};
 
     interface Journal {
         boolean save(Recovery recovery);
@@ -41,6 +42,10 @@ final class CaptureSetup {
     private final ParameterDriver driver;
     private final CaptureGeometry geometry;
     private final Journal journal;
+    private final PhotoFormat.Choice preference;
+    private final Map<String,String> requestedFormat = new LinkedHashMap<String,String>();
+    private CaptureGeometry target;
+    private String defaultAspect;
     private final Map<String,String> required = new LinkedHashMap<String,String>();
     private Map<String,String> original;
     private Map<String,String> left;
@@ -62,9 +67,15 @@ final class CaptureSetup {
     }
 
     CaptureSetup(ParameterDriver driver, CaptureGeometry geometry, Journal journal) {
+        this(driver, geometry, journal, null);
+    }
+
+    CaptureSetup(ParameterDriver driver, CaptureGeometry geometry, Journal journal, PhotoFormat.Choice preference) {
         this.driver = driver;
         this.geometry = geometry;
         this.journal = journal;
+        this.preference = preference;
+        target = geometry;
     }
 
     void open() throws Exception {
@@ -81,7 +92,7 @@ final class CaptureSetup {
 
         required.put(DRIVE, "single");
         required.put(STORAGE, JPEG);
-        required.put(SIZE, geometry.toString());
+        if (preference == null) required.put(SIZE, geometry.toString());
         if (normalize) {
             for (Map.Entry<String,String> setting : required.entrySet()) {
                 String key = setting.getKey(), value = setting.getValue(), old = current.get(key);
@@ -96,14 +107,78 @@ final class CaptureSetup {
         original = snapshot(current);
         left = original;
         Map<String,String> patch = differences(current, required);
-        if (patch.isEmpty()) return;
-        restorePending = true;
-        try {
-            write(current, patch, false);
-            verify(driver.read(), required, "capture setting rejected: ");
-        } catch (Exception error) {
-            throw new IOException("capture settings single/JPEG/" + geometry + " failed", error);
+        if (!patch.isEmpty()) {
+            restorePending = true;
+            try {
+                write(current, patch, false);
+                current = driver.read();
+                verify(current, required, "capture setting rejected: ");
+            } catch (Exception error) {
+                throw new IOException("capture settings single/JPEG/" + geometry + " failed", error);
+            }
         }
+        if (preference != null) configureDimensions(current);
+    }
+
+    private void configureDimensions(Map<String,String> current) throws Exception {
+        PhotoFormat capabilities = new PhotoFormat(current, geometry);
+        PhotoFormat.Choice choice = capabilities.resolve(preference);
+        defaultAspect = capabilities.resolve(new PhotoFormat.Choice(null, null, null)).aspect;
+        Map<String,String> planned = capabilities.patch(choice);
+        requestedFormat.putAll(planned);
+        CaptureGeometry dimensions = capabilities.dimensions(choice.aspect, choice.size);
+        if (dimensions != null) requestedFormat.put(SIZE, dimensions.toString());
+        else if (planned.isEmpty()) requestedFormat.put(SIZE, current.get(SIZE));
+        requestedFormat.put(PhotoFormat.ASPECT, choice.aspect);
+        requestedFormat.put(PhotoFormat.SIZE, choice.size);
+        requestedFormat.put(PhotoFormat.APS_C, current.get(PhotoFormat.APS_C));
+        Map<String,String> changes = differences(current, planned);
+        if (!changes.isEmpty()) {
+            try {
+                if (!write(current, changes, true, dimensions))
+                    recoveryIssue = "photo format change deferred: recovery journal unavailable";
+            } catch (Exception rejected) {
+                // A body may reject this combination in the active shooting mode.
+                // The actual readback is the only geometry used for capture.
+                recoveryIssue = "photo format request rejected: " + rejected;
+            }
+            current = driver.read();
+        }
+        readTarget(current);
+    }
+
+    private void readTarget(Map<String,String> current) throws IOException {
+        target = CaptureGeometry.parse(current.get(SIZE));
+        if (geometry != null && !target.withinSensor(geometry,current.get(SIZE+"-values")))
+            throw new IOException("picture-size exceeds sensor bounds: " + target + " sensor=" + geometry);
+    }
+
+    CaptureGeometry target() { return target; }
+    String requestedFormat() { return PhotoFormat.describe(requestedFormat); }
+
+    String formatMatch(Map<String,String> current) {
+        return "aspect_match="+matchesRequest(current,PhotoFormat.ASPECT)
+            +" size_match="+matchesRequest(current,PhotoFormat.SIZE)
+            +" picture_match="+matchesRequest(current,SIZE)
+            +" quality_match="+matchesRequest(current,QUALITY);
+    }
+
+    private String matchesRequest(Map<String,String> current,String key) {
+        String requested=requestedFormat.get(key);
+        String actual=current.get(key);
+        return requested==null||actual==null?"unknown":Boolean.toString(requested.equals(actual));
+    }
+
+    String formatTag(Map<String,String> current,CaptureGeometry actual) {
+        if (preference == null) return "";
+        String aspect = PhotoFormat.aspectOf(actual);
+        String size = current.get(PhotoFormat.SIZE);
+        if (size == null && actual.toString().equals(requestedFormat.get(SIZE))) size = requestedFormat.get(PhotoFormat.SIZE);
+        String tier = PhotoFormat.sizeLabel(size);
+        boolean compact = aspect != null && !aspect.equals(defaultAspect);
+        compact |= !tier.isEmpty() && !PhotoFormat.LARGE.equals(size);
+        compact |= preference.size != null || preference.aspect != null;
+        return compact ? (tier.isEmpty() ? "" : tier + " · ") + (aspect == null ? actual : aspect) : "";
     }
 
     private Map<String,String> recover(Map<String,String> current, Recovery pending) throws Exception {
@@ -117,9 +192,13 @@ final class CaptureSetup {
         original = new LinkedHashMap<String,String>(now);
         left = now;
 
-        // Storage and JPEG quality travel together. Drive and size can be
-        // attributed independently if the user changed one of them later.
-        if (pending.original.containsKey(STORAGE) &&
+        // Storage and JPEG quality travel together. The two logical size
+        // controls and picture-size also belong to a single readback.
+        boolean jointFormat = pending.original.containsKey(PhotoFormat.ASPECT) || pending.original.containsKey(PhotoFormat.SIZE);
+        boolean ownedDimensions = jointFormat && (sameDimensions(now, pending.left, pending.original)
+                || sameDimensions(now, pending.requested, pending.original)
+                || pendingLogicalWrite(current, pending));
+        if (pending.original.containsKey(STORAGE) && (!jointFormat || ownedDimensions) &&
                 (sameContext(now, pending.left) || sameContext(now, pending.requested))) {
             original.put(STORAGE, pending.original.get(STORAGE));
             String value = pending.original.get(QUALITY);
@@ -127,11 +206,22 @@ final class CaptureSetup {
             else original.put(QUALITY, value);
             jpegOriginal = pending.jpegOriginal;
         }
-        for (String key : new String[]{DRIVE, SIZE}) {
+        if (ownedDimensions) {
+            for (String key : DIMENSIONS)
+                if (pending.original.containsKey(key)) original.put(key, pending.original.get(key));
+        }
+        for (String key : jointFormat ? new String[]{DRIVE} : new String[]{DRIVE, SIZE}) {
             String value = now.get(key), nativeValue = pending.original.get(key);
             if (value != null && nativeValue != null &&
-                    (value.equals(pending.left.get(key)) || value.equals(pending.requested.get(key))))
+                    (value.equals(pending.left.get(key)) || value.equals(pending.requested.get(key)))) {
                 original.put(key, nativeValue);
+                if (SIZE.equals(key) && !nativeValue.equals(value)) {
+                    // Old records do not know which logical keys belonged to
+                    // the old picture-size. Let the body derive those again.
+                    original.remove(PhotoFormat.SIZE);
+                    original.remove(PhotoFormat.ASPECT);
+                }
+            }
         }
         try {
             if (original.equals(now) && jpegOriginal == null) clearJournal();
@@ -165,9 +255,11 @@ final class CaptureSetup {
         quality = new CaptureJpegQuality(current, baseline, "preserved", false);
         if (strict && !CaptureJpegQuality.EXTRA_FINE.equals(quality.highest))
             throw new IOException("EXTRA FINE not advertised; diagnostic skipped");
-        if (!quality.canPromote()) return checkDiagnostic();
+        String target = !strict && preference != null && quality.canRestore(preference.quality)
+            ? preference.quality : quality.highest;
+        requestedFormat.put(QUALITY, target == null ? baseline : target);
+        if (target == null || target.equals(baseline) || !quality.canRestore(baseline)) return checkDiagnostic();
 
-        String target = quality.highest;
         jpegOriginal = baseline;
         Exception refused = null;
         try {
@@ -181,6 +273,7 @@ final class CaptureSetup {
         }
         Map<String,String> actual = driver.read();
         verify(actual, required, "capture format changed: ");
+        if (preference != null) readTarget(actual);
         if (target.equals(actual.get(QUALITY))) {
             quality = new CaptureJpegQuality(actual, baseline, "applied", true);
             return checkDiagnostic();
@@ -211,6 +304,7 @@ final class CaptureSetup {
 
     CaptureJpegQuality observeQuality(Map<String,String> actual) throws Exception {
         verify(actual, required, "capture format changed: ");
+        if (preference != null) readTarget(actual);
         boolean changed = !same(quality.actual, actual.get(QUALITY));
         if (restorePending && !snapshot(actual).equals(left)) settle(actual);
         quality = new CaptureJpegQuality(actual, quality.original, changed ? "changed_by_camera" : quality.status,
@@ -230,19 +324,46 @@ final class CaptureSetup {
             return;
         }
         Map<String,String> current = driver.read();
-        if (jpegOriginal != null) {
+        boolean jpegContext=JPEG.equals(original.get(STORAGE));
+        if (jpegOriginal != null && !jpegContext) {
             restoreJpeg(current);
             current = driver.read();
         }
         Map<String,String> format = new LinkedHashMap<String,String>(original);
         format.remove(QUALITY);
         Map<String,String> patch = differences(current, format);
+        // Restore storage first because it can reselect logical format values.
+        boolean logical = format.containsKey(PhotoFormat.ASPECT) || format.containsKey(PhotoFormat.SIZE);
+        if (logical) {
+            Map<String,String> mode = differences(current, NativeSettings.project(format, Arrays.asList(DRIVE, STORAGE)));
+            if (!mode.isEmpty()) {
+                write(current, mode, false);
+                current = driver.read();
+            }
+            patch = differences(current, format);
+            patch.remove(SIZE);
+        }
         if (!patch.isEmpty()) {
-            write(current, patch, false);
+            write(current, patch, false, logical ? parseSize(format.get(SIZE)) : null);
+            current = driver.read();
+        }
+        if (logical && format.containsKey(SIZE) && !same(format.get(SIZE), current.get(SIZE))) {
+            if (!listed(current.get(SIZE+"-values"), format.get(SIZE)))
+                throw new IOException("native picture-size is unavailable: " + format.get(SIZE));
+            write(current, single(SIZE, format.get(SIZE)), false);
             current = driver.read();
         }
         verify(current, format, "capture restore differs: ");
         String nativeQuality = original.get(QUALITY);
+        if (jpegOriginal != null && jpegContext) {
+            // The pre-session JPEG tier belongs to the restored size/aspect.
+            jpegOriginal = nativeQuality;
+            if (jpegOriginal != null) {
+                restoreJpeg(current);
+                current = driver.read();
+                verify(current, format, "capture restore differs: ");
+            }
+        }
         if (!same(nativeQuality, current.get(QUALITY)) && JPEG.equals(current.get(STORAGE))
                 && current.containsKey(QUALITY)
                 && new CaptureJpegQuality(current, nativeQuality, "restoring", true).canRestore(nativeQuality)) {
@@ -290,9 +411,15 @@ final class CaptureSetup {
      * a committed record. Mandatory format changes still have in-process rollback.
      */
     private boolean write(Map<String,String> current, Map<String,String> patch, boolean optional) throws Exception {
+        return write(current, patch, optional, null);
+    }
+
+    private boolean write(Map<String,String> current, Map<String,String> patch, boolean optional,
+                          CaptureGeometry expectedDimensions) throws Exception {
         Map<String,String> before = snapshot(current);
         Map<String,String> requested = new LinkedHashMap<String,String>(before);
         requested.putAll(patch);
+        if (expectedDimensions != null) requested.put(SIZE, expectedDimensions.toString());
         boolean saved = save(before, requested);
         if (optional && journal != null && !saved) return false;
         restorePending = true;
@@ -336,6 +463,35 @@ final class CaptureSetup {
                 return true;
         }
         return false;
+    }
+
+    private static boolean sameDimensions(Map<String,String> current, Map<String,String> candidate,
+                                          Map<String,String> original) {
+        for (String key : DIMENSIONS)
+            if (original.containsKey(key) && (candidate.get(key) == null || !same(current.get(key), candidate.get(key))))
+                return false;
+        return true;
+    }
+
+    private static boolean pendingLogicalWrite(Map<String,String> current, Recovery pending) {
+        // In the pre-write crash window, a logical write can derive a
+        // different numeric size (for example with APS-C Auto).
+        boolean logicalChanged = false;
+        for (String key : new String[]{PhotoFormat.ASPECT, PhotoFormat.SIZE}) {
+            String target = pending.requested.get(key);
+            if (target == null) continue;
+            if (!target.equals(current.get(key))) return false;
+            logicalChanged |= !target.equals(pending.left.get(key));
+        }
+        String value=current.get(SIZE);
+        CaptureGeometry dimensions=parseSize(value);
+        return logicalChanged && dimensions!=null && listed(current.get(SIZE+"-values"),value)
+            && (current.get(PhotoFormat.ASPECT)==null || current.get(PhotoFormat.ASPECT).equals(PhotoFormat.aspectOf(dimensions)));
+    }
+
+    private static CaptureGeometry parseSize(String value) {
+        try { return CaptureGeometry.parse(value); }
+        catch (IOException ignored) { return null; }
     }
 
     private static boolean sameContext(Map<String,String> first, Map<String,String> second) {

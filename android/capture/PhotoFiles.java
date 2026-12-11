@@ -27,8 +27,8 @@ final class PhotoFiles {
     private File predictedFile;
     private long predictedLookupAt=-1;
     private String predictionNote="none";
-    private CaptureGeometry geometry;
-    synchronized void expect(CaptureGeometry value){geometry=value;}
+    private volatile CaptureGeometry[] geometries=new CaptureGeometry[0];
+    void expect(CaptureGeometry... values){geometries=values;}
     PhotoFiles(File sd) throws IOException {
         this(sd,Format.JPEG);
     }
@@ -276,24 +276,39 @@ final class PhotoFiles {
         return expectedHeader(file)&&completeStructure(file);
     }
     boolean completeStructure(File file)throws IOException{return format==Format.JPEG?completeJpeg(file):ArwFile.completeA6300(file);}
-    boolean expectedHeader(File file)throws IOException{return format!=Format.JPEG||geometry==null||jpegHeader(file,geometry.width,geometry.height);}
+    boolean expectedHeader(File file)throws IOException{
+        return format!=Format.JPEG||geometries.length==0||expectedGeometry(jpegGeometry(file));
+    }
+    boolean expectedGeometry(CaptureGeometry actual){
+        CaptureGeometry[] expected=geometries;
+        if(format!=Format.JPEG||expected.length==0)return true;
+        for(CaptureGeometry geometry:expected)if(geometry!=null&&geometry.same(actual))return true;
+        return false;
+    }
+    CaptureGeometry savedGeometry(File file)throws IOException{return format==Format.JPEG?jpegGeometry(file):null;}
     // Fast structural check after Sony's completed-store event. Full entropy/EOI
     // validation can follow first-frame display without stalling the pipeline.
     static boolean jpegHeader(File file,int width,int height)throws IOException{
+        CaptureGeometry actual=jpegGeometry(file);
+        return actual!=null&&actual.width==width&&actual.height==height;
+    }
+    private static CaptureGeometry jpegGeometry(File file)throws IOException{
         HeaderReader in=new HeaderReader(file);try{
-            long size=in.length();if(size<4||in.readUnsignedShort()!=0xffd8)return false;
+            long size=in.length();if(size<4||in.readUnsignedShort()!=0xffd8)return null;
             while(in.getFilePointer()<Math.min(size,1024*1024)){
-                if(in.read()!=255)return false;int marker;do{marker=in.read();}while(marker==255);
-                if(marker<0||marker==0||marker==216||marker==217||marker==218)return false;
-                int bytes=in.readUnsignedShort();if(bytes<2||in.getFilePointer()+bytes-2>size)return false;
+                if(in.read()!=255)return null;int marker;do{marker=in.read();}while(marker==255);
+                if(marker<0||marker==0||marker==216||marker==217||marker==218)return null;
+                int bytes=in.readUnsignedShort();if(bytes<2||in.getFilePointer()+bytes-2>size)return null;
                 if(marker==192||marker==194){
-                    if(bytes!=17)return false;
-                    return in.read()==8&&in.readUnsignedShort()==height&&in.readUnsignedShort()==width&&in.read()==3;
+                    if(bytes!=17)return null;
+                    if(in.read()!=8)return null;
+                    int height=in.readUnsignedShort(),width=in.readUnsignedShort();
+                    return in.read()==3?new CaptureGeometry(width,height):null;
                 }
                 in.seek(in.getFilePointer()+bytes-2);
             }
-            return false;
-        }catch(EOFException e){return false;}finally{in.close();}
+            return null;
+        }catch(EOFException e){return null;}catch(IllegalArgumentException e){return null;}finally{in.close();}
     }
     // Sony routes SD operations through its filesystem service. Reading each
     // marker byte separately adds many remote calls to every saved-photo check.

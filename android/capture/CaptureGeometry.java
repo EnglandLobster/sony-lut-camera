@@ -24,16 +24,30 @@ final class CaptureGeometry {
         for(String value:candidates.split(",")){
             CaptureGeometry candidate=parse(value.trim());long area=(long)candidate.width*candidate.height;
             // Full-size only. Do not silently use a cropped ratio or a small JPEG.
-            boolean nativeRatio=nearRatio(candidate,3,2)||nearRatio(candidate,4,3);
+            boolean nativeRatio=candidate.nearRatio(3,2)||candidate.nearRatio(4,3);
             if(!nativeRatio||area<pixels*900000L||area>pixels*1100000L)continue;
             if(best==null||area>(long)best.width*best.height)best=candidate;
         }
         if(best==null)throw new IOException("picture-size: full sensor geometry unavailable for "+pixels+"MP");
         return best;
     }
-    private static boolean nearRatio(CaptureGeometry value,int numerator,int denominator){
-        return Math.abs((long)value.width*denominator-(long)value.height*numerator)*100<=(long)value.height*numerator*2;
+    boolean nearRatio(int numerator,int denominator){
+        return Math.abs((long)width*denominator-(long)height*numerator)*100<=(long)height*numerator*2;
     }
+    boolean fits(CaptureGeometry bounds){
+        return bounds!=null&&width<=bounds.width&&height<=bounds.height;
+    }
+    boolean listed(String values){
+        if(values==null)return false;
+        String dimensions=toString();
+        for(String value:values.split(","))if(dimensions.equals(value.trim()))return true;
+        return false;
+    }
+    boolean withinSensor(CaptureGeometry maximum,String advertised){
+        return fits(maximum)||(maximum!=null&&area()<=maximum.area()&&listed(advertised));
+    }
+    int area(){return width*height;}
+    float aspect(){return (float)width/height;}
     void verify(int width,int height)throws IOException{
         if(this.width!=width||this.height!=height)throw new IOException("capture geometry changed: expected="+this+" actual="+width+"x"+height);
     }
@@ -57,8 +71,24 @@ final class CaptureGeometry {
             throw new IOException("capture geometry changed: expected="+this+" actual="+width+"x"+height);
         return crop;
     }
+    /** Match the negotiated dimensions or a bounded crop/native output. The latter
+     * can occur when Sony applies the requested size at JPEG encode time. */
+    CaptureGeometry developed(int width,int height,CaptureGeometry nativeMaximum,String advertised,String apsc)throws IOException{
+        if(this.width==width&&this.height==height)return this;
+        final CaptureGeometry actual;
+        try{actual=new CaptureGeometry(width,height);}
+        catch(IllegalArgumentException error){throw new IOException("invalid developed geometry",error);}
+        if(actual.withinSensor(nativeMaximum,advertised)){
+            if(actual.same(nativeMaximum))return actual;
+            boolean sameAspect=PhotoFormat.aspectOf(this)!=null&&PhotoFormat.aspectOf(this).equals(PhotoFormat.aspectOf(actual));
+            boolean crop="on".equals(apsc)||"auto".equals(apsc)||apsc==null;
+            if(crop&&sameAspect&&width<=this.width&&height<=this.height)return actual;
+            if(actual.listed(advertised))return actual;
+        }
+        throw new IOException("capture geometry changed: expected="+this+" actual="+actual+" sensor_max="+nativeMaximum);
+    }
     boolean same(CaptureGeometry other){return other!=null&&other.width==width&&other.height==height;}
-    int reviewWidth(){return Math.max(1,Math.min(750,500*width/height));}
+    int reviewWidth(){return Math.max(1,Math.min(width,Math.min(750,500*width/height)));}
     int reviewHeight(){return Math.max(1,reviewWidth()*height/width);}
     public String toString(){return width+"x"+height;}
 }

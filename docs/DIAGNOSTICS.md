@@ -18,6 +18,7 @@
 - 每个进程的随机会话号、启动标识、时间与单调时钟。相机日期未设置时按同一启动内的 uptime 排序。
 - 菜单与生命周期、所选 LUT 的内容摘要和阶数、拟合、相机打开、参数能力、HDR/格式/画质/尺寸、预览与内存布局。
 - 拍摄、显影、完整 LUT 计算、保存通知、下一张待拍、参数恢复、正常退出。
+- 每张照片的 `photo_format` 记录请求值和读回的逻辑尺寸、比例、数字尺寸、JPEG 档和 APS-C 模式。`image` 记录 Sony 显影输出、画布和偏移。`original_saved`／`graded_saved` 记录 JPEG SOF 尺寸和字节数。排队写入的回执通过 `shot_of_file` 对应原来的快门。对比读回、显影有效区和 JPEG SOF，能判断缩小发生在 LUT 前还是编码时。
 - 拍摄页和相册的界面动效：每次会话结束一条 `ui_motion`（`screen=capture|gallery`，按 enter／move／cursor／toggle 给出 `runs`、`frames`、动画帧 `avg_ms`／`max_ms`，另有最慢的整屏重画 `full_redraw_max_ms` 和 `degraded`）；动效因机身太慢被自动停用时立即记一条 `ui_motion_degraded`。只有播过动画才记。
 - Sony 拍摄控制能力：`controls_ready` 带 `mode_switch_positions=`（数组、`null` 或 `error`）、`ev_dial=`（620 的 `valid:<值>,status:<原始值>` 或 `error`）、`key_logic=` 和 `focus_hold_api=`（反射可用性）。会话内确认实体模式转盘时记 `physical_dial_detected`。
 - 电动变焦（取景页）：`controls_ready` 带 `zoom_lever=`（Sony `device.zoom.lever`，读不到为 null）、`max_zoom_speed=`、`power_zoom=`（应用是否接管变焦拨杆）、`ring_owned=`（镜头环是否交给相机）；接管时记 `zoom_lever`／`zoom_stop`（`held_ms`、`why`）、`zoom_stop_failed`、`zoom_error`、`zoom_ignored`，变焦前写入还在等待的列表值时记 `control_write … before=zoom`。焦距条记 `zoom_crop`（型号与换算系数）、`zoom_supported`（`focal_notify`、`lens_info`）、`zoom_lens`（`wide`／`tele`，相机原始单位 0.1 mm）、`zoom_focal`（首个值和新的最小／最大值）、`zoom_listener`。

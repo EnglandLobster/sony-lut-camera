@@ -147,8 +147,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }};
     private CaptureSetup captureSetup;
     private CaptureGeometry captureGeometry=new CaptureGeometry(6000,4000);
-    // Picture-size stays captureGeometry; a shot in APS-C crop develops smaller.
-    private CaptureGeometry developedGeometry;private String advertisedSizes;
+    private CaptureGeometry sensorMaximum, developedGeometry, logicalOutputSize, reviewGeometry;
+    private String advertisedSizes, captureApsc;
+    private String formatReadback="", formatMatches="", formatTag="";
     private CaptureMemoryMap.Selection captureMap;
     private boolean originalColorOnly;
     private final CaptureSurfaceGate surfaceGate=new CaptureSurfaceGate();
@@ -251,9 +252,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     /** The LUT was already applied in place when the failure records were stored. */
     private volatile boolean failureRecordsGraded;
     private static final class QueuedShot {
-        final long shot;final LutLibrary.Entry lut;volatile long token; // token: diagnostics only
+        final long shot,pressedAt;final LutLibrary.Entry lut;volatile long token; // token: diagnostics only
         volatile File file;volatile boolean failed,handedOff;long display=-1,ready=-1;boolean recorded;
-        QueuedShot(long shot,LutLibrary.Entry lut){this.shot=shot;this.lut=lut;}
+        QueuedShot(long shot,long pressedAt,LutLibrary.Entry lut){this.shot=shot;this.pressedAt=pressedAt;this.lut=lut;}
     }
     /** The released shot whose store is unconfirmed or whose record is unwritten. */
     private volatile QueuedShot queued;
@@ -364,6 +365,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private final class ReviewView extends SonyReviewView {
         ReviewView(){super(PreJpegProbeActivity.this);}
         @Override protected void pixelAspectChanged(float value){if(productHud!=null){productHud.pixelAspect=value;productHud.update();}if(gallery!=null)gallery.pixelAspect(value);}
+        @Override protected boolean tracksVideoRect(){return productUi();}
+        @Override protected void videoRectChanged(int left,int top,int right,int bottom){
+            if(productHud!=null)productHud.videoRect(left,top,right,bottom);
+        }
         @Override protected void displayFailed(Exception e){failure("display_geometry",e);}
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
@@ -712,9 +717,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // Start EE after listener registration so its readiness event is not
             // lost during open(). Retain the user's existing shooting settings.
             event("camera_api_lookup","CameraEx.OpenOptions");
-            Class<?> openType=Class.forName("com.sony.scalar.hardware.CameraEx$OpenOptions");Object options=openType.newInstance();
-            openType.getMethod("setPreview",boolean.class).invoke(options,false);
-            event("camera_open_begin","preview=false inherit_setting=default");cameraEx=cameraType.getMethod("open",int.class,openType).invoke(null,0,options);
+            event("camera_open_begin","preview=false inherit_setting=default");
+            cameraEx=CameraExposureDriver.openWithoutPreview(cameraType);
             camera=(Camera)cameraType.getMethod("getNormalCamera").invoke(cameraEx);Camera.Parameters p=camera.getParameters();Camera.Size size=p.getPictureSize();
             if(productUi())initialCaptureSettings=new CameraExposureDriver(camera).read();
             event("camera_parameters","drive="+p.get("drive-mode")+" storage="+p.get("storage-fmt")+" hdr="+p.get("hdr-mode")+" effect="+p.get("picture-effect")+" scene="+p.get("scene-mode")+" jpeg_quality="+p.get("jpeg-quality")+" size="+(size==null?"null":size.width+"x"+size.height)
@@ -724,11 +728,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("camera_capabilities","drive="+p.get("drive-mode-values")+" sizes="+p.get("picture-size-values")
                 +" quality="+p.get("jpeg-quality-values")+" matrix="+p.get("rgb-matrix-supported")+" gamma="+p.get("extended-gamma-table-supported")+" apsc="+apscParameters(p));
             if(productUi()){
-                captureGeometry=CaptureGeometry.select(p.get("picture-size-values"),size==null?null:size.width+"x"+size.height,
-                    captureMap.entry.memory,captureMap.entry.pixels);
-                event("capture_settings_begin","single/jpeg/"+captureGeometry);
+                PhotoFormat advertised=new PhotoFormat(initialCaptureSettings,null);
+                sensorMaximum=advertised.nativeMaximum;
+                if(sensorMaximum==null||sensorMaximum.area()>captureMap.entry.pixels*1100000L)
+                    throw new IOException("picture-size: invalid sensor maximum "+sensorMaximum);
+                event("capture_settings_begin","single/jpeg sensor_max="+sensorMaximum);
                 openCaptureSetup(true);
-                p=camera.getParameters();size=p.getPictureSize();event("capture_settings_ready","single/jpeg/"+captureGeometry);
+                captureGeometry=captureSetup.target();
+                p=camera.getParameters();size=p.getPictureSize();
+                event("capture_settings_ready","single/jpeg/"+captureGeometry+" requested {"+captureSetup.requestedFormat()+"} readback {"
+                    +PhotoFormat.describe(CameraExposureDriver.snapshot(p))+"}");
             }
             if(!"single".equals(p.get("drive-mode"))||!"jpeg".equals(p.get("storage-fmt")))throw new IOException("probe requires existing single/JPEG settings");
             if(size==null)throw new IOException("picture-size unavailable");
@@ -736,8 +745,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             advertisedSizes=p.get("picture-size-values");developedGeometry=captureGeometry;
             if(photoFiles!=null)photoFiles.expect(captureGeometry);
             if(lutSession()&&!initOnly){
-                lutReview=Bitmap.createBitmap(captureGeometry.reviewWidth(),captureGeometry.reviewHeight(),Bitmap.Config.ARGB_8888);
-                if(sourceReferenceEnabled||productUi())sourceReference=Bitmap.createBitmap(captureGeometry.reviewWidth(),captureGeometry.reviewHeight(),Bitmap.Config.ARGB_8888);
+                prepareReviewBuffers(captureGeometry);
                 event("review_buffers_ready","geometry="+captureGeometry+" review="+captureGeometry.reviewWidth()+"x"+captureGeometry.reviewHeight());
             }
             if(productUi()&&automaticProfile!=null&&(!"true".equals(p.get("rgb-matrix-supported"))||!"true".equals(p.get("extended-gamma-table-supported")))){
@@ -836,7 +844,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             memory.getString("capture_native",null),memory.getString("capture_left",null),
             memory.getString("capture_requested",null),memory.getString("capture_jpeg_original",null));
         if(pending!=null)event("capture_settings_recovery","checking native format and JPEG readback");
-        captureSetup=new CaptureSetup(new CameraExposureDriver(camera),captureGeometry,journal);
+        PhotoFormat.Choice preference=product?new PhotoFormat.Choice(getIntent().getStringExtra(PhotoFormat.ASPECT),
+            getIntent().getStringExtra(PhotoFormat.SIZE),getIntent().getStringExtra(PhotoFormat.QUALITY)):null;
+        captureSetup=new CaptureSetup(new CameraExposureDriver(camera),product?sensorMaximum:captureGeometry,journal,preference);
         captureSetup.open(product,pending);
         if(captureSetup.recoveryIssue()!=null)event("capture_settings_recovery_deferred",captureSetup.recoveryIssue());
     }
@@ -844,14 +854,51 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void observeCaptureQuality(String stage,Map<String,String> parameters)throws Exception{
         if(captureQuality==null)return;
         captureQuality=captureSetup.observeQuality(parameters);
+        if(productUi())updateFormatReadback(parameters,captureSetup.target());
         event(stage,captureQuality.detail());
     }
 
+    private void updateFormatReadback(Map<String,String> parameters,CaptureGeometry target){
+        captureGeometry=target;
+        captureApsc=parameters.get(PhotoFormat.APS_C);
+        advertisedSizes=parameters.get("picture-size-values");
+        CaptureGeometry logical=PhotoFormat.readbackDimensions(parameters);
+        logicalOutputSize=logical!=null&&logical.withinSensor(sensorMaximum,advertisedSizes)?logical:null;
+        if(logicalOutputSize!=null&&!logicalOutputSize.listed(advertisedSizes))
+            advertisedSizes=advertisedSizes==null?logicalOutputSize.toString():advertisedSizes+","+logicalOutputSize;
+        formatReadback=PhotoFormat.describe(parameters);
+        formatMatches=captureSetup.formatMatch(parameters)+" logical_picture_size="+logicalOutputSize;
+        CaptureGeometry framing=logicalOutputSize==null?target:logicalOutputSize;
+        formatTag=captureSetup.formatTag(parameters,framing);
+        if(productHud!=null)productHud.captureAspect=framing.aspect();
+    }
+
+    private void prepareReviewBuffers(CaptureGeometry geometry){
+        if(geometry.same(reviewGeometry))return;
+        if(reviewGeometry!=null&&geometry.reviewWidth()==reviewGeometry.reviewWidth()
+                &&geometry.reviewHeight()==reviewGeometry.reviewHeight())return;
+        Bitmap graded=Bitmap.createBitmap(geometry.reviewWidth(),geometry.reviewHeight(),Bitmap.Config.ARGB_8888);
+        Bitmap original=null;
+        try{
+            if(sourceReferenceEnabled||productUi())
+                original=Bitmap.createBitmap(geometry.reviewWidth(),geometry.reviewHeight(),Bitmap.Config.ARGB_8888);
+        }catch(OutOfMemoryError error){graded.recycle();throw error;}
+        final Bitmap oldGraded=lutReview,oldSource=sourceReference;
+        lutReview=graded;sourceReference=original;reviewGeometry=geometry;
+        if(oldGraded!=null||oldSource!=null)ui.post(new Runnable(){public void run(){
+            DevelopingPreview.recycle(oldGraded);DevelopingPreview.recycle(oldSource);
+        }});
+    }
+
     private String captureQualityDisplay(){
-        return captureQuality==null?"JPEG 跟随相机":captureQuality.display();
+        if(captureQuality==null)return "JPEG 跟随相机";
+        return formatTag.isEmpty()?captureQuality.display():formatTag+" · JPEG "+CaptureJpegQuality.label(captureQuality.actual);
     }
     private void onPreviewStarted(){
         event("preview_started","state="+gate.state());
+        if(productUi()&&review!=null)ui.post(new Runnable(){public void run(){
+            if(!closed)review.refreshVideoRect();
+        }});
         if(autoPreview!=null&&autoPreview.state()==AutoPreviewGate.State.WAITING){
             ui.post(new Runnable(){public void run(){if(active&&!closed)autoPreview.previewReady();}});return;
         }
@@ -1076,11 +1123,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(closed||cameraEx!=owner)return;
                 if(failureRecords){event("failure_record_receipt","receipt_id="+receiptId+" file="+file);return;}
                 if(storeTest!=null){event("named_receipt_ignored","store_test="+storeTest+" file="+file);return;}
-                final long shot=gate.shot(),at=SystemClock.elapsedRealtime();
+                final QueuedShot queuedFile=queuedStores?queued:null;
+                final long shot=queuedFile==null?gate.shot():queuedFile.shot,at=SystemClock.elapsedRealtime();
+                final long pressed=queuedFile==null?pressAt:queuedFile.pressedAt;
                 final long token=storeCompletion==null?0:storeCompletion.token();
                 storeObserver.post(new Runnable(){public void run(){
                     if(closed||(!queuedStores&&shot!=gate.shot())){event("stale_store_ignored","event_shot="+shot+" file="+file);return;}
-                    event("stored_notification","receipt_id="+receiptId+" dir="+directory+" file="+file+" token="+token+" state="+gate.state());
+                    event("stored_notification","receipt_id="+receiptId+" dir="+directory+" file="+file+" token="+token+" state="+gate.state()
+                        +" shot_of_file="+shot+" from_press_ms="+(at-pressed));
                     try{if(photoFiles.knownStore(directory,file)){event("duplicate_store_ignored","file="+file);return;}}
                     catch(IOException e){failure("store_path",e);return;}
                     if(storeCompletion!=null){
@@ -1112,6 +1162,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         final long token;
         try{
             if(recoveryFence!=null)recoveryFence.acquire();
+            // Snapshot only at submission. The next shot can develop while
+            // this store is pending, but cannot replace its expected sizes.
+            if(productUi()&&photoFiles!=null)photoFiles.expect(developedGeometry,captureGeometry,logicalOutputSize);
             storeCallStage="index_snapshot";
             ui.post(new Runnable(){public void run(){ui.removeCallbacks(storeWatchdog);ui.postDelayed(storeWatchdog,1000);}});
             token=storeCompletion==null?0:paired()&&(originalFile!=null||originalHandedOff)&&gate.state()==PreJpegGate.State.SAVING
@@ -1163,7 +1216,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     File file=receipt.file;
                     event(receipt.recovered?"store_recovered":"store_confirmed","file="+file+" token="+token+" recovered="+receipt.recovered+" confirmation="+(receipt.predicted?"dcf_prediction":receipt.recovered?"index_recovery":"named_receipt")+" "+storeCompletion.diagnostics());
                     long confirmedAt=SystemClock.elapsedRealtime();
-                    if(lutSession())verifyPairStore(file,confirmedAt);
+                    if(lutSession())verifyPairStore(file,confirmedAt,receipt.geometry);
                     else verifyStored("DCIM/"+file.getParentFile().getName()+"/",file.getName(),confirmedAt);
                 }});return;
             }
@@ -1174,7 +1227,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             work.post(new Runnable(){public void run(){
                 photoFiles.accepted(error.file);
                 if(gate.state()==PreJpegGate.State.ORIGINAL_SAVING)originalFile=error.file;
-                event("store_confirmed_invalid","file preserved; no further store");
+                event("store_confirmed_invalid","file="+error.file+" sof="+error.geometry+" bytes="+error.file.length());
                 failure("stored_geometry",error);
                 if(!active)ui.post(new Runnable(){public void run(){close();}});
             }});return;
@@ -1290,6 +1343,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // arm still enforces the original-colour preview barrier.
             if(gate.state()==PreJpegGate.State.READY)arm("raw_callback_without_shutter_notice");
             gate.raw();rawAt=SystemClock.elapsedRealtime();event("raw_received","from_press_ms="+(rawAt-pressAt));workerActive=true;
+            if(productUi()){
+                try{
+                    Map<String,String> parameters=new CameraExposureDriver(camera).read();
+                    CaptureGeometry target=CaptureGeometry.parse(parameters.get(PhotoFormat.PICTURE));
+                    if(target.withinSensor(sensorMaximum,parameters.get("picture-size-values")))
+                        updateFormatReadback(parameters,target);
+                    else event("photo_format_readback_unavailable","out_of_bounds="+target);
+                }catch(Exception error){event("photo_format_readback_unavailable",error.toString());}
+                event("photo_format","requested {"+captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
+            }
             processing(develops()?CaptureProgress.Stage.DEVELOP:CaptureProgress.Stage.SAVE,develops()?"正在显影":"正在保存原片");
             // RAW delivery confirms exposure is complete. Follow Sony's
             // progress-layout protocol: draw first, restore graphics 300ms later.
@@ -1354,16 +1417,19 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 int format=((Integer)imageType.getMethod("getImageFormat").invoke(image)).intValue();
                 event("image","width="+w+" height="+h+" format="+format+" "+Native.deviceInfo(image));
                 if(failAfterDevelop)throw new IOException("store_test=fail_after_develop: forced failure after develop");
-                CaptureGeometry developed=captureGeometry.developed(w,h,advertisedSizes);
-                if(!developed.same(developedGeometry)){
-                    // Saved JPEGs are checked against what was developed.
-                    event("developed_geometry","requested="+captureGeometry+" developed="+developed+(developed==captureGeometry?"":" crop=true"));
-                    developedGeometry=developed;if(photoFiles!=null)photoFiles.expect(developed);
-                }
                 if(format!=0)throw new IOException("unexpected developed image format");
+                Native.deviceValidateUyvy(image,w,h);
+                CaptureGeometry developed=productUi()
+                    ?captureGeometry.developed(w,h,sensorMaximum,advertisedSizes,captureApsc)
+                    :captureGeometry.developed(w,h,advertisedSizes);
+                developedGeometry=developed;
+                event("developed_geometry","requested="+captureGeometry+" developed="+developed
+                    +" matches_readback="+developed.same(captureGeometry));
+                if(lutSession())prepareReviewBuffers(developed);
+                if(!productUi()&&photoFiles!=null)photoFiles.expect(developed);
                 if(sourceReference!=null){
                     long referenceAt=SystemClock.elapsedRealtime();Native.devicePreview(image,sourceReference);
-                    event("source_reference_snapshot","ms="+(SystemClock.elapsedRealtime()-referenceAt)+" source=developed_before_original_store sample="+captureGeometry.reviewWidth()+"x"+captureGeometry.reviewHeight());
+                    event("source_reference_snapshot","ms="+(SystemClock.elapsedRealtime()-referenceAt)+" source=developed_before_original_store sample="+sourceReference.getWidth()+"x"+sourceReference.getHeight());
                     publishDevelopPreview(false);
                 }
                 if(paired()){
@@ -1381,7 +1447,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     gate.saving();storeAt=SystemClock.elapsedRealtime();imageTransferred=true;
                     processing(CaptureProgress.Stage.SAVE,rawPaired()?"正在保存成片与 RAW":"正在保存成片");
                     event("store_begin","type=YC role=graded release_source=true original=skipped raw_file_store="+rawPaired()+" queued="+queuedStores);
-                    QueuedShot q=queuedStores?new QueuedShot(gate.shot(),selectedLut):null;
+                    QueuedShot q=queuedStores?new QueuedShot(gate.shot(),pressAt,selectedLut):null;
                     if(q!=null)synchronized(storeTurn){queued=q;}
                     try{storeToCamera(imageType,image,true);}
                     catch(Exception error){if(q!=null)synchronized(storeTurn){if(queued==q)queued=null;}throw error;}
@@ -1461,7 +1527,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // shot's; its token may not be copied yet when the receipt is quick.
         if(q==null||q.file!=null){event("queued_receipt_unmatched","file="+file+" token="+token);return;}
         synchronized(storeTurn){q.file=file;storeTurn.notifyAll();}
-        event("graded_saved","file="+file+" bytes="+file.length()+" queued=true shot_of_file="+q.shot+" current_shot="+gate.shot());
+        event("graded_saved","file="+file+" sof="+receipt.geometry+" bytes="+file.length()+" queued=true shot_of_file="+q.shot+" current_shot="+gate.shot());
         ui.post(new Runnable(){public void run(){
             writingChanged();recordQueued(q,false);
             if(!active||destroyed){close();return;}
@@ -1492,7 +1558,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         event("store_handed_off","role="+(gate.state()==PreJpegGate.State.ORIGINAL_SAVING?"original":"graded")+" token="+token+" "+storeCompletion.diagnostics());
         work.post(new Runnable(){public void run(){
             if(closed||shot!=gate.shot())return;
-            verifyPairStore(null,SystemClock.elapsedRealtime());
+            verifyPairStore(null,SystemClock.elapsedRealtime(),null);
         }});
     }
     /** UI thread. A record needs the confirmed file and the shot's timing; a
@@ -1517,11 +1583,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         finish();
     }
     /** A confirmed file, or null for a store handed off unconfirmed (legacy). */
-    private void verifyPairStore(File file,long confirmedAt){workerActive=true;try{
+    private void verifyPairStore(File file,long confirmedAt,CaptureGeometry savedGeometry){workerActive=true;try{
         boolean original=gate.state()==PreJpegGate.State.ORIGINAL_SAVING;
         if(!original&&gate.state()!=PreJpegGate.State.SAVING)throw new IOException("unexpected pair store in "+gate.state());
         if(file!=null)photoFiles.accepted(file);
-        event(original?"original_saved":"graded_saved","file="+(file==null?"none handed_off=true":file+" bytes="+file.length())+" from_press_ms="+(confirmedAt-pressAt)+" store_ms="+(confirmedAt-storeAt));
+        event(original?"original_saved":"graded_saved","file="+(file==null?"none handed_off=true":file+" sof="+savedGeometry+" bytes="+file.length())+" from_press_ms="+(confirmedAt-pressAt)+" store_ms="+(confirmedAt-storeAt));
         if(original){
             originalFile=file;originalHandedOff=file==null;gate.originalSaved();
             // RECORD_COUNT=2 was declared before exposure. Even a MENU/stop
@@ -1566,6 +1632,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void publishDevelopPreview(final boolean graded){
         if(!developEnabledThisShot)return;
         final long shot=gate.shot();long start=SystemClock.elapsedRealtime();
+        final float aspect=developedGeometry.aspect();
         DevelopingPreview.Source ownedSource=null;Bitmap ownedBitmap=null;boolean posted=false;
         try{
             if(graded)ownedBitmap=DevelopingPreview.thumbnail(lutReview);
@@ -1575,6 +1642,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(!active||destroyed||closed||shot!=gate.shot()||productHud==null){
                     if(source!=null)source.release();DevelopingPreview.recycle(bitmap);return;
                 }
+                productHud.developedAspect=aspect;
                 if(graded)productHud.gradedDeveloping(shot,bitmap);else productHud.sourceDeveloping(shot,source);
             }});
             event("develop_preview_copy","role="+(graded?"graded":"source")+" ms="+(SystemClock.elapsedRealtime()-start)+" posted="+posted);
