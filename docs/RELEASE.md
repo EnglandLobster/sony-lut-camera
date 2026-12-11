@@ -1,3 +1,18 @@
+# v0.12.3-beta.6 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.6/SonyLutCamera-v0.12.3-beta.6.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.6) · [安装教程](USER_GUIDE.md)
+
+code149。最新正式版为 v0.12.2。
+
+- **原色取景，半按直接对焦。** 拍摄页改用相机原色，进取景无需等 LUT 拟合，半按时色彩保持一致，省去旧版约 0.5 秒的额外对焦起步等待。安装包也更小。LUT 库首页仍可看参考图，拍后照常显影、回看和浏览相册。
+- **对焦框更清楚，操作更直接。** 「中间」和「自由点」待机常驻白框，半按合焦变绿，支持 16:9、网格和纯净画面。对焦区域按镜头传感器自动分组，修复部分机身切换「广域／区」时被相机拒绝的问题。多拨轮机身在自由点下按中央 OK 键即可移动对焦点，操作和索尼「对焦标准」一致，半按即保存并对焦。
+- **曝光补偿更顺手。** P／A／S 和 M＋ISO AUTO 下，按 ↓ 或 Fn 就选中拍摄设置首行「曝光补偿」。拨轮即时更新读数，连转后合并写入相机，仍支持带刻度的实体 EV 转盘。
+- 包含 beta.1–beta.5 的全部更新。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留导入的 LUT 和照片。
+
+机主已在 A7R II 试用功能分支 `700c2cea` 并批准发布。
+
+## 历史发行记录
+
 # v0.12.3-beta.5 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.5/SonyLutCamera-v0.12.3-beta.5.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.5) · [安装教程](USER_GUIDE.md)
@@ -8,8 +23,6 @@ code148。最新正式版为 v0.12.2。
 - 包含 beta.1–beta.4 的照片规格（画幅比例、L／M／S 像素、JPEG 画质，相机硬件可在调色前缩放）、自定义白平衡色温（K 值）、实体 EV 转盘、`Fn` 快捷设置，以及 LUT 导入、预览和相册提速。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
 
 机主已在 A7R II 试用这次优化，并确认返回手感满意。
-
-## 历史发行记录
 
 # v0.12.3-beta.4 测试包
 
