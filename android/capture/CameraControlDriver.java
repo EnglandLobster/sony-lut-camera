@@ -7,9 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** CameraEx-backed exposure and focus primitives. All calls run on the UI
- * thread that owns the preview session, so a full-parameter write can never
- * interleave with a preview matrix write. Exact values are verified by the
- * pure session classes; this driver only chooses Sony's write path. */
+ * thread that owns the capture session. The pure session classes verify
+ * resulting values; this driver chooses Sony's write path. */
 final class CameraControlDriver implements ManualExposure.Driver,FocusControls.Driver,WhiteBalanceShift.Driver,WhiteBalanceKelvin.Driver,ExposureOptions.Driver,ExposureOptions.BatchedRestore,CaptureBaseLook.Driver {
     private final Object cameraEx;
     private final Camera camera;
@@ -74,28 +73,7 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
             m.getClass().getMethod("setISOSensitivity",int.class).invoke(m,Integer.valueOf(iso));
         }});
     }
-    /** The PMCA modifier getters expose the same firmware keys on bodies
-     * whose flatten() output omits one of them. No probe performs a write. */
-    public Map<String,String> readKelvin(){
-        Map<String,String> values=read();
-        if(!WhiteBalanceKelvin.advertised(values))return values;
-        if(WhiteBalanceKelvin.probe(values)!=null&&WhiteBalanceKelvin.number(values.get(WhiteBalanceKelvin.KEY))>0)return values;
-        try{
-            Object modifier=cameraEx.getClass().getMethod("createParametersModifier",Camera.Parameters.class)
-                .invoke(cameraEx,camera.getParameters());
-            readTemperature(modifier,values,WhiteBalanceKelvin.MIN,"getMinColorTemperatureForWhiteBalance");
-            readTemperature(modifier,values,WhiteBalanceKelvin.MAX,"getMaxColorTemperatureForWhiteBalance");
-            readTemperature(modifier,values,WhiteBalanceKelvin.KEY,"getColorTemperatureForWhiteBalance");
-        }catch(Exception ignored){/* Raw keys are sufficient on other bodies. */}
-        return values;
-    }
-    private static void readTemperature(Object modifier,Map<String,String> values,String key,String getter){
-        if(WhiteBalanceKelvin.number(values.get(key))>0)return;
-        try{
-            int value=((Number)modifier.getClass().getMethod(getter).invoke(modifier)).intValue();
-            if(value>0)values.put(key,Integer.toString(value));
-        }catch(Exception ignored){/* An absent getter contributes no capability. */}
-    }
+    public Map<String,String> readKelvin(){return read();}
 
     public Map<String,String> setWhiteBalanceKelvin(final int kelvin,final Map<String,String> desired)throws Exception{
         return writeTemperature(kelvin,desired.get(WhiteBalanceShift.LB),desired.get(WhiteBalanceShift.CC));
@@ -244,8 +222,8 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
      * empty-parameter keys were mostly refused, and with setFocusAreaMode in
      * the same write the point jumped to -1000,-1000. */
     public void setFocusArea(final String area,final int x,final int y)throws Exception{
-        final boolean flex=FocusControls.FLEX.equals(area);
         Map<String,String> before=read();
+        final boolean flex=FocusTarget.flexible(area)&&before.get("focus-point-x")!=null&&before.get("focus-point-y")!=null;
         StringBuilder attempts=new StringBuilder();
         // The modifier path moved a flexible spot to -1000,-1000 on the
         // A6300; it is only tried for areas without a point.
@@ -255,7 +233,7 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
             // the point of the same write (A6300 2026-11-13); a second write
             // from inside flex-spot then takes the point.
             for(int pass=0;pass<2;pass++){
-                try{writeFocus(path,area,x,y);}
+                try{writeFocus(path,area,x,y,flex);}
                 catch(Exception e){
                     attempts.append(name).append('=').append(root(e)).append("; ");
                     android.util.Log.w("LutControls","focus_area_path_failed path="+name+" area="+area+" x="+x+" y="+y+" "+root(e));
@@ -275,8 +253,7 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
         }
         throw new IOException("focus area commit failed: "+area+" "+x+","+y+" "+attempts.toString().trim());
     }
-    private void writeFocus(int path,final String area,final int x,final int y)throws Exception{
-        final boolean flex=FocusControls.FLEX.equals(area);
+    private void writeFocus(int path,final String area,final int x,final int y,final boolean flex)throws Exception{
         if(path==0){
             Map<String,String> patch=new LinkedHashMap<String,String>();
             patch.put("focus-area-type",area);

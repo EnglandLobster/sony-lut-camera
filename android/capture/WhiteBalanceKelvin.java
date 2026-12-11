@@ -75,6 +75,7 @@ final class WhiteBalanceKelvin {
     boolean available(){return range!=null;}
     int value(){return wanted>0?wanted:original;}
     int actual(){return actual;}
+    int readout(){return available()&&range.contains(actual)?actual:0;}
     boolean changedNative(){return dirty;}
     void confirm()throws IOException{
         if(value()>0&&value()!=committed){
@@ -86,10 +87,10 @@ final class WhiteBalanceKelvin {
 
     private void log(String event,String detail){if(log!=null)log.log(event,detail);}
     private void observe(Map<String,String> now){
-        actual=number(now.get(KEY));
         String preset=now.get(WhiteBalanceShift.WB);
-        // Sony also reports a measured temperature in custom WB presets.
-        if(original>0||!range.contains(actual)||preset!=null&&preset.startsWith("custom"))return;
+        // A custom preset's measured temperature does not describe the Kelvin slot.
+        actual=preset!=null&&preset.startsWith("custom")?0:number(now.get(KEY));
+        if(original>0||!range.contains(actual))return;
         original=actual;
         if(pending!=null){
             int nativeValue=number(pending.original.get(KEY)),left=number(pending.left.get(KEY));
@@ -111,7 +112,7 @@ final class WhiteBalanceKelvin {
         if(!available()||!MODE.equals(preset))return;
         Map<String,String> before=driver.readKelvin();
         observe(before);
-        if(original>0&&actual!=value())write(value(),before,null,null,"follow");
+        if(original>0&&range.contains(actual)&&actual!=value())write(value(),before,null,null,"follow");
     }
     void set(int target)throws Exception{set(target,null,null);}
     void set(int target,WhiteBalanceShift shift,WhiteBalanceShift.Value pair)throws Exception{

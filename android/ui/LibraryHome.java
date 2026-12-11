@@ -14,18 +14,18 @@ import java.util.*;
  * enters capture with one press.
  *
  * → on the list opens the highlighted LUT's own actions in the right column
- * (ACTIONS: 收藏, 取景方式, 删除 for imported LUTs; owner 2026-12-02 after the
+ * (ACTIONS: 收藏, plus 删除 for imported LUTs; owner 2026-12-02 after the
  * A6300 test: per-LUT settings behind →, MENU only for app settings).
  * ↑↓ / dial pick an action, ● runs it, ← or MENU (BACK) return to the list. */
 final class LibraryHome {
     enum Pane {CATEGORIES,LIST,ACTIONS}
     /** Result of key(), dial() and the taps. MOVED: redraw and refresh the
      * reference photo; CAPTURE: start capture with highlighted(); FAVORITE,
-     * PREVIEW, DELETE: run that action on highlighted(). */
-    static final int NONE=0,MOVED=1,CAPTURE=2,FAVORITE=3,PREVIEW=4,DELETE=5;
+     * DELETE: run that action on highlighted(). */
+    static final int NONE=0,MOVED=1,CAPTURE=2,FAVORITE=3,DELETE=4;
     /** MENU on the home screen: app settings only, in this order (the
      * activity appends 测试连接 when the debug helper is installed). Per-LUT
-     * actions (收藏, 取景方式, 删除) are never here; they are behind →. */
+     * actions (收藏, 删除) are behind →. */
     static final String[] SETTINGS={"导入 LUT","应用内相册","保存方式","照片规格","拍摄底色","界面动效","导出诊断日志","使用说明","退出应用"};
     /** Visible rows: six LUTs, eight categories per page. */
     static final int LIST_ROWS=6,CATEGORY_ROWS=8;
@@ -58,7 +58,7 @@ final class LibraryHome {
         int at=indexOf(keepId);index=at>=0?at:UiList.clamp(index,shown.size());
         if(pane==Pane.ACTIONS){if(at<0)pane=Pane.LIST;else action=UiList.clamp(action,actions().size());}
     }
-    /** Built-in LUT ids: they keep 收藏 and 取景方式 but get no 删除. */
+    /** Built-in LUT ids have only the favourite action. */
     void fixed(Collection<String> ids){fixed.clear();fixed.addAll(ids);}
     /** Shows this LUT in the list: switches to 全部 when the current group
      * hides it, and focuses the list (after import, capture, gallery). */
@@ -92,11 +92,11 @@ final class LibraryHome {
     }
     private int openActions(){if(shown.isEmpty())return NONE;pane=Pane.ACTIONS;action=0;return MOVED;}
     private int run(){List<Integer> list=actions();return list.isEmpty()?NONE:list.get(UiList.clamp(action,list.size()));}
-    /** The highlighted LUT's actions, in display order: FAVORITE, PREVIEW,
-     * then DELETE unless it is a built-in. Empty when the list is empty. */
+    /** The highlighted LUT's actions, in display order: FAVORITE, then
+     * DELETE unless it is a built-in. Empty when the list is empty. */
     List<Integer> actions(){
         List<Integer> list=new ArrayList<Integer>();LutLibrary.Entry entry=highlighted();if(entry==null)return list;
-        list.add(FAVORITE);list.add(PREVIEW);if(!fixed.contains(entry.id))list.add(DELETE);return list;
+        list.add(FAVORITE);if(!fixed.contains(entry.id))list.add(DELETE);return list;
     }
     int action(){return UiList.clamp(action,actions().size());}
     /** Rotary input moves inside the focused pane like ↑↓. */
@@ -160,9 +160,9 @@ final class LibraryHome {
     static final class Layout {
         static final float SIDE=16,GAP=8,TOP=40,BOTTOM=442,CONTENT_TOP=48,
             ROW_HEIGHT=60,ROW_GAP=5,CATEGORY_HEIGHT=44,CATEGORY_GAP=4,CARD_HEIGHT=78,
-            ACTION_HEIGHT=44,ACTION_GAP=5,ACTION_ROWS=3,ACTION_TITLE=44;
+            ACTION_HEIGHT=44,ACTION_GAP=5,ACTION_ROWS=2,ACTION_TITLE=44;
         final float width,leftX,leftRight,listX,listRight,previewX,previewRight,previewBottom,cardTop,cardBottom;
-        /** LUT actions (right column, ACTIONS focus): compact photo, title, three action rows. */
+        /** LUT actions (right column, ACTIONS focus): compact photo, title, up to two action rows. */
         final float actionsTop,actionTitleTop,compactBottom;
         Layout(float width){
             this.width=width;

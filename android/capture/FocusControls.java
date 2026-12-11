@@ -19,17 +19,24 @@ final class FocusControls {
     }
     interface Log { void log(String name,String detail); }
     static final String FLEX="flex-spot";
-    static final int STEP=100,LIMIT=1000;
+    static final int STEP=100,LIMIT=FocusTarget.LIMIT;
 
     private final Driver driver;
     private final Log log;
+    private final FocusCameraInfo cameraInfo;
+    private final int aspect;
+    private int viewPattern;
+    private FocusCameraInfo.Areas queried,notified;
     private Map<String,String> original;
     private final List<String> areas=new ArrayList<String>();
-    private String area,face;
-    private boolean faceAvailable,pointAvailable,editing,restorePending;
+    private String area,face,editArea;
+    private boolean faceAvailable,hasPointCoordinates,editing,restorePending;
     private int x,y,editX,editY;
 
-    FocusControls(Driver driver,Log log){this.driver=driver;this.log=log;}
+    FocusControls(Driver driver,Log log){this(driver,log,null,-1,FocusTarget.NORMAL_VIEW);}
+    FocusControls(Driver driver,Log log,FocusCameraInfo cameraInfo,int aspect,int viewPattern){
+        this.driver=driver;this.log=log;this.cameraInfo=cameraInfo;this.aspect=aspect;this.viewPattern=viewPattern;
+    }
 
     static final class Memory {
         String area,face;int x=Integer.MIN_VALUE,y=Integer.MIN_VALUE;
@@ -59,31 +66,22 @@ final class FocusControls {
     }
     Memory memory(){
         Memory m=new Memory();m.area=area;m.face=faceAvailable?face:null;
-        if(pointAvailable){m.x=x;m.y=y;}
+        if(hasPointCoordinates){m.x=x;m.y=y;}
         return m;
     }
 
     static int clamp(int v){return Math.max(-LIMIT,Math.min(LIMIT,v));}
     private static int number(String v){try{return Integer.parseInt(v);}catch(RuntimeException e){return 0;}}
-    private static boolean userSelectable(String value){
-        return value.equals("multi")||value.equals("wide")||value.equals("zone")||value.equals("local")||value.equals("center")
-            ||value.equals(FLEX)||value.equals("flex-spot-s")||value.equals("flex-spot-m")||value.equals("flex-spot-l")
-            ||value.equals("expand-flex-spot")||value.equals("expanded-flex-spot");
-    }
-    /** Sony aliases that the native menu shows as one entry; the first is
-     * preferred unless the camera is currently on the other one. */
-    private static final String[][] ALIASES={{"wide","multi"},{"local","zone"}};
     private static List<String> values(String csv){
         List<String> out=new ArrayList<String>();
         if(csv!=null)for(String v:csv.split(",")){v=v.trim();if(v.length()>0&&!out.contains(v))out.add(v);}
         return out;
     }
-    private static List<String> areaValues(String csv,String current){
-        List<String> out=new ArrayList<String>();
-        for(String v:values(csv))if(userSelectable(v))out.add(v);
-        for(String[] alias:ALIASES)
-            if(out.contains(alias[0])&&out.contains(alias[1]))
-                out.remove(alias[1].equals(current)?alias[0]:alias[1]);
+    private static List<String> areaValues(String csv,boolean independentSensor){
+        List<String> advertised=values(csv),out=new ArrayList<String>();
+        String[] members=independentSensor?new String[]{"wide","spot","local"}:new String[]{"multi","center"};
+        for(String value:members)if(advertised.contains(value))out.add(value);
+        if(!independentSensor)for(String value:advertised)if(FocusTarget.flexible(value))out.add(value);
         return out;
     }
     private void log(String name,String detail){if(log!=null)log.log(name,detail);}
@@ -101,9 +99,9 @@ final class FocusControls {
         if(!adopted.isEmpty())log("focus_native_recovered",adopted.toString());
         original=saved;restorePending=!adopted.isEmpty();
         area=p.get("focus-area-type");
-        areas.clear();areas.addAll(areaValues(p.get("focus-area-type-values"),area));
-        if(area!=null&&!areas.contains(area))areas.add(0,area);
-        pointAvailable=areas.contains(FLEX)&&p.get("focus-point-x")!=null&&p.get("focus-point-y")!=null;
+        FocusCameraInfo.Lens lens=cameraInfo==null?new FocusCameraInfo.Lens(null,null):cameraInfo.lens();
+        areas.clear();areas.addAll(areaValues(p.get("focus-area-type-values"),lens.independentSensor()));
+        hasPointCoordinates=p.get("focus-point-x")!=null&&p.get("focus-point-y")!=null;
         x=clamp(number(p.get("focus-point-x")));y=clamp(number(p.get("focus-point-y")));
         List<String> faces=values(p.get("face-detection-mode-values"));
         face=p.get("face-detection-mode");
@@ -113,12 +111,14 @@ final class FocusControls {
             try{setFace("auto".equals(remembered.face));}catch(Exception e){skipped.add("face");log("focus_restore_skipped","face "+e);}
         if(remembered.area!=null&&areas.contains(remembered.area)&&!remembered.area.equals(area))
             try{
-                if(FLEX.equals(remembered.area)&&remembered.x!=Integer.MIN_VALUE){x=remembered.x;y=remembered.y;}
+                if(FocusTarget.flexible(remembered.area)&&remembered.x!=Integer.MIN_VALUE){x=remembered.x;y=remembered.y;}
                 setArea(remembered.area);
             }catch(Exception e){skipped.add("area");log("focus_restore_skipped","area "+e);}
-        else if(FLEX.equals(area)&&pointAvailable&&remembered.x!=Integer.MIN_VALUE&&(remembered.x!=x||remembered.y!=y))
-            try{commit(FLEX,remembered.x,remembered.y);}catch(Exception e){skipped.add("point");log("focus_restore_skipped","point "+e);}
-        log("focus_open",state()+" areas="+areas+" face_values="+faces+" skipped="+skipped);
+        else if(flexible()&&pointAvailable()&&remembered.x!=Integer.MIN_VALUE&&(remembered.x!=x||remembered.y!=y))
+            try{commit(area,remembered.x,remembered.y);}catch(Exception e){skipped.add("point");log("focus_restore_skipped","point "+e);}
+        if(queried==null)refreshTarget();
+        log("focus_open",state()+" areas="+areas+" face_values="+faces+" skipped="+skipped
+            +" lens_type="+lens.type+" phase_shift_sensor="+lens.phaseShiftSensor);
     }
 
     /** The native settings exit restores; null outside a session. */
@@ -127,11 +127,39 @@ final class FocusControls {
     String area(){return area;}
     boolean faceAvailable(){return faceAvailable;}
     boolean face(){return "auto".equals(face);}
-    boolean pointAvailable(){return pointAvailable;}
+    boolean pointAvailable(){
+        if(!hasPointCoordinates)return false;
+        if(flexible())return true;
+        for(String value:areas)if(FocusTarget.flexible(value))return true;
+        return false;
+    }
     boolean editing(){return editing;}
     int x(){return editing?editX:x;}
     int y(){return editing?editY:y;}
-    boolean flexible(){return FLEX.equals(area);}
+    boolean flexible(){return FocusTarget.flexible(area);}
+
+    private void refreshTarget(){
+        String targetArea=editing?editArea:area;
+        queried=cameraInfo!=null&&targetArea!=null?cameraInfo.getFocusAreaInfos(aspect,viewPattern,targetArea):null;
+    }
+    void viewPattern(int pattern){
+        if(viewPattern==pattern)return;
+        viewPattern=pattern;
+        refreshTarget();
+    }
+    void areasChanged(FocusCameraInfo.Areas frames){
+        if(frames!=null&&frames.mode!=null&&frames.mode.equals(area))notified=frames;
+        refreshTarget();
+    }
+    List<int[]> frames(){
+        if(notified!=null&&notified.mode.equals(area))return notified.enabled;
+        return queried!=null&&queried.mode.equals(area)?queried.enabled:null;
+    }
+    FocusTarget target(){
+        FocusTarget.Rect listenerCenter=notified!=null&&notified.mode.equals(area)?notified.centerByIndex:null;
+        if(listenerCenter!=null&&viewPattern==FocusTarget.REVERSED_VIEW)listenerCenter=listenerCenter.horizontalReverse();
+        return FocusTarget.resolve(editing?editArea:area,x(),y(),queried==null?null:queried.coverage,queried==null?null:queried.spotSize,listenerCenter);
+    }
 
     /** A camera that refuses an area for this session loses it from the
      * list, so the row does not stop on it again. */
@@ -145,9 +173,11 @@ final class FocusControls {
             String actual=now==null?null:now.get("focus-area-type");
             // Keep the camera's real point, not a remembered one that was
             // never applied.
-            if(now!=null&&pointAvailable){x=clamp(number(now.get("focus-point-x")));y=clamp(number(now.get("focus-point-y")));}
+            if(now!=null&&hasPointCoordinates){x=clamp(number(now.get("focus-point-x")));y=clamp(number(now.get("focus-point-y")));}
             if(value.equals(actual)){
+                if(!actual.equals(area))notified=null;
                 area=actual;
+                refreshTarget();
                 log("focus_area_point_unapplied",value+" "+root(e));
                 throw new IOException("对焦区域已切换，对焦点未更新");
             }
@@ -173,8 +203,11 @@ final class FocusControls {
         Map<String,String> p=driver.read();
         String problem=verify(value,px,py,before,p);
         if(problem!=null)throw new IOException(problem);
-        if(FLEX.equals(value)){x=clamp(number(p.get("focus-point-x")));y=clamp(number(p.get("focus-point-y")));}
+        if(hasPointCoordinates){x=clamp(number(p.get("focus-point-x")));y=clamp(number(p.get("focus-point-y")));}
+        if(!value.equals(area))notified=null;
         area=value;
+        refreshTarget();
+        log("focus_area","area="+area+" x="+x+" y="+y);
     }
     /** Null when the camera kept the area and, for a flexible spot, the
      * point. Sony rounds to its AF grid and stops at its own frame edge
@@ -185,11 +218,12 @@ final class FocusControls {
     static String verify(String area,int px,int py,Map<String,String> before,Map<String,String> after){
         String actual=after.get("focus-area-type");
         if(!area.equals(actual))return "focus area readback "+actual+" expected "+area;
-        if(!FLEX.equals(area))return null;
+        if(!FocusTarget.flexible(area)||before.get("focus-point-x")==null||before.get("focus-point-y")==null)return null;
         int bx=number(before.get("focus-point-x")),by=number(before.get("focus-point-y"));
-        int ax=number(after.get("focus-point-x")),ay=number(after.get("focus-point-y"));
         boolean askX=px!=bx,askY=py!=by;
         if(!askX&&!askY)return null;
+        if(after.get("focus-point-x")==null||after.get("focus-point-y")==null)return "AF point readback unavailable";
+        int ax=number(after.get("focus-point-x")),ay=number(after.get("focus-point-y"));
         boolean okX=!askX||applied(px,bx,ax),okY=!askY||applied(py,by,ay);
         boolean movedAny=(askX&&ax!=bx)||(askY&&ay!=by);
         // One axis pinned at Sony's edge while the other moved is still a
@@ -203,7 +237,14 @@ final class FocusControls {
     }
 
     // ---- point editing ------------------------------------------------------------
-    void beginPoint(){if(!pointAvailable)return;editing=true;editX=x;editY=y;}
+    void beginPoint(){
+        if(!pointAvailable())return;
+        editArea=area;
+        if(!flexible())for(String value:areas)if(FocusTarget.flexible(value)){editArea=value;break;}
+        if(!FocusTarget.flexible(editArea))return;
+        editing=true;editX=x;editY=y;
+        if(!editArea.equals(area))refreshTarget();
+    }
     /** Local only; false at the frame edge. */
     boolean movePoint(int dx,int dy){
         if(!editing)return false;
@@ -217,7 +258,7 @@ final class FocusControls {
     void confirmPoint()throws Exception{
         if(!editing)return;
         int rx=editX,ry=editY;
-        try{commit(FLEX,rx,ry);}
+        try{commit(editArea,rx,ry);}
         catch(Exception e){
             log("af_point_failed","requested="+rx+","+ry+" "+root(e));
             throw new IOException("对焦点未保存，请移动后再按 ●");
@@ -225,13 +266,17 @@ final class FocusControls {
         editing=false;
         log("af_point","requested="+rx+","+ry+" x="+x+" y="+y+" area="+area);
     }
-    void cancelPoint(){editing=false;}
+    void cancelPoint(){
+        if(!editing)return;
+        editing=false;
+        if(!editArea.equals(area))refreshTarget();
+    }
 
     static String areaLabel(String value){
         if(value==null)return "--";
         if(value.equals("multi")||value.equals("wide"))return "广域";
         if(value.equals("zone")||value.equals("local"))return "区";
-        if(value.equals("center"))return "中间";
+        if(FocusTarget.centered(value))return "中间";
         if(value.equals(FLEX))return "自由点";
         if(value.equals("flex-spot-s"))return "自由点 S";
         if(value.equals("flex-spot-m"))return "自由点 M";
@@ -239,7 +284,7 @@ final class FocusControls {
         if(value.equals("expand-flex-spot")||value.equals("expanded-flex-spot"))return "扩展自由点";
         return value;
     }
-    String state(){return "area="+area+" x="+x+" y="+y+" face="+face+" point="+pointAvailable+" face_available="+faceAvailable;}
+    String state(){return "area="+area+" x="+x+" y="+y+" face="+face+" point="+pointAvailable()+" face_available="+faceAvailable;}
 
     void close()throws Exception{close(false);}
     void close(boolean sceneMayHaveChanged)throws Exception{
@@ -255,19 +300,23 @@ final class FocusControls {
             if(!savedFace.equals(now.get("face-detection-mode")))differs.append("face-detection-mode ");
         }
         String savedArea=saved.get("focus-area-type");
-        boolean pointChanged=saved.get("focus-point-x")!=null&&(!saved.get("focus-point-x").equals(now.get("focus-point-x"))
+        boolean pointChanged=saved.get("focus-point-x")!=null&&saved.get("focus-point-y")!=null&&(!saved.get("focus-point-x").equals(now.get("focus-point-x"))
             ||!saved.get("focus-point-y").equals(now.get("focus-point-y")));
         if(savedArea!=null&&(!savedArea.equals(now.get("focus-area-type"))||pointChanged)){
             int sx=number(saved.get("focus-point-x")),sy=number(saved.get("focus-point-y"));
             // Sony keeps the flexible-spot point while another area is active;
             // put it back first so the native camera's next flexible spot is
             // where the user left it.
-            if(pointChanged&&!FLEX.equals(savedArea)&&pointAvailable)
-                try{driver.setFocusArea(FLEX,sx,sy);}catch(Exception e){log("focus_point_restore_skipped",root(e).toString());}
+            if(pointChanged&&!FocusTarget.flexible(savedArea)&&pointAvailable()){
+                for(String flex:areas)if(FocusTarget.flexible(flex)){
+                    try{driver.setFocusArea(flex,sx,sy);}catch(Exception e){log("focus_point_restore_skipped",root(e).toString());}
+                    break;
+                }
+            }
             driver.setFocusArea(savedArea,sx,sy);
             Map<String,String> after=driver.read();
             if(!savedArea.equals(after.get("focus-area-type")))differs.append("focus-area-type ");
-            if(pointChanged&&pointAvailable&&(!saved.get("focus-point-x").equals(after.get("focus-point-x"))
+            if(pointChanged&&hasPointCoordinates&&(!saved.get("focus-point-x").equals(after.get("focus-point-x"))
                     ||!saved.get("focus-point-y").equals(after.get("focus-point-y"))))differs.append("focus-point ");
             log("focus_close","area="+after.get("focus-area-type")+" point="+after.get("focus-point-x")+","+after.get("focus-point-y")
                 +" saved="+savedArea+" "+sx+","+sy);

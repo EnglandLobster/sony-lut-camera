@@ -6,18 +6,17 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 | --- | --- |
 | `android/app/` | LibraryActivity、PhotoActivity、GalleryActivity：用户页面入口；GalleryBrowser 是相册视图与按键，GalleryActivity 和拍摄页（盖在开着的相机上）共用 |
 | `android/capture/` | PreJpegProbeActivity、PreJpegGate：生产拍摄、原生保存、曝光及遥测 |
-| `android/preview/` | 自动拟合调度、参数持有／恢复、半按隔离、每 LUT 偏好 |
 | `android/storage/` | LUT 导入、精确缓存、照片目录、资源与 SD 路径 |
 | `android/ui/` | 页面绘制、显影动画、回看几何、键位与小图缓存 |
 | `android/platform/` | JNI 声明、Sony 退出协议、图形输出与照片预览接口 |
 | `android/diagnostics/` | 显式诊断 Activity 和旧拍摄入口；仍随开发 APK 编译 |
 | `android-tests/` | 不依赖设备的 Java 契约测试 |
-| `native/` | core/LUT、UYVY、JPEG、JNI、缓存与拟合；测试保持现有 CMake／脚本路径 |
+| `native/` | core/LUT、UYVY、JPEG、JNI、缓存。拟合仅供主机研究脚本使用 |
 | `dev-connect/` | 独立测试连接 APK，自身源码、资源、测试与构建脚本 |
 
 ## LUT 分组与收藏
 
-首页（方案 C）是三栏：左栏分组、中栏当前分组的 LUT、右栏参考照片和信息卡。焦点规则在 `LibraryHome`（`android/ui/`，纯 Java）：三个焦点栏 `CATEGORIES`／`LIST`／`ACTIONS`（右栏，高亮 LUT 的操作，`actions()` 给出 收藏、取景方式，非内置再加删除；内置 id 由 `fixed()` 传入），`key()`／`dial()`／`tapCategory()`／`tapLut()`／`tapPreview()`／`tapAction()` 返回 `NONE`／`MOVED`／`CAPTURE`／`FAVORITE`／`PREVIEW`／`DELETE`，`LibraryActivity.homeResult` 据此重绘、请求参考图、进入拍摄或执行该 LUT 的操作；BACK（MENU）在 `ACTIONS` 时回到列表，否则由活动打开应用设置（`LibraryHome.SETTINGS`，只含全局项）；`open()` 打开时回到「全部」并高亮当前 LUT，`update()` 在收藏／删除后保留分组（空了回「全部」），`reveal()` 在导入、拍摄返回、相册半按时把目标 LUT 显示出来。列宽、行位置和触屏命中都在 `LibraryHome.Layout`，绘制在 `CameraPage.drawHome`（`CameraPage.Home` 是一次绘制所需的数据，其他页面为 null，仍用原来的单栏布局）。测试 `android-tests/LibraryHomeTest.java`（主机与 API10）。`LutCategories`（`android/storage/`，纯 Java）由三份数据算出分组：`CATALOG.JSN` 里内置 LUT 的 `group`（`BuiltinLuts` 读取，`LutCategories.builtinGroup` 校验：空值归「预装」，「全部／常用／收藏／自定义」保留）、收藏和最近使用。顺序是 全部、常用、收藏、内置分组（按清单出现顺序，目前是 胶片、仿机型）、自定义（不在清单里的条目，即用户导入）；没有 LUT 的分组不出现，全部总在。常用按最近使用排在前，其余保持 LUT 库的名称顺序。
+首页（方案 C）是三栏：左栏分组、中栏当前分组的 LUT、右栏参考照片和信息卡。焦点规则在 `LibraryHome`（`android/ui/`，纯 Java）：三个焦点栏 `CATEGORIES`／`LIST`／`ACTIONS`（右栏，高亮 LUT 的操作，`actions()` 给出收藏，非内置再加删除；内置 id 由 `fixed()` 传入），`key()`／`dial()`／`tapCategory()`／`tapLut()`／`tapPreview()`／`tapAction()` 返回 `NONE`／`MOVED`／`CAPTURE`／`FAVORITE`／`DELETE`，`LibraryActivity.homeResult` 据此重绘、请求参考图、进入拍摄或执行该 LUT 的操作；BACK（MENU）在 `ACTIONS` 时回到列表，否则由活动打开应用设置（`LibraryHome.SETTINGS`，只含全局项）；`open()` 打开时回到「全部」并高亮当前 LUT，`update()` 在收藏／删除后保留分组（空了回「全部」），`reveal()` 在导入、拍摄返回、相册半按时把目标 LUT 显示出来。列宽、行位置和触屏命中都在 `LibraryHome.Layout`，绘制在 `CameraPage.drawHome`（`CameraPage.Home` 是一次绘制所需的数据，其他页面为 null，仍用原来的单栏布局）。测试 `android-tests/LibraryHomeTest.java`（主机与 API10）。`LutCategories`（`android/storage/`，纯 Java）由三份数据算出分组：`CATALOG.JSN` 里内置 LUT 的 `group`（`BuiltinLuts` 读取，`LutCategories.builtinGroup` 校验：空值归「预装」，「全部／常用／收藏／自定义」保留）、收藏和最近使用。顺序是 全部、常用、收藏、内置分组（按清单出现顺序，目前是 胶片、仿机型）、自定义（不在清单里的条目，即用户导入）；没有 LUT 的分组不出现，全部总在。常用按最近使用排在前，其余保持 LUT 库的名称顺序。
 
 `LutCollections`（纯 Java，`java.io`）把收藏写在库根目录的 `FAVS.DAT`，最近使用写在 `RECENT.DAT`（每次进入拍摄记一次，去重，最多 12 个）。两者都是 Properties：`format=1`、`ids=` 逗号分隔的条目 id（内容 SHA-256）。替换方式同 `IMPORTED.DAT`：写 `.TMP`、删 `.DAT`、改名；删掉 `.DAT` 后只剩完整的 `.TMP` 时从 `.TMP` 读，改名失败也保留 `.TMP`。文件缺失、读不出、格式号不对都按空列表处理，单个不合法的 id 跳过；不会因此打不开 LUT 库。打开 LUT 库和删除 LUT 后按现有条目清掉已不存在的 id（列表没变就不写）。`ENTRY.DAT`、`NAME.DAT`、`Lxxxxxxx/` 和 `LASTA/LASTB.CFG` 不变，旧库升级不需要迁移。测试：`android-tests/LutCategoryTest.java`（主机、API10 模拟器 `/data/local/tmp` 与 vfat `/mnt/sdcard` 各一次）。
 
@@ -33,15 +32,21 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 `PhotoHud` 为了动画帧零分配做的改动：读数文字、电量、序号、偏移读数只在数值变化时重建；卡片的行文字在内容或宽度变化时截断一次（`preparePanel`）；设置变更说明按文字和宽度分行一次；网格线、对焦框不再每次新建数组和 `RectF`。相机读数回调（快门、光圈、自动 ISO）只刷新边缘读数（`refreshReadouts`），不再重建打开着的列表。错误页的分行仍然每次绘制时做（那一页没有动画）。
 
+## 取景与对焦
+
+`PreJpegProbeActivity` 接到原生取景就绪回调后注册拍摄序列并启用 DirectShutter。半按走固件的对焦流程。旧版本的取景偏好和派生 PRV 可以留在 LUT 条目目录，取景入口只读 LUT 和精确色彩缓存。相机原生设置的恢复记录仍按各会话拥有的参数键读取。
+
+`FocusCameraInfo` 按照片比例查询 CameraEx 对焦区域表，按区域和显示方向选取几何。`FocusTarget` 把单框映射到视频坐标，`FocusFeedback` 处理固件的合焦状态和多框。`FocusNotifications` 将回调投递到主线程，`FocusJournal` 写每种区域的摘要与限流后的 AF 状态、索引、耗时。曝光补偿沿用拍摄设置的延迟写入队列，物理转盘变化优先。
+
 ## 直方图
 
-`LumaHistogram`（`android/ui/`，纯 Java）把 Sony 的 128 档 short[] 或回看位图的 BT.601 亮度归入 128 档，按总数归一成 64 列（一列占全部样本 6% 即满格，同 Sony `GraphView`），并判断两端是否溢出；`HistogramGate`（纯 Java）管 200 ms 节流和监听登记条件。`CameraHistogram` 用反射登记 `CameraEx.setPreviewAnalizeListener`：A6300 固件的 sony.cameraex 中该方法调 `native_setCallback(13)`，传 null 调 `native_unsetCallback(13)`；回调 `onAnalizedData(AnalizedData, CameraEx)` 的 `hist` 是 `com.sony.scalar.meta.Histogram`（Y/R/G/B 均为 short[]），libcameraex_jni 要求 Y 为 128 个元素（A6300、RX100M5 固件字符串）；回调投递到打开相机的线程的 Looper，即 UI 线程。是否支持只看参数 `preview-analize-supported`（`ParametersModifier.isSupportedPreviewAnalize` 的实现即读这个键）。取景直方图反映相机原生取景信号（LUT 之前；近似预览写入的 rgb-matrix／gamma 是否在分析之前未验证）；回看直方图由 `HistogramGraphics.sample` 对屏幕上的成片或原片位图隔点取样，在 UI 线程完成。`PhotoHud` 只重画直方图框所在的区域。
+`LumaHistogram`（`android/ui/`，纯 Java）把 Sony 的 128 档 short[] 或回看位图的 BT.601 亮度归入 128 档，按总数归一成 64 列（一列占全部样本 6% 即满格，同 Sony `GraphView`），并判断两端是否溢出；`HistogramGate`（纯 Java）管 200 ms 节流和监听登记条件。`CameraHistogram` 用反射登记 `CameraEx.setPreviewAnalizeListener`：A6300 固件的 sony.cameraex 中该方法调 `native_setCallback(13)`，传 null 调 `native_unsetCallback(13)`；回调 `onAnalizedData(AnalizedData, CameraEx)` 的 `hist` 是 `com.sony.scalar.meta.Histogram`（Y/R/G/B 均为 short[]），libcameraex_jni 要求 Y 为 128 个元素（A6300、RX100M5 固件字符串）；回调投递到打开相机的线程的 Looper，即 UI 线程。是否支持只看参数 `preview-analize-supported`（`ParametersModifier.isSupportedPreviewAnalize` 的实现即读这个键）。取景直方图反映相机原生取景信号（LUT 之前）；回看直方图由 `HistogramGraphics.sample` 对屏幕上的成片或原片位图隔点取样，在 UI 线程完成。`PhotoHud` 只重画直方图框所在的区域。
 
 `PhotoActivity` 继承 `capture/PreJpegProbeActivity`，生产与诊断逻辑尚共享该基类。目录分类没有把旧探针从 APK 删除，也不代表已经完成模块拆分。
 
 ## 依赖与数据
 
-用户内容读取 SD 卡，不读工作区 `LUT_Collected/`。工作区该目录是测试输入和用户收藏，不能自动打包发行。随包资源在 `android-assets/`。诊断预览样例由 `scripts/generate_preview_fixture.py` 从项目中性数学 LUT 生成，不依赖用户素材。
+用户内容读取 SD 卡，不读工作区 `LUT_Collected/`。工作区该目录是测试输入和用户收藏，不能自动打包发行。随包资源在 `android-assets/`。主机拟合研究样例由 `scripts/generate_preview_fixture.py` 从项目中性数学 LUT 生成，不依赖用户素材。
 
 `vendor/` 保持完整第三方源码、工具链与许可证；`vendor/packages/` 放构建依赖的外部 APK。`out/` 是本地构建工作区，包含不可随意再生成的 `test.keystore`；清理构建目录时必须单独保留密钥和仍被实验引用的内容。
 
@@ -88,7 +93,7 @@ Sony PMCA 框架（`WhiteBalanceController`）把每个预设的偏移存在应�
 
 ### 自定义色温
 
-`WhiteBalanceKelvin` 需要运行时报告 `color-temp` 及有效范围。读取保留 Sony 固件中的 `temperture` 拼写，并兼容 `ParametersModifier` 的获取方法。写入优先走 Sony 的空参数＋Modifier 路径，同一事务携带两个偏移轴并核对读回。提交后刷新近似预览的白平衡基线。主机模型验证连续 74 次调节从 2500K 到 9900K 只合并提交一次。
+`WhiteBalanceKelvin` 需要运行时报告 `color-temp` 及有效范围。读取保留 Sony 固件中的 `temperture` 拼写。相机未提供读回值时，取景读数显示色温模式。写入优先走 Sony 的空参数＋Modifier 路径，同一事务携带两个偏移轴并核对读回。主机模型验证连续 74 次调节从 2500K 到 9900K 只合并提交一次。
 
 原生色温、上次读回值和正在请求的值用 `NativeSettings` 编码。写相机前同步持久化这份记录及白平衡模式、偏移快照，下次进入时按读回值判定是否继承。退出时先在可调曝光档位还原原生色温，再还原模式和各预设偏移，最后校验生效的色温与恢复结果。
 
@@ -111,9 +116,6 @@ Sony PMCA 框架（`WhiteBalanceController`）把每个预设的偏移存在应�
 
 `CaptureBaseLook`（纯 Java，`android/capture/`）管理拍摄期间相机的创意风格（`color-mode`，`contrast`／`saturation`／`sharpness` 及其 `min-`／`max-`）和照片效果（`picture-effect`）。原因：成片是 `DefaultDevelopFilter` 显影出的 8 位 UYVY 图再套完整 LUT，显影用相机当前的这些设置（A7R 用户反馈与 2026-12-03 排查）。所有者 2026-12-03 决定默认「拍摄底色：标准」，另有「跟随相机」。键和 `ParametersModifier.setColorMode`／`setContrast`／`setSaturation`／`setSharpness`／`setPictureEffect` 在 20 份固件里都有（含 A7R 3.20、NEX-5R/5T/6、HX60V/HX400V；NEX 的 `sharpness-gain` 等其他键不碰）；每一部分按运行时 `-values`／`min-`／`max-` 判断，没有就跳过，整机都没有时 `open` 返回 false。DRO 和 `pro-color-mode` 不碰；图片配置文件（PP）在任何固件里都没有参数键，只能按 `PROP_MODEL_NAME` 提示（`pictureProfileBody`）。写入走 `CameraControlDriver`：先完整参数写并读回，不对再走空参数＋Modifier（Sony `CreativeStyleController` 的写法）。
 
-顺序：进入在 `ManualExposure.open` 之后（Sony 在智能自动和场景档禁止设置风格，应用按 P 运行）、`CameraNativePreviewDriver.snapshot()` 之前（预览会话在取景开始后才打开，所以受保护基线里的 `color-mode`／`picture-effect` 就是标准底色），照片效果先关、再写风格、切到标准后再写细项；风格被拒绝时不动细项（不把用户风格的细项写成 0）。退出在预览恢复基线之后、`ExposureOptions` 恢复之后、曝光恢复之前：①相机还在标准时先写回标准档自己的细项（切到标准后读到的值）；②写回原 `color-mode`；③写回原细项（切过风格或写过标准档时全部重写一次，否则只写不同的），读回核对；④最后写回照片效果。Sony PMCA 框架把每种风格的细项存在应用自己的备份里，参数层只有一组当前值；主固件是否按风格各存一份不知道，①③保证两种情况都回到原状。黑白、棕褐色下 Sony 忽略饱和度（`getOptionAvailable`），这一项读回不一致只记日志。
+顺序：进入在 `ManualExposure.open` 之后（Sony 在智能自动和场景档禁止设置风格，应用按 P 运行）、启动取景之前，照片效果先关、再写风格、切到标准后再写细项；风格被拒绝时不动细项（不把用户风格的细项写成 0）。退出在 `ExposureOptions` 恢复之后、曝光恢复之前：①相机还在标准时先写回标准档自己的细项（切到标准后读到的值）；②写回原 `color-mode`；③写回原细项（切过风格或写过标准档时全部重写一次，否则只写不同的），读回核对；④最后写回照片效果。Sony PMCA 框架把每种风格的细项存在应用自己的备份里，参数层只有一组当前值；主固件是否按风格各存一份不知道，①③保证两种情况都回到原状。黑白、棕褐色下 Sony 忽略饱和度（`getOptionAvailable`），这一项读回不一致只记日志。
 
 原生记录用 `NativeSettings`：`native_capture_base`／`left_capture_base`（`viewfinder_controls`），认领按两组联合键：`color-mode+contrast+saturation+sharpness`（按机身实际有的细项）和 `picture-effect`；标准档细项另存为 `standard.contrast` 等，只在风格那一组被认领时取用。第一次写入前通过 `Store` 回调先提交一次记录，写入后由拍摄页按与其他控制相同的时机更新。「跟随相机」不拥有任何设置，只在认出上次遗留时立即写回，写回成功就删掉记录。
-
-`CameraNativePreviewDriver` 的受保护键原来写的是 `d-range-optimizer`，20 份固件都没有这个键（两边都是 null，检查是空的），改为 `dro-mode`／`dro-level`。A6300 的 109 次读数在 DRO 自动下 `dro-level` 一直是 1，不随场景变化。
-

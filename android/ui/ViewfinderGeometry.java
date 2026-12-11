@@ -6,7 +6,7 @@ final class ViewfinderGeometry {
     static float fitWidth(float width,float height,float aspect){
         return Math.min(width,height*aspect);
     }
-    static float focusCoordinate(float start,float span,int coordinate){
+    static float focusCoordinate(float start,float span,float coordinate){
         return start+(Math.max(-1000,Math.min(1000,coordinate))+1000)*span/2000f;
     }
     static boolean matchesAspect(float width,float height,float aspect){

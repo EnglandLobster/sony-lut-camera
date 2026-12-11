@@ -31,11 +31,10 @@ bash scripts/test_capture_pipeline.sh  # portable flow/fault tests, 24 MiB host 
 python3 scripts/test_store_receipt_dispatch.py --baseline-ref v0.9.0-beta.7-rc.7  # actual callback: old failure/new pass
 bash scripts/test_capture_compatibility.sh  # full-resolution native pixel/budget checks
 bash scripts/test_lut_cache.sh
-bash scripts/test_preview_fit.sh
 bash scripts/build_android.sh --release
 ```
 
-The offline suite generates synthetic LUTs and JPEGs in `out/tests/`, including files required by the APK. It has no dependency on another local camera project or a collected film LUT. The fit test uses the active `python3`; `PYTHON=/path/to/python` can override it.
+The offline suite generates synthetic LUTs and JPEGs in `out/tests/`, including files required by the APK. It has no dependency on another local camera project or a collected film LUT. The host-only color-fitting research test runs with `bash scripts/test_preview_fit.sh` and uses the active `python3`.
 
 `dist/SonyLutTest.apk` is the current build; `dist/BUILDINFO.json` records its checks. `android-assets/` includes the licensed static font, so rebuilding the font is optional and requires the separately obtained pinned Noto source described in `scripts/build_ui_font.py`.
 
@@ -68,4 +67,4 @@ Some diagnostic collectors require an attached camera, ignored historical logs, 
 
 Use the same pinned JDK 17, SDK 36/build-tools 36.0.0 and Windows NDK r16b. Set `JAVA_HOME`, `ANDROID_SDK`, `ANDROID_NDK`, `PYTHONUTF8=1` and `CMAKE_GENERATOR=Ninja` for the build shell. NDK host tools are selected by platform; signing uses the apksigner JAR. The release still requires the existing signing identity. Windows host tests that create symbolic links may require additional filesystem privileges; an APK build and a full host-suite pass are separate results. Windows execution evidence for these adaptations comes from PR #2; the integrated candidate was built locally on macOS.
 
-`test_preview_graphics_emulator.sh API10_SERIAL` compares the tagged rc.3 renderer with the working-tree renderer on real API10 Bitmap/Canvas at 24 MiB. The checkout must contain `v0.9.0-beta.7-rc.3`. It requires the baseline null-Canvas exception and 96 successful fixed cycles. `test_legacy_emulator.sh` also runs these graphics cases against the installed APK. Both refuse physical cameras.
+`test_preview_graphics_emulator.sh API10_SERIAL` compares the tagged rc.3 renderer with the working-tree renderer on real API10 Bitmap/Canvas at 24 MiB. The checkout must contain `v0.9.0-beta.7-rc.3`. It requires the baseline null-Canvas exception and 96 successful fixed cycles. `test_legacy_emulator.sh` also runs graphics cases against the installed APK, including the original-color viewfinder HUD and 16:9 focus targets. Both refuse physical cameras.

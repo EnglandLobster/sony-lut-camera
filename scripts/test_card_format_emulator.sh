@@ -46,8 +46,16 @@ before_pid="$(pid)"; [[ -n "$before_pid" ]] || fail "no app process"
 builtins_before="$(entries)"
 say "opened pid=$before_pid builtins=$builtins_before"
 timeout 60 "$adb" -s "$serial" logcat -c
-run input keyevent 3 >/dev/null # HOME: the activity stops, the process stays
-sleep 3
+# Move HOME to the foreground and verify the activity actually left it.
+# The API10 key injector can return before HOME is delivered.
+run am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+backgrounded=false
+for _ in $(seq 1 15); do
+    resumed="$(run dumpsys activity activities | awk '/mResumedActivity:/ {print}')"
+    if [[ -n "$resumed" && "$resumed" != *"$pkg/.LibraryActivity"* ]]; then backgrounded=true; break; fi
+    sleep 1
+done
+[[ "$backgrounded" == true ]] || fail "LibraryActivity did not leave the foreground before the format"
 run rm -r /mnt/sdcard/SONYLUT
 run ls /mnt/sdcard/SONYLUT 2>&1 | grep -q 'No such file' || fail "SONYLUT still present"
 say "formatted: SONYLUT removed"

@@ -6,7 +6,7 @@ add_library(jpeg STATIC IMPORTED)
 set(JPEG_BUILD "${ROOT}/out/jpeg-android" CACHE PATH "Cross-compiled libjpeg directory")
 set_target_properties(jpeg PROPERTIES IMPORTED_LOCATION "${JPEG_BUILD}/libjpeg.a")
 include_directories("${ROOT}/vendor/libjpeg-turbo" "${JPEG_BUILD}")
-add_library(sonylut SHARED core.cpp lut_cache.cpp jpeg_io.cpp jni.cpp device_memory.cpp uyvy.cpp preview_fit.cpp)
+add_library(sonylut SHARED core.cpp lut_cache.cpp jpeg_io.cpp jni.cpp device_memory.cpp uyvy.cpp)
 target_compile_options(sonylut PRIVATE -O3 -fno-vectorize -fno-slp-vectorize)
 if(ANDROID_ABI STREQUAL "armeabi-v7a")
   # On the A6300 Cortex-A5, ARM code beats Thumb for the exact packed LUT loop.

@@ -28,7 +28,7 @@ public final class FocusFeedbackTest {
         check(f.state()==FocusFeedback.State.LOCKED&&f.lockedFrames().isEmpty(),"whole-area outline never drawn");
         f.done(FocusFeedback.LOCK,new int[]{0,7});check(f.lockedFrames().size()==1&&f.lockedFrames().get(0)[0]==-468,"wide zone drawn");
         List<int[]> center=new ArrayList<int[]>();center.add(new int[]{0,-784,-819,785,820});center.add(new int[]{1,-153,-164,147,173});
-        f.areas("center",center);f.done(FocusFeedback.LOCK,new int[]{1});check(f.lockedFrames().size()==1,"centre frame drawn");
+        f.areas("center",center);f.done(FocusFeedback.LOCK,new int[]{1});check(f.state()==FocusFeedback.State.LOCKED&&f.lockedFrames().isEmpty(),"centre confirms with the existing target");
         List<int[]> flex=new ArrayList<int[]>();flex.add(new int[]{0,-784,-819,785,820});flex.add(new int[]{1,-854,-828,855,829});flex.add(new int[]{2,2,2,206,248});
         f.areas("flex-spot",flex);f.done(FocusFeedback.LOCK,new int[]{1});
         check(f.state()==FocusFeedback.State.LOCKED&&f.lockedFrames().isEmpty(),"flex-spot: own AF box only, no outline");

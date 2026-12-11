@@ -24,7 +24,8 @@ public final class LibraryActivity extends Activity {
     private String mode="loading",previous="library",notice="",previewId="",importFocusId,optionsFocus;private int selection;private boolean busy,destroyed,importDone;
     private String diagnosticExport="";
     private boolean displayStarted,exiting;private String selectedId;
-    private LutLibrary.Entry previewEntry,deleteEntry;
+    private LutLibrary.Entry deleteEntry;
+    private boolean capturePending,captureAway;
     private final Set<String> builtinIds=new HashSet<String>();private String defaultId;
     /** Library filters (left column of the home screen): built-in catalog
      * groups, favourites and recently used LUTs from LutCollections. */
@@ -33,10 +34,6 @@ public final class LibraryActivity extends Activity {
     private LutCategories categories=new LutCategories(new ArrayList<LutLibrary.Entry>(),builtinGroups,new ArrayList<String>(),new ArrayList<String>());
     /** Home screen focus: category sidebar / LUT list (Scheme C). */
     private final LibraryHome home=new LibraryHome(categories);
-    private NativePreviewProfile fittedPreview;
-    private PreviewProfileStore.Choice previewChoice;
-    private String fitError="";
-    private boolean previewForCapture,capturePending,captureAway;
     private SonyAppPolicy.ExitRequest exitRequest;
     private final Runnable exitTimeout=new Runnable(){public void run(){
         if(!destroyed&&exiting&&displayStarted){
@@ -98,7 +95,7 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.restoreSd();
         SupportDiagnostics.event("library_reopen","reason=card_changed origin="+origin+" mode="+mode);
         android.util.Log.w("LutLibrary","library_reopen reason=card_changed origin="+origin);
-        reopenNotice=notify;previewEntry=null;deleteEntry=null;importFocusId=null;
+        reopenNotice=notify;deleteEntry=null;importFocusId=null;
         imports=new ArrayList<File>();importResults=new ArrayList<String>();photos=new ArrayList<PhotoCatalog.Pair>();
         initializeLibrary();
     }
@@ -131,9 +128,8 @@ public final class LibraryActivity extends Activity {
     /** Applies a LibraryHome key/dial/tap result on the home screen. */
     private void homeResult(int result){
         if(result==LibraryHome.CAPTURE){LutLibrary.Entry entry=home.highlighted();if(entry!=null)startCapture(entry);return;}
-        // The highlighted LUT's actions (→): 收藏, 取景方式, 删除.
+        // The highlighted LUT's actions (→): favourite, plus delete for imports.
         if(result==LibraryHome.FAVORITE){toggleFavorite();return;}
-        if(result==LibraryHome.PREVIEW){previewSettings();return;}
         if(result==LibraryHome.DELETE){deleteRequest();return;}
         if(result!=LibraryHome.MOVED)return;
         if(!home.group().equals(groupShown))SupportDiagnostics.event("lut_group","group="+home.group()+" luts="+home.shown().size());
@@ -379,14 +375,6 @@ public final class LibraryActivity extends Activity {
             rows.add(new CameraPage.Row("导出日志包","将 REPORT.ZIP 发给开发者，并描述问题发生前的操作","导出"));
             rows.add(new CameraPage.Row("返回 LUT 库","继续选择或拍摄","返回"));
             page.note="不包含照片或 LUT 文件，不会自动上传";page.footer="↑↓ 选择   ● 确认   MENU 返回";
-        }else if(mode.equals("preview_options")||mode.equals("preview_warning")||mode.equals("preview_error")){
-            page.section="取景预览";page.title=previewEntry.name;page.subtitle=mode.equals("preview_warning")?"预览与成片可能有较明显差异":mode.equals("preview_error")?"近似预览暂未生成":"只改变取景方式，不改变照片效果";
-            boolean enabled=previewChoice==null||previewChoice.enabled;
-            rows.add(new CameraPage.Row(mode.equals("preview_error")?"重新生成近似预览":mode.equals("preview_warning")?"继续使用近似预览":"近似色彩预览",mode.equals("preview_error")?fitError:"使用机内自动拟合的矩阵与曲线",previewChoice!=null&&enabled?"当前":"选择"));
-            rows.add(new CameraPage.Row(mode.equals("preview_warning")||mode.equals("preview_error")?"使用原色取景拍摄":"原色取景","照片仍应用完整 LUT",previewChoice!=null&&!enabled?"当前":"选择"));
-            rows.add(new CameraPage.Row("返回 LUT 库","保留当前选择","返回"));
-            page.note=previewChoice==null?"预览偏好无法读取，请重新选择":fittedPreview!=null&&fittedPreview.largeError()?"近似效果差异较大，仍可自由选择使用":"半按对焦时恢复原色 · 成片使用完整 LUT";
-            page.footer="↑↓ 选择   ● 确认   MENU 返回";
         }else if(mode.equals("photo_format")||mode.equals("photo_format_choice")){
             formatPage(rows);
         }else if(mode.equals("exit_error")){
@@ -398,13 +386,13 @@ public final class LibraryActivity extends Activity {
         }else if(mode.equals("help")){
             page.section="使用说明";page.title="四步，把色彩带进照片";page.subtitle="选择 LUT → 半按对焦 → 全按拍摄 → 回看成片";
             rows.add(new CameraPage.Row("使用普通照片 LUT","输入是索尼显影后的 8 位图像；Log LUT 需先适配","输入"));
-            rows.add(new CameraPage.Row("自动曝光与亮度","取景时左右键 / 拨轮调 EV，中央键归零","拍摄"));
+            rows.add(new CameraPage.Row("自动曝光与亮度","取景时按 ↓ 调曝光补偿；M 档需使用自动 ISO","拍摄"));
             rows.add(saveOriginal()?new CameraPage.Row("一次快门，两张 JPEG","原片和 LUT 成片都保存在 DCIM","保存")
                 :saveRaw()?new CameraPage.Row("一次快门，LUT 成片 + RAW","RAW 是同编号的 ARW，不带 LUT 色彩","保存")
                 :new CameraPage.Row("一次快门，一张 LUT 成片","需要原片或 RAW：MENU → 保存方式","保存"));
             rows.add(CaptureBaseLook.MODE_FOLLOW.equals(captureBase())?new CameraPage.Row("拍摄底色：跟随相机","相机的创意风格、照片效果会叠加在成片里","底色")
                 :new CameraPage.Row("拍摄底色：标准","拍摄时临时用标准风格、关照片效果，退出恢复；PP 需在相机里关闭","底色"));
-            rows.add(new CameraPage.Row("分组与 LUT 选项","← 左栏分组；选中 LUT 按 → 收藏、取景方式、删除","分组"));
+            rows.add(new CameraPage.Row("分组与 LUT 选项","← 左栏分组；选中 LUT 按 → 收藏或删除导入的 LUT","分组"));
             rows.add(new CameraPage.Row("快速对照与继续拍摄",saveOriginal()?"左右翻图，中央键对照，半按返回取景":"左右翻图，半按返回取景","回看"));
             rows.add(new CameraPage.Row("删除键退出","拍摄页和 LUT 库按删除键，安全返回原生拍摄","退出"));
             page.note="效果参考图不是实时取景";page.footer="MENU 返回";
@@ -436,7 +424,6 @@ public final class LibraryActivity extends Activity {
             boolean favorite=home.favorite(entry.id);
             for(int a:home.actions()){
                 if(a==LibraryHome.FAVORITE)view.actions.add(new CameraPage.Row(favorite?"取消收藏":"收藏",favorite?"移出「★ 收藏」分组":"加入「★ 收藏」分组",""));
-                else if(a==LibraryHome.PREVIEW)view.actions.add(new CameraPage.Row("取景方式","近似色彩或原色 · 只改这个 LUT",""));
                 else if(a==LibraryHome.DELETE)view.actions.add(new CameraPage.Row("删除此 LUT","自己导入的 LUT · 照片不受影响",""));
             }
             view.action=home.action();
@@ -483,8 +470,6 @@ public final class LibraryActivity extends Activity {
             try{LutLibrary.Imported result=library.importFile(imports.get(i),null,"自定义 LUT",verifier);
                 try{library.noteImported(imports.get(i),result.entry.id);}catch(Exception noteError){android.util.Log.w("LutLibrary","scan_index_note_failed",noteError);}
                 if(importFocusId==null)importFocusId=result.entry.id;
-                // Preview fitting runs when capture is first prepared for this
-                // LUT (startCapture → PreviewFitting.ensure), not here.
                 importResults.set(i,(result.added?"已导入 · ":"已存在 · ")+result.entry.name);if(result.added)added++;else existing++;
             }catch(Exception e){if(LibraryChangedException.caused(e))throw e; // the whole library reopens
                 failed++;importResults.set(i,"失败 · "+explain(e));android.util.Log.w("LutLibrary","import_failed "+imports.get(i).getName(),e);}
@@ -518,19 +503,13 @@ public final class LibraryActivity extends Activity {
         if(!requireReleasedCapture())return;
         // Capture never waits for an animation: land everything, stop the frame timer.
         page.finishMotion();
-        final boolean previewSupported=NativePreviewCapability.available();
         selectedId=entry.id;home.current(entry.id);
-        previewEntry=entry;previewForCapture=true;fitError="";fittedPreview=null;
         runTask("正在准备 "+entry.name,new Task(){public void run()throws Exception{
             SupportDiagnostics.event("capture_requested","lut_id="+entry.id+" grid="+entry.size);
             library.select(entry.id);
             // 常用: a list that cannot be written must not stop capture.
             if(collections!=null)try{collections.noteUsed(entry.id);}catch(IOException e){android.util.Log.w("LutLibrary","recent_note_failed",e);}
-            previewChoice=PreviewProfileStore.choice(entry);
-            if(previewSupported&&previewChoice.enabled)try{SupportDiagnostics.event("preview_fit_begin","");fittedPreview=PreviewFitting.ensure(entry);SupportDiagnostics.event("preview_fit_ready","");}catch(Exception e){SupportDiagnostics.failure("preview_fit",e);fitError=explain(e);android.util.Log.w("SonyPreviewFit","prepare_failed",e);}
         }},new Runnable(){public void run(){
-            if(previewSupported&&previewChoice.enabled&&fittedPreview==null){mode="preview_error";selection=0;render();return;}
-            if(previewSupported&&previewChoice.enabled&&fittedPreview.largeError()&&previewChoice.acknowledged<fittedPreview.fitVersion){mode="preview_warning";selection=0;render();return;}
             launchCapture(entry);
         }});
     }
@@ -564,14 +543,6 @@ public final class LibraryActivity extends Activity {
         final LutLibrary.Entry entry=luts.get(index);
         ui.postDelayed(new Runnable(){public void run(){if(!destroyed)launchCapture(entry);}},500);
     }
-    private void previewSettings(){
-        if(luts.isEmpty())return;previewForCapture=false;previewEntry=highlighted();fitError="";fittedPreview=null;
-        runTask("正在读取预览设置",new Task(){public void run()throws Exception{
-            library.verify();
-            try{previewChoice=PreviewProfileStore.choice(previewEntry);}catch(IOException damaged){previewChoice=null;notice="预览偏好无法读取，请重新选择";}
-            try{fittedPreview=PreviewProfileStore.load(previewEntry);}catch(IOException e){fitError=explain(e);}
-        }},new Runnable(){public void run(){mode="preview_options";selection=0;render();}});
-    }
     private void deleteRequest(){
         if(luts.isEmpty())return;LutLibrary.Entry entry=highlighted();
         if(builtinIds.contains(entry.id)){showNotice("内置 LUT 不能删除",entry.name+" 是应用自带的色彩，每次打开都会自动恢复，只能删除自己导入的 LUT。");return;}
@@ -588,18 +559,6 @@ public final class LibraryActivity extends Activity {
         }},new Runnable(){public void run(){
             // The next LUT takes the deleted one's row; an emptied group → 全部.
             deleteEntry=null;previewId="";rebuildHome(null);libraryPage();
-        }});
-    }
-    private void choosePreview(final boolean enabled){
-        final boolean capture=previewForCapture;fitError="";
-        runTask(enabled?"正在准备近似预览":"正在保存取景方式",new Task(){public void run()throws Exception{
-            library.verify(); // VIEWA.CFG / the fit go into the entry folder
-            if(enabled)try{fittedPreview=PreviewFitting.ensure(previewEntry);}catch(Exception e){fitError=explain(e);return;}
-            PreviewProfileStore.choose(previewEntry,enabled,fittedPreview==null?0:fittedPreview.fitVersion);
-            previewChoice=PreviewProfileStore.choice(previewEntry);
-        }},new Runnable(){public void run(){
-            if(fitError.length()>0){mode="preview_error";selection=0;render();return;}
-            if(capture)launchCapture(previewEntry);else{mode="preview_options";selection=enabled?0:1;render();}
         }});
     }
     private long captureMenuAt=-1;
@@ -666,8 +625,6 @@ public final class LibraryActivity extends Activity {
         }else if(mode.equals("photo_format")||mode.equals("photo_format_choice")){formatAction();
         }else if(mode.equals("delete_confirm")){if(selection==1)deleteLut();else libraryPage();
         }else if(mode.equals("diagnostics")){if(selection==0)exportDiagnostics();else libraryPage();
-        }else if(mode.equals("preview_options")||mode.equals("preview_warning")||mode.equals("preview_error")){
-            if(selection==2)libraryPage();else choosePreview(selection==0);
         }else if(mode.equals("exit_error")){if(selection==0)exitToCamera();else if(selection==1&&SonyAppPolicy.hasDebugHelper(this))openDebugHelper();else libraryPage();
         }else if(mode.equals("help")){mode="options";optionsFocus="使用说明";render();
         }else if(mode.equals("notice")){if(selection==1){exportDiagnostics();return;}if(previous.equals("loading")){initializeLibrary();return;}mode=previous;selection=0;render();}

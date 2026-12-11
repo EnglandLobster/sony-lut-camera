@@ -3,7 +3,6 @@ import android.graphics.Bitmap;
 import java.nio.ByteBuffer;
 final class Native {
     static { System.loadLibrary("sonylut"); }
-    static native String fitPreview(String cube,String binary,String sha256);
     static native int inspectLut(String cube);
     static native int compileLut(String cube,String binary,String sha256);
     static native long create(String cube,int workers);

@@ -577,7 +577,7 @@ final class ManualExposure {
     boolean hasEvDial(){return evDialPosition!=null;}
     boolean evDialLocked(){return hasEvDial()&&evDialPosition.intValue()!=0;}
     boolean evDialPending(){return evDialPending;}
-    private int evTarget(){return evDialOverrides?clampEv(evDialPosition.intValue()):evIndex;}
+    int evTarget(){return evDialOverrides?clampEv(evDialPosition.intValue()):evIndex;}
 
     /** Updates the HUD and the native restore target without touching the driver. */
     boolean followEvDial(int position){
@@ -608,9 +608,17 @@ final class ManualExposure {
         evDialOverrides=false;
         evDialPending=false;
     }
+    int stepEvTarget(int from,int direction){
+        int third=Math.max(1,Math.round((1f/3f)/evStep));
+        return clampEv(from+direction*third);
+    }
+    void setSoftwareEv(int target)throws Exception{
+        requireReady();
+        if(evAvailable()&&!evDialLocked()&&target!=evTarget())applySoftwareEv(clampEv(target));
+    }
     void resetEv()throws Exception{
         requireReady();
-        if(!evDialLocked()&&evTarget()!=0)applySoftwareEv(0);
+        if(evAvailable()&&!evDialLocked()&&evTarget()!=0)applySoftwareEv(0);
     }
     void setIso(int value)throws Exception{
         requireReady();
@@ -692,7 +700,8 @@ final class ManualExposure {
     Map<String,String> parameters(){return last;}
     /** Non-P/A/S/M dial position currently running as P, or null. */
     String fallbackFrom(){return fallbackFrom;}
-    String compensationLabel(){return evAvailable()?String.format(Locale.US,"%+.1f EV",evTarget()*evStep):"EV --";}
+    String compensationLabel(){return compensationLabel(evTarget());}
+    String compensationLabel(int index){return evAvailable()?String.format(Locale.US,"%+.1f EV",index*evStep):"EV --";}
     String modeLabel(){return mode.name();}
     static String isoLabel(int value){return value==0?"ISO AUTO":"ISO "+value;}
     static String whiteBalanceLabel(String value){

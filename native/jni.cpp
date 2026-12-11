@@ -1,6 +1,5 @@
 #include "core.hpp"
 #include "jpeg_io.hpp"
-#include "preview_fit.hpp"
 #include <jni.h>
 #include <algorithm>
 #include <cstring>
@@ -121,14 +120,4 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native
         }
         AndroidBitmap_unlockPixels(e,bitmap);
     }catch(const std::exception& x){error(e,x.what());}
-}
-
-extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_fitPreview(JNIEnv* e,jclass,jstring cube,jstring binary,jstring digest) {
-    try{Text source(e,cube),cache(e,binary),id(e,digest);if(!source.p||!cache.p||!id.p)return nullptr;
-        sl::Lut lut;try{lut.loadCompiled(cache.p,id.p);}catch(const std::exception& x){
-            __android_log_print(ANDROID_LOG_INFO,"SonyPreviewFit","cache fallback: %s",x.what());lut.load(source.p);}
-        auto fit=sl::fit_preview(lut);auto profile=fit.profile(id.p);
-        __android_log_print(ANDROID_LOG_INFO,"SonyPreviewFit","fit_complete grid=%d ms=%.1f mae=%.3f p95=%.3f",lut.size(),fit.elapsed,fit.mae,fit.p95);
-        return e->NewStringUTF(profile.c_str());
-    }catch(const std::exception& x){error(e,x.what());return nullptr;}
 }
