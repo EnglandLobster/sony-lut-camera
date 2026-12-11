@@ -240,13 +240,6 @@ UyvyRegion UyvyRegion::centered(int w,int h,int targetWidth,int targetHeight) {
     if(across<down) cropHeight=std::max(1,int(across/targetWidth));
     return UyvyRegion{((w-cropWidth)/2)&~1,(h-cropHeight)/2,cropWidth,cropHeight};
 }
-UyvyRegion UyvyRegion::expanded(int w,int h,int margin) const {
-    if(!fits(w,h)||w%2||margin<0||margin>16||margin%2)
-        throw std::runtime_error("invalid UYVY margin");
-    int left=std::max(0,x-margin),top=std::max(0,y-margin);
-    int right=std::min(w,x+width+margin),bottom=std::min(h,y+height+margin);
-    return UyvyRegion{left,top,right-left,bottom-top};
-}
 void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]) {
     if(step<1)throw std::runtime_error("invalid histogram step");
     for(int y=step/2;y<preview.height;y+=step){

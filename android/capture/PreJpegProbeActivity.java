@@ -306,7 +306,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private int catalogued,cataloguedAtOpen;
     // Store notifications queue on the same worker as grading. The original
     // remains the sole pending store until confirmed, even with overlap enabled.
-    private boolean lutApplied,gradeCrop,fuseSourceReference;
+    private boolean lutApplied,fuseSourceReference;
     private CaptureGeometry reviewCrop;
     private Bitmap sourceReference;
     private final int[] gradedReviewBins=new int[LumaHistogram.BINS],sourceReviewBins=new int[LumaHistogram.BINS];
@@ -1466,25 +1466,22 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 developedGeometry=developed;
                 event("developed_geometry","requested="+captureGeometry+" developed="+developed
                     +" matches_readback="+developed.same(captureGeometry));
-                reviewCrop=null;gradeCrop=false;
+                reviewCrop=null;
                 if(productUi()&&lutSession()){
                     // RAW saving is coupled to the developer's record.
-                    Object prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired());
-                    if(prepared!=image){
+                    CapturePrescale.Result prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired());
+                    if(prepared.image!=image){
                         Object developedImage=image;
-                        image=prepared;
-                        developedGeometry=CapturePrescale.scaleSize(developed,prescaleTarget,nativeTier);
+                        image=prepared.image;
+                        developedGeometry=prepared.size;
                         if(paired())originalImage=developedImage;
                         else release(developedImage);
                     }
                     String targetAspect=PhotoFormat.aspectOf(prescaleTarget);
                     if(nativeTier!=null&&targetAspect!=null&&prescaleTarget.fits(developedGeometry)
-                            && !targetAspect.equals(PhotoFormat.aspectOf(developedGeometry))){
-                        reviewCrop=prescaleTarget;
-                        gradeCrop=CapturePrescale.gradeCrop(developedGeometry,reviewCrop,nativeTier,rawPaired());
-                        event("lut_region","input="+developedGeometry+" review="+reviewCrop
-                            +" grade="+(gradeCrop?"center_margin_16":"full")+" raw_store="+rawPaired());
-                    }
+                            && !targetAspect.equals(PhotoFormat.aspectOf(developedGeometry)))reviewCrop=prescaleTarget;
+                    event("lut_region","input="+developedGeometry+" review="+(reviewCrop==null?developedGeometry:reviewCrop)
+                        +" grade=full raw_store="+rawPaired());
                 }
                 if(lutSession())prepareReviewBuffers(reviewCrop==null?developedGeometry:reviewCrop);
                 if(!productUi()&&photoFiles!=null)photoFiles.expect(developed);
@@ -1702,7 +1699,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         event("lut_begin","trigger="+trigger+" original_confirmed="+(originalFile!=null)+" no_jpeg_decode=true");
         long start=SystemClock.elapsedRealtime();processing(CaptureProgress.Stage.GRADE,"正在应用 LUT");
         String stats=Native.deviceLutReviewRegion(retainedImage,lutCache,lutReview,
-            fuseSourceReference?sourceReference:null,reviewCropWidth(),reviewCropHeight(),gradeCrop,reviewSampleStep(),
+            fuseSourceReference?sourceReference:null,reviewCropWidth(),reviewCropHeight(),reviewSampleStep(),
             productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null);
         lutApplied=true;
         if(fuseSourceReference)event("source_reference_snapshot","source=fused_lut_input sample="
