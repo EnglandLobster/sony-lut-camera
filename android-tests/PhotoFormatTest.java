@@ -164,6 +164,27 @@ public final class PhotoFormatTest {
         check(camera.writes==0,"optional writes require a persisted recovery record");
     }
 
+    private static void jpegChoices()throws Exception{
+        for(String preference:new String[]{null,"95","50","25","unavailable"}){
+            Camera camera=new Camera();
+            String target=preference==null||preference.equals("unavailable")?"95":preference;
+            String original=target.equals("50")?"25":"50";
+            camera.values.put(QUALITY,original);
+            PhotoFormat.Choice choice=new PhotoFormat.Choice(null,null,preference);
+            PhotoFormat menu=new PhotoFormat(camera.read(),null);
+            check(menu.qualityOptions().equals(Arrays.asList(PhotoFormat.HIGHEST_QUALITY,"95","50","25")),
+                "automatic highest and explicit tiers are separate options");
+            String displayed=preference==null||preference.equals("unavailable")?PhotoFormat.HIGHEST_QUALITY:preference;
+            check(displayed.equals(menu.menuChoice(choice).quality),"menu keeps selected JPEG policy");
+            CaptureSetup setup=camera.enter(choice);
+            check(camera.writes==1 && target.equals(camera.read().get(QUALITY)), "requested JPEG tier written");
+            check(setup.requestedFormat().contains("jpeg-quality="+target)
+                &&setup.formatMatch(camera.read()).contains("quality_match=true"),"verified JPEG tier reported");
+            setup.close();
+            check(original.equals(camera.read().get(QUALITY)), "restore original JPEG tier");
+        }
+    }
+
     private static void geometry()throws Exception{
         for(String size:new String[]{"7952x5304","5168x3448","3984x2656","7952x4472","4000x3000","3888x3888"}){
             CaptureGeometry target=CaptureGeometry.parse(size);
@@ -181,7 +202,7 @@ public final class PhotoFormatTest {
     }
 
     public static void main(String[] args)throws Exception{
-        profiles();transactions();geometry();
+        profiles();transactions();jpegChoices();geometry();
         System.out.println("PASS photo format: 24 capability profiles, logical/legacy negotiation, APS-C, JPEG tiers, crash recovery and old journals");
     }
 }

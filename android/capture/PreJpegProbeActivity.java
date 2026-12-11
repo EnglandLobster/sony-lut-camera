@@ -308,6 +308,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private boolean lutApplied;private Bitmap sourceReference;
     private PhotoFiles photoFiles;
     private Object retainedImage;private long lutCache;private Bitmap lutReview;
+    private final SonyCapturePrescale prescale = new SonyCapturePrescale(){
+        public void releaseImage(Object image){PreJpegProbeActivity.this.release(image);}
+        public long now(){return SystemClock.elapsedRealtime();}
+        public void event(String name,String detail){PreJpegProbeActivity.this.event(name,detail);}
+    };
     private File originalFile,gradedFile;
     /** Legacy +原片: that store was handed off unconfirmed (CaptureStoreCompletion.handOff). */
     private boolean originalHandedOff,gradedHandedOff;
@@ -736,8 +741,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 openCaptureSetup(true);
                 captureGeometry=captureSetup.target();
                 p=camera.getParameters();size=p.getPictureSize();
-                event("capture_settings_ready","single/jpeg/"+captureGeometry+" requested {"+captureSetup.requestedFormat()+"} readback {"
-                    +PhotoFormat.describe(CameraExposureDriver.snapshot(p))+"}");
             }
             if(!"single".equals(p.get("drive-mode"))||!"jpeg".equals(p.get("storage-fmt")))throw new IOException("probe requires existing single/JPEG settings");
             if(size==null)throw new IOException("picture-size unavailable");
@@ -975,7 +978,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     if(registeredSize==null)throw new IOException("picture-size unavailable after registration");
                     captureGeometry.verify(registeredSize.width,registeredSize.height);
                 }
-                if(showSettings)settingsNotice=CaptureSettingsNotice.between(initialCaptureSettings,snapshot,captureQuality);
+                if(showSettings){
+                    event("capture_settings_ready","single/jpeg/"+captureGeometry+" requested {"
+                        +captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
+                    settingsNotice=CaptureSettingsNotice.between(initialCaptureSettings,snapshot,captureQuality);
+                }
             }
             if(showSettings){
                 initialCaptureSettings=null;
@@ -1157,14 +1164,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         event("store_queue","enabled="+queuedStores+(queuedStores&&!namedReceipt?" hand_off_ms="+CaptureStoreCompletion.HANDOFF_MS+" limit_ms="+CaptureStoreCompletion.HANDOFF_LIMIT_MS:""));
         event("store_protocol",(namedReceipt?"named_store_complete_with_index_recovery":"index_and_complete_file; overlap_original=false")+(storeTest==null?"":" store_test="+storeTest+" receipt_available="+storeEvents.hasNamedReceipt()));
     }
-    private void storeToCamera(Class<?> type,Object image,boolean releaseSource)throws Exception{
+    private void storeToCamera(Class<?> type,Object image,boolean releaseSource,CaptureGeometry inputGeometry)throws Exception{
         final long shot=gate.shot();
         final long token;
+        final Method store;
         try{
+            store=sequenceType.getMethod("storeImage",type,boolean.class);
             if(recoveryFence!=null)recoveryFence.acquire();
             // Snapshot only at submission. The next shot can develop while
             // this store is pending, but cannot replace its expected sizes.
-            if(productUi()&&photoFiles!=null)photoFiles.expect(developedGeometry,captureGeometry,logicalOutputSize);
+            if(productUi()&&photoFiles!=null)photoFiles.expect(inputGeometry,captureGeometry,logicalOutputSize);
             storeCallStage="index_snapshot";
             ui.post(new Runnable(){public void run(){ui.removeCallbacks(storeWatchdog);ui.postDelayed(storeWatchdog,1000);}});
             token=storeCompletion==null?0:paired()&&(originalFile!=null||originalHandedOff)&&gate.state()==PreJpegGate.State.SAVING
@@ -1182,7 +1191,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             ui.post(new Runnable(){public void run(){ui.removeCallbacks(storeWatchdog);ui.postDelayed(storeWatchdog,1000);}});
         }
         storesIssued++;
-        try{sequenceType.getMethod("storeImage",type,boolean.class).invoke(sequence,image,releaseSource);}
+        try{store.invoke(sequence,image,releaseSource);}
         finally{
             storeCallStage="store_returned";storeRpcActive=false;
             if(storeCompletion!=null){
@@ -1343,13 +1352,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // arm still enforces the original-colour preview barrier.
             if(gate.state()==PreJpegGate.State.READY)arm("raw_callback_without_shutter_notice");
             gate.raw();rawAt=SystemClock.elapsedRealtime();event("raw_received","from_press_ms="+(rawAt-pressAt));workerActive=true;
+            CaptureGeometry targetThisShot=null;
             if(productUi()){
                 try{
                     Map<String,String> parameters=new CameraExposureDriver(camera).read();
                     CaptureGeometry target=CaptureGeometry.parse(parameters.get(PhotoFormat.PICTURE));
-                    if(target.withinSensor(sensorMaximum,parameters.get("picture-size-values")))
+                    if(target.withinSensor(sensorMaximum,parameters.get("picture-size-values"))){
                         updateFormatReadback(parameters,target);
-                    else event("photo_format_readback_unavailable","out_of_bounds="+target);
+                        targetThisShot=target;
+                    }else event("photo_format_readback_unavailable","out_of_bounds="+target);
                 }catch(Exception error){event("photo_format_readback_unavailable",error.toString());}
                 event("photo_format","requested {"+captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
             }
@@ -1357,7 +1368,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // RAW delivery confirms exposure is complete. Follow Sony's
             // progress-layout protocol: draw first, restore graphics 300ms later.
             ui.post(new Runnable(){public void run(){ui.removeCallbacks(restoreGraphics);ui.postDelayed(restoreGraphics,300);}});
-            work.post(new Runnable(){public void run(){process(raw);}});
+            final CaptureGeometry target=targetThisShot;
+            work.post(new Runnable(){public void run(){process(raw,target);}});
         }catch(Throwable e){
             // A rejected callback still transfers RAW ownership to us. Release
             // it so camera teardown cannot wait forever for an orphaned buffer.
@@ -1394,7 +1406,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }catch(Throwable e){event("failure_records_error","where="+where+" "+cause(e));}
         return owned;
     }
-    private void process(Object raw){Object image=null;boolean rawTransferred=false,imageTransferred=false;
+    private void process(Object raw,CaptureGeometry prescaleTarget){
+        Object image=null, originalImage=null;
+        boolean rawTransferred=false,imageTransferred=false;
         storesIssued=0;
         try{
             if(develops()){
@@ -1425,11 +1439,23 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 developedGeometry=developed;
                 event("developed_geometry","requested="+captureGeometry+" developed="+developed
                     +" matches_readback="+developed.same(captureGeometry));
-                if(lutSession())prepareReviewBuffers(developed);
+                if(productUi()&&lutSession()){
+                    // RAW saving is coupled to the developer's record. A
+                    // generic filter output has no proven ARW association.
+                    Object prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,rawPaired());
+                    if(prepared!=image){
+                        Object developedImage=image;
+                        image=prepared;
+                        developedGeometry=prescaleTarget;
+                        if(paired())originalImage=developedImage;
+                        else release(developedImage);
+                    }
+                }
+                if(lutSession())prepareReviewBuffers(developedGeometry);
                 if(!productUi()&&photoFiles!=null)photoFiles.expect(developed);
                 if(sourceReference!=null){
                     long referenceAt=SystemClock.elapsedRealtime();Native.devicePreview(image,sourceReference);
-                    event("source_reference_snapshot","ms="+(SystemClock.elapsedRealtime()-referenceAt)+" source=developed_before_original_store sample="+sourceReference.getWidth()+"x"+sourceReference.getHeight());
+                    event("source_reference_snapshot","ms="+(SystemClock.elapsedRealtime()-referenceAt)+" source=lut_input_before_store sample="+sourceReference.getWidth()+"x"+sourceReference.getHeight());
                     publishDevelopPreview(false);
                 }
                 if(paired()){
@@ -1437,29 +1463,36 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     // Original preservation prepares grading; only the graded
                     // file's store is the final SAVE milestone in the product UI.
                     processing(CaptureProgress.Stage.GRADE,productUi()?"正在准备调色":"正在保存原片");
-                    event("store_begin","type=YC role=original release_source=false");
-                    storeToCamera(imageType,image,false);
+                    // With two independent buffers, Sony can take ownership
+                    // of the untouched original during its first store.
+                    boolean transferOriginal=originalImage!=null;
+                    Object original=transferOriginal?originalImage:image;
+                    event("store_begin","type=YC role=original release_source="+transferOriginal);
+                    originalImage=null;
+                    storeToCamera(imageType,original,transferOriginal,developed);
                 }else if(lutSession()){
                     // No original: grade the developed buffer in place, then
                     // hand it to Sony as the session's single record.
                     retainedImage=image;applyRetainedLut("developed_no_original");retainedImage=null;
                     if(queuedStores)awaitPreviousStore();
-                    gate.saving();storeAt=SystemClock.elapsedRealtime();imageTransferred=true;
+                    gate.saving();storeAt=SystemClock.elapsedRealtime();
                     processing(CaptureProgress.Stage.SAVE,rawPaired()?"正在保存成片与 RAW":"正在保存成片");
                     event("store_begin","type=YC role=graded release_source=true original=skipped raw_file_store="+rawPaired()+" queued="+queuedStores);
                     QueuedShot q=queuedStores?new QueuedShot(gate.shot(),pressAt,selectedLut):null;
                     if(q!=null)synchronized(storeTurn){queued=q;}
-                    try{storeToCamera(imageType,image,true);}
+                    imageTransferred=true;
+                    try{storeToCamera(imageType,image,true,developedGeometry);}
                     catch(Exception error){if(q!=null)synchronized(storeTurn){if(queued==q)queued=null;}throw error;}
                     if(q!=null){q.token=storeCompletion.token();releaseQueued(q);return;}
                 }else{
-                    gate.saving();storeAt=SystemClock.elapsedRealtime();event("store_begin","type=YC release_source=true");imageTransferred=true;
+                    gate.saving();storeAt=SystemClock.elapsedRealtime();event("store_begin","type=YC release_source=true");
                     processing(CaptureProgress.Stage.SAVE,"正在保存原片");
-                    storeToCamera(imageType,image,true);
+                    imageTransferred=true;
+                    storeToCamera(imageType,image,true,developedGeometry);
                 }
             }else{
                 gate.saving();storeAt=SystemClock.elapsedRealtime();event("store_begin","type=RAW release_source=true");rawTransferred=true;
-                storeToCamera(rawType,raw,true);
+                storeToCamera(rawType,raw,true,developedGeometry);
             }
             event("store_accepted","call_ms="+(SystemClock.elapsedRealtime()-storeAt));
             // Explicit experiment: CreateStream replies from CaptureDevExit
@@ -1467,10 +1500,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // the second store. Never issue concurrent stores on this sequence.
             if(paired()&&overlapThisShot&&!stopAfterStore)applyRetainedLut("store_return_before_file_confirmation");
         }catch(Throwable e){
-            if(!imageTransferred&&completeDeclaredRecords(image,"process")){imageTransferred=true;if(retainedImage==image)retainedImage=null;}
+            Object recoveryImage=originalImage==null?image:originalImage;
+            if(!imageTransferred&&completeDeclaredRecords(recoveryImage,"process")){
+                if(recoveryImage==originalImage)originalImage=null;
+                else{imageTransferred=true;if(retainedImage==image)retainedImage=null;}
+            }
             failure("process",e);
         }
         finally{
+            release(originalImage);
             if(!imageTransferred&&image!=retainedImage)release(image);if(!rawTransferred)release(raw);workerActive=false;
             if(!active&&!gate.busy())ui.post(new Runnable(){public void run(){close();}});
         }
@@ -1597,7 +1635,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             gate.savingGraded();storeAt=SystemClock.elapsedRealtime();event("store_begin","type=YC role=graded release_source=true");
             processing(CaptureProgress.Stage.SAVE,"正在保存成片");
             Object image=retainedImage;retainedImage=null;
-            storeToCamera(imageType,image,true);
+            storeToCamera(imageType,image,true,developedGeometry);
             event("store_accepted","role=graded call_ms="+(SystemClock.elapsedRealtime()-storeAt));
         }else{
             if(paired()&&((originalFile==null&&!originalHandedOff)||(file!=null&&file.equals(originalFile))))throw new IOException("graded save did not preserve distinct original");

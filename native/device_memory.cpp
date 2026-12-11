@@ -210,6 +210,36 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native
             throw std::runtime_error("developed image and UYVY target dimensions differ");
     }catch(const std::exception& x){fail(e,x.what());}
 }
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePrescaleInfo(
+        JNIEnv* e,jclass,jobject image,jobject developed,jobject source,jint width,jint height){
+    try {
+        void* m=memory(e,image);
+        unsigned address=0;
+        unsigned span=memorySpan(m,address);
+        unsigned reported=number(m,"memory-size");
+        if(reported>span)throw std::runtime_error("reported UYVY memory exceeds physical span");
+        const unsigned cw=number(m,"image-canvas-width"), ch=number(m,"image-canvas-height");
+        const unsigned w=number(m,"image-target-width"), h=number(m,"image-target-height");
+        const unsigned x=number(m,"image-target-x-offset"), y=number(m,"image-target-y-offset");
+        const unsigned offset=number(m,"image-data-offset");
+        const sl::UyvyLayout layout(cw,ch,w,h,x,y,offset,reported);
+        if(layout.width!=unsigned(width)||layout.height!=unsigned(height))
+            throw std::runtime_error("pre-scale output and UYVY target dimensions differ");
+        auto checkDisjoint=[&](jobject input){
+            unsigned inputAddress=0;
+            unsigned inputSpan=memorySpan(memory(e,input),inputAddress);
+            if(uint64_t(address)<uint64_t(inputAddress)+inputSpan
+                    &&uint64_t(inputAddress)<uint64_t(address)+span)
+                throw std::runtime_error("pre-scale output aliases its input memory");
+        };
+        checkDisjoint(developed);
+        if(!e->IsSameObject(developed,source))checkDisjoint(source);
+        std::ostringstream info;
+        info<<"out_canvas="<<cw<<"x"<<ch<<" out_target="<<w<<"x"<<h<<"+"<<x<<"+"<<y
+            <<" out_offset="<<offset<<" out_mem="<<reported;
+        return e->NewStringUTF(info.str().c_str());
+    } catch(const std::exception& x){fail(e,x.what());return nullptr;}
+}
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceInfo(JNIEnv* e,jclass,jobject image){
     try{void* m=memory(e,image);std::ostringstream json;json<<"{";bool first=true;
         for(const char* key:{"memory-size","image-data-offset","image-canvas-width","image-canvas-height","image-target-width","image-target-height","image-target-x-offset","image-target-y-offset"}){

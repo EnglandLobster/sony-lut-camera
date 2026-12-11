@@ -255,8 +255,7 @@ final class CaptureSetup {
         quality = new CaptureJpegQuality(current, baseline, "preserved", false);
         if (strict && !CaptureJpegQuality.EXTRA_FINE.equals(quality.highest))
             throw new IOException("EXTRA FINE not advertised; diagnostic skipped");
-        String target = !strict && preference != null && quality.canRestore(preference.quality)
-            ? preference.quality : quality.highest;
+        String target = quality.requested(!strict && preference != null ? preference.quality : null);
         requestedFormat.put(QUALITY, target == null ? baseline : target);
         if (target == null || target.equals(baseline) || !quality.canRestore(baseline)) return checkDiagnostic();
 
