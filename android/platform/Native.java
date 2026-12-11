@@ -15,7 +15,7 @@ final class Native {
     static native void renderPreviewRgb(long engine,ByteBuffer rgb,Bitmap output);
     static native String frame(long engine,ByteBuffer jpeg,int length,Bitmap output);
     static native void deviceValidateUyvy(Object image,int width,int height);
-    static native String devicePrescaleInfo(Object image,Object developed,Object source,int width,int height);
+    static native String devicePrescaleInfo(Object image,Object source,int width,int height);
     static native String deviceInfo(Object image);
     static native String devicePreflight();
     static native byte[] deviceRead(Object image,int offset,int length);
@@ -27,6 +27,10 @@ final class Native {
     static native String deviceLutLoadInfo(long cache);
     static native void releaseDeviceLut(long cache);
     static native String deviceLutCached(Object image,long cache);
-    static native String deviceLutReview(Object image,long cache,android.graphics.Bitmap bitmap);
-    static native void devicePreview(Object image,android.graphics.Bitmap bitmap);
+    static String deviceLutReview(Object image,long cache,android.graphics.Bitmap bitmap) {
+        return deviceLutReviewRegion(image,cache,bitmap,null,0,0,false,1,null,null);
+    }
+    static native String deviceLutReviewRegion(Object image,long cache,android.graphics.Bitmap graded,
+        android.graphics.Bitmap source,int cropWidth,int cropHeight,boolean gradeCrop,int step,int[] gradedBins,int[] sourceBins);
+    static native void devicePreview(Object image,android.graphics.Bitmap bitmap,int cropWidth,int cropHeight,int step,int[] bins);
 }

@@ -71,6 +71,61 @@ static void deviceLayout(const sl::Lut& identity) {
     require(rejected,"truncated native span");
     printf("PASS padded UYVY canvas stride, non-zero x/y/data offsets and rejected bounds\n");
 }
+static void cropAndPreviews(const sl::Lut& lut) {
+    const sl::UyvyRegion a7r2=sl::UyvyRegion::centered(5168,3448,5168,2912);
+    require(a7r2.x==0&&a7r2.y==268&&a7r2.width==5168&&a7r2.height==2912,"A7R II M wide crop");
+    const sl::UyvyRegion guard=a7r2.expanded(5168,3448,16);
+    require(guard.y==252&&guard.height==2944,"A7R II M wide safety margin");
+    const int ratios[][2]={{16,9},{4,3},{1,1}};
+    for(int w:{258,224}){
+        const int h=w==258?172:168;
+        const sl::UyvyLayout layout(w+16,h+16,w,h,6,5,32,size_t(w+16)*(h+16)*2+32);
+        std::vector<uint8_t> original(layout.stride*(h+16)+32);
+        unsigned seed=19;
+        for(auto& value:original){seed=seed*1664525U+1013904223U;value=seed>>24;}
+        auto full=original;
+        sl::apply_uyvy(lut,full.data()+layout.first,w,h,layout.stride,1);
+        for(const auto& ratio:ratios){
+            const auto visible=sl::UyvyRegion::centered(w,h,ratio[0],ratio[1]);
+            const auto grade=visible.expanded(w,h,16);
+            require(visible.fits(w,h)&&grade.fits(w,h),"even-aligned crop and grade bounds");
+            require(std::abs(w-2*visible.x-visible.width)<=2&&std::abs(h-2*visible.y-visible.height)<=1,"centered crop");
+            require(grade.x==std::max(0,visible.x-16)&&grade.y==std::max(0,visible.y-16)
+                &&grade.x+grade.width==std::min(w,visible.x+visible.width+16)
+                &&grade.y+grade.height==std::min(h,visible.y+visible.height+16),"safety margin clamped to valid pixels");
+
+            const sl::UyvyRegion sampled{visible.x-grade.x,visible.y-grade.y,visible.width,visible.height};
+            const int pw=39,ph=23;
+            const size_t ps=pw*4+12;
+            std::vector<uint8_t> expectedSource(ps*ph,0x5c),expectedGraded(ps*ph,0x5c);
+            const size_t visibleAt=layout.first+visible.offset(layout.stride);
+            sl::preview_uyvy(original.data()+visibleAt,visible.width,visible.height,layout.stride,expectedSource.data(),pw,ph,ps);
+            sl::preview_uyvy(full.data()+visibleAt,visible.width,visible.height,layout.stride,expectedGraded.data(),pw,ph,ps);
+            for(int workers:{1,4}){
+                auto result=original;
+                std::vector<uint8_t> src(ps*ph,0x5c),out(ps*ph,0x5c);
+                const sl::PreviewTarget source{src.data(),pw,ph,ps},graded{out.data(),pw,ph,ps};
+                const size_t gradeAt=layout.first+grade.offset(layout.stride);
+                sl::apply_uyvy(lut,result.data()+gradeAt,grade.width,grade.height,layout.stride,workers,true,nullptr,&graded,&source,&sampled);
+                require(src==expectedSource&&out==expectedGraded,"fused crop previews match separate previews");
+                for(size_t i=0;i<result.size();++i){
+                    const bool inside=i>=gradeAt&&(i-gradeAt)/layout.stride<size_t(grade.height)
+                        &&(i-gradeAt)%layout.stride<size_t(grade.width)*2;
+                    require(result[i]==(inside?full[i]:original[i]),"ROI equals full LUT in visible area and margin; preserves other bytes");
+                }
+                int bins[128]={},reference[128]={};
+                sl::review_histogram(graded,3,bins);
+                for(int y=1;y<ph;y+=3)for(int x=1;x<pw;x+=3){
+                    const uint8_t* p=expectedGraded.data()+size_t(y)*ps+x*4;
+                    const int luma=(p[0]*77+p[1]*150+p[2]*29+128)/256;
+                    reference[luma/2]++;
+                }
+                require(std::equal(bins,bins+128,reference),"native sampled histogram matches RGB preview bins");
+            }
+        }
+    }
+    puts("PASS centered 16:9, 4:3 and 1:1 UYVY ROI, margin, full-LUT pixel equivalence and fused previews");
+}
 int main(int argc,char** argv) {
     try {
         require(argc>=4,"usage tests IDENTITY.cube BAD.cube COLOR.cube ...");
@@ -83,6 +138,7 @@ int main(int argc,char** argv) {
             for(unsigned i=0;i<width*rows;++i) for(int c=0;c<3;++c)
                 require(all[size_t(i)*3+c]==uint8_t((begin+i)>>(c*8)),"identity changed a channel");
         }
+        sl::Lut color; color.load(argv[3]); cropAndPreviews(color);
         bool rejected=false;try {identity.load(argv[2]);} catch(const std::exception&) {rejected=true;}
         require(rejected,"invalid LUT accepted");uint8_t black[3]={0,0,0};identity.apply(black,1);
         require(!black[0]&&!black[1]&&!black[2],"load failure changed LUT / black floor introduced");

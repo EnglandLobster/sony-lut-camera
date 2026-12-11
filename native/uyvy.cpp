@@ -78,13 +78,29 @@ void previewRow(const uint8_t* row,uint8_t* out,int outWidth,const int* sourceX)
         out[x*4+2]=clip(yy+((116130*u+32768)>>16));out[x*4+3]=255;
     }
 }
-struct Work {const Lut* lut;uint8_t* data;int width,begin,end;size_t stride;bool staged;YuvLutTable* table;const uint8_t* snapshot;const PreviewTarget* preview;const int* previewX;int height;char error[160];};
+struct Work {
+    const Lut* lut;
+    uint8_t* data;
+    int width,begin,end;
+    size_t stride;
+    bool staged;
+    YuvLutTable* table;
+    const uint8_t* snapshot;
+    const PreviewTarget *preview,*sourcePreview;
+    const int* previewX;
+    sl::UyvyRegion region;
+    char error[160];
+};
 void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
     try{std::vector<uint8_t> rgb(size_t(w.width)*3),cached(w.staged?size_t(w.width)*2:0);
         std::vector<uint8_t> localReady,denied;if(w.table){localReady.assign(w.snapshot,w.snapshot+65536);denied.assign(65536,0);}
-        int previewY=w.preview?(w.begin*w.preview->height+w.height-1)/w.height:0;
+        int previewY=w.preview?(std::max(0,w.begin-w.region.y)*w.preview->height+w.region.height-1)/w.region.height:0;
         for(int y=w.begin;y<w.end;++y){uint8_t* device=w.data+size_t(y)*w.stride;uint8_t* row=w.staged?cached.data():device;
             if(w.staged)memcpy(row,device,size_t(w.width)*2);
+            const bool samples=w.preview&&previewY<w.preview->height
+                && w.region.y+previewY*w.region.height/w.preview->height==y;
+            if(samples&&w.sourcePreview)
+                previewRow(row+w.region.x*2,w.sourcePreview->rgba+size_t(previewY)*w.sourcePreview->stride,w.preview->width,w.previewX);
             if(w.table){cachedRow(*w.lut,*w.table,localReady.data(),denied.data(),row,w.width);}else{
             for(int x=0;x<w.width;x+=2){const uint8_t* p=row+x*2;
                 int u=int(p[0])-128,v=int(p[2])-128;
@@ -100,8 +116,8 @@ void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
                 p[0]=clip(((us+65536)>>17)+128);p[2]=clip(((vs+65536)>>17)+128);
             }
             }
-            if(w.preview&&previewY<w.preview->height&&previewY*w.height/w.preview->height==y){
-                previewRow(row,w.preview->rgba+size_t(previewY)*w.preview->stride,w.preview->width,w.previewX);previewY++;
+            if(samples){
+                previewRow(row+w.region.x*2,w.preview->rgba+size_t(previewY)*w.preview->stride,w.preview->width,w.previewX);previewY++;
             }
             if(w.staged)memcpy(device,row,size_t(w.width)*2);
         }
@@ -211,14 +227,54 @@ void YuvLutTable::prepare(const Lut& lut,const uint8_t* image,int width,int heig
         reserved_[next]=1;reservedPages_++;
     }
 }
-void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged,YuvLutTable* table,const PreviewTarget* preview){
+bool UyvyRegion::fits(int w,int h) const {
+    return x>=0 && y>=0 && x%2==0 && width>=2 && width%2==0 && height>0
+        && width<=w && height<=h && x<=w-width && y<=h-height;
+}
+UyvyRegion UyvyRegion::centered(int w,int h,int targetWidth,int targetHeight) {
+    if(w<2 || w%2 || h<1 || targetWidth<1 || targetHeight<1)
+        throw std::runtime_error("invalid centered UYVY geometry");
+    int cropWidth=w,cropHeight=h;
+    const int64_t across=int64_t(w)*targetHeight, down=int64_t(h)*targetWidth;
+    if(across>down) cropWidth=std::max(2,int(down/targetHeight)&~1);
+    if(across<down) cropHeight=std::max(1,int(across/targetWidth));
+    return UyvyRegion{((w-cropWidth)/2)&~1,(h-cropHeight)/2,cropWidth,cropHeight};
+}
+UyvyRegion UyvyRegion::expanded(int w,int h,int margin) const {
+    if(!fits(w,h)||w%2||margin<0||margin>16||margin%2)
+        throw std::runtime_error("invalid UYVY margin");
+    int left=std::max(0,x-margin),top=std::max(0,y-margin);
+    int right=std::min(w,x+width+margin),bottom=std::min(h,y+height+margin);
+    return UyvyRegion{left,top,right-left,bottom-top};
+}
+void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]) {
+    if(step<1)throw std::runtime_error("invalid histogram step");
+    for(int y=step/2;y<preview.height;y+=step){
+        const uint8_t* row=preview.rgba+size_t(y)*preview.stride;
+        for(int x=step/2;x<preview.width;x+=step){
+            const uint8_t* p=row+x*4;
+            ++bins[(77*p[0]+150*p[1]+29*p[2]+128)>>9];
+        }
+    }
+}
+void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged,
+                YuvLutTable* table,const PreviewTarget* preview,const PreviewTarget* sourcePreview,
+                const UyvyRegion* previewRegion){
     if(!data||!lut.size()||width<2||width%2||height<1||stride<size_t(width)*2||workers<1||workers>4)throw std::runtime_error("invalid UYVY image");
     if(table&&table->bytes()!=size_t(256)*256*256*8)throw std::runtime_error("uninitialized YUV table");
-    if(preview&&(!preview->rgba||preview->width<1||preview->height<1||preview->width>width||preview->height>height||preview->stride<size_t(preview->width)*4))throw std::runtime_error("invalid fused review geometry");
+    const UyvyRegion region=previewRegion?*previewRegion:UyvyRegion{0,0,width,height};
+    if(!region.fits(width,height))throw std::runtime_error("invalid UYVY preview region");
+    if(preview&&(!preview->rgba||preview->width<1||preview->height<1||preview->width>region.width||preview->height>region.height||preview->stride<size_t(preview->width)*4))throw std::runtime_error("invalid fused review geometry");
+    if(sourcePreview&&(!preview||!sourcePreview->rgba||sourcePreview->width!=preview->width||
+            sourcePreview->height!=preview->height||sourcePreview->stride<size_t(preview->width)*4))
+        throw std::runtime_error("invalid fused source review geometry");
     Work tasks[4];pthread_t threads[3];int started=0;
     const std::vector<uint8_t> ready=table?table->snapshot():std::vector<uint8_t>();
-    std::vector<int> previewX(preview?preview->width:0);for(size_t x=0;x<previewX.size();x++)previewX[x]=int(x)*width/preview->width;
-    for(int i=0;i<workers;++i)tasks[i]=Work{&lut,data,width,height*i/workers,height*(i+1)/workers,stride,staged,table,ready.data(),preview,previewX.data(),height,{0}};
+    std::vector<int> previewX(preview?preview->width:0);
+    for(size_t x=0;x<previewX.size();x++)previewX[x]=int(x)*region.width/preview->width;
+    for(int i=0;i<workers;++i)
+        tasks[i]=Work{&lut,data,width,height*i/workers,height*(i+1)/workers,stride,staged,table,ready.data(),
+                      preview,sourcePreview,previewX.data(),region,{0}};
     for(int i=1;i<workers;++i){if(pthread_create(&threads[started],nullptr,run,&tasks[i])){
         for(int j=0;j<started;++j)pthread_join(threads[j],nullptr);throw std::runtime_error("UYVY worker creation failed");}++started;}
     run(&tasks[0]);for(int i=0;i<started;++i)pthread_join(threads[i],nullptr);

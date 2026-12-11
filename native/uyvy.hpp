@@ -31,6 +31,15 @@ private:
 };
 // Full-range JPEG YCbCr, packed U Y0 V Y1; only active pixels are changed.
 struct PreviewTarget {uint8_t* rgba;int width,height;size_t stride;};
-void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged=true,YuvLutTable* table=nullptr,const PreviewTarget* preview=nullptr);
+struct UyvyRegion {
+    int x,y,width,height;
+    static UyvyRegion centered(int width,int height,int targetWidth,int targetHeight);
+    UyvyRegion expanded(int width,int height,int margin) const;
+    bool fits(int width,int height) const;
+    size_t offset(size_t stride) const {return size_t(y)*stride+size_t(x)*2;}
+};
+void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]);
+void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged=true,YuvLutTable* table=nullptr,const PreviewTarget* preview=nullptr,
+                const PreviewTarget* sourcePreview=nullptr,const UyvyRegion* previewRegion=nullptr);
 void preview_uyvy(const uint8_t* source,int width,int height,size_t stride,uint8_t* rgba,int outWidth,int outHeight,size_t outStride);
 }
