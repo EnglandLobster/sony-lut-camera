@@ -15,6 +15,7 @@ final class PhotoFormat {
     static final String QUALITY = CaptureJpegQuality.KEY;
     static final String APS_C = "apsc-mode";
     static final String OPTIONS = "photo_format";
+    static final String HIGHEST_QUALITY = "highest";
     static final String LARGE = "large";
     static final String MEDIUM = "midium";
     static final String SMALL = "small";
@@ -164,6 +165,19 @@ final class PhotoFormat {
         String size = availableSizes.contains(choice.size) ? choice.size : first(availableSizes, parameters.get(SIZE));
         String quality = qualities.contains(choice.quality) ? choice.quality : first(qualities, parameters.get(QUALITY));
         return new Choice(aspect, size, quality);
+    }
+
+    List<String> qualityOptions() {
+        if (qualities.size() < 2) return qualities;
+        List<String> options = new ArrayList<String>(qualities);
+        options.add(0, HIGHEST_QUALITY);
+        return options;
+    }
+
+    Choice menuChoice(Choice preference) {
+        Choice resolved = resolve(preference);
+        if (qualities.size() < 2 || qualities.contains(preference.quality)) return resolved;
+        return new Choice(resolved.aspect, resolved.size, HIGHEST_QUALITY);
     }
 
     private static String first(List<String> values, String fallback) {

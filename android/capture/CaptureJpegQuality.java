@@ -47,6 +47,10 @@ final class CaptureJpegQuality {
         return tiers.contains(value);
     }
 
+    String requested(String preference) {
+        return canRestore(preference) ? preference : highest;
+    }
+
     boolean verifiedHighest() {
         return highest != null && highest.equals(actual);
     }

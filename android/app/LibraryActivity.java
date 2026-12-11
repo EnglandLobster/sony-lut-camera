@@ -195,14 +195,16 @@ public final class LibraryActivity extends Activity {
             switch(this){
                 case ASPECT:return formats.aspects;
                 case SIZE:return formats.sizes(choice.aspect);
-                default:return formats.qualities;
+                default:return formats.qualityOptions();
             }
         }
         String value(PhotoFormat.Choice choice){
             return this==ASPECT?choice.aspect:this==SIZE?choice.size:choice.quality;
         }
         String label(PhotoFormat formats,PhotoFormat.Choice choice,String value){
-            return this==SIZE?formats.sizeOption(choice.aspect,value):this==QUALITY?CaptureJpegQuality.label(value):value;
+            if(this==SIZE)return formats.sizeOption(choice.aspect,value);
+            if(this==QUALITY)return PhotoFormat.HIGHEST_QUALITY.equals(value)?"本机最高":CaptureJpegQuality.label(value);
+            return value;
         }
     }
 
@@ -229,7 +231,7 @@ public final class LibraryActivity extends Activity {
 
     private void formatPage(List<CameraPage.Row> rows){
         page.section=PHOTO_FORMAT;page.title=PHOTO_FORMAT;page.subtitle="";page.note="";
-        PhotoFormat.Choice choice=formats==null?null:formats.resolve(photoFormat());
+        PhotoFormat.Choice choice=formats==null?null:formats.menuChoice(photoFormat());
         if(choice==null||!formats.variable(choice)){
             page.empty=formats==null?"未能读取相机照片规格":"当前相机没有可选档位";
             page.footer="MENU 返回";return;
@@ -247,17 +249,17 @@ public final class LibraryActivity extends Activity {
 
     private void formatAction(){
         if(formats==null||page.rows.isEmpty())return;
-        PhotoFormat.Choice choice=formats.resolve(photoFormat());
+        PhotoFormat.Choice choice=formats.menuChoice(photoFormat());
         if(mode.equals("photo_format")){
             formatRow=formatRows(choice).get(selection);
             selection=Math.max(0,formatRow.values(formats,choice).indexOf(formatRow.value(choice)));
             mode="photo_format_choice";render();return;
         }
         String value=formatRow.values(formats,choice).get(selection);
-        PhotoFormat.Choice defaults=formats.resolve(new PhotoFormat.Choice(choice.aspect,null,null));
+        PhotoFormat.Choice defaults=formats.menuChoice(new PhotoFormat.Choice(choice.aspect,null,null));
         android.content.SharedPreferences.Editor edit=getSharedPreferences(PhotoFormat.OPTIONS,0).edit();
         if(formatRow==FormatRow.ASPECT)
-            defaults=formats.resolve(new PhotoFormat.Choice(null,null,null));
+            defaults=formats.menuChoice(new PhotoFormat.Choice(null,null,null));
         if(value.equals(formatRow.value(defaults)))edit.remove(formatRow.key);
         else edit.putString(formatRow.key,value);
         if(!edit.commit()){showNotice("设置未保存","请检查后重试。");return;}
@@ -267,7 +269,7 @@ public final class LibraryActivity extends Activity {
 
     private void closeFormatChoice(){
         mode="photo_format";
-        selection=Math.max(0,formatRows(formats.resolve(photoFormat())).indexOf(formatRow));
+        selection=Math.max(0,formatRows(formats.menuChoice(photoFormat())).indexOf(formatRow));
         render();
     }
 
