@@ -250,7 +250,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native
     }catch(const std::exception& x){fail(e,x.what());}
 }
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePrescaleInfo(
-        JNIEnv* e,jclass,jobject image,jobject developed,jobject input,jint width,jint height){
+        JNIEnv* e,jclass,jobject image,jobject input,jint width,jint height){
     try {
         void* m=memory(e,image);
         unsigned address=0;
@@ -264,15 +264,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
         const sl::UyvyLayout layout(cw,ch,w,h,x,y,offset,reported);
         if(layout.width!=unsigned(width)||layout.height!=unsigned(height))
             throw std::runtime_error("pre-scale output and UYVY target dimensions differ");
-        auto checkIndependent=[&](jobject source){
-            unsigned inputAddress=0;
-            unsigned inputSpan=memorySpan(memory(e,source),inputAddress);
-            if(uint64_t(address)<uint64_t(inputAddress)+inputSpan
-                    &&uint64_t(inputAddress)<uint64_t(address)+span)
-                throw std::runtime_error("pre-scale output aliases its input memory");
-        };
-        checkIndependent(input);
-        if(!e->IsSameObject(input,developed))checkIndependent(developed);
+        unsigned inputAddress=0;
+        const unsigned inputSpan=memorySpan(memory(e,input),inputAddress);
+        if(uint64_t(address)<uint64_t(inputAddress)+inputSpan
+                &&uint64_t(inputAddress)<uint64_t(address)+span)
+            throw std::runtime_error("pre-scale output aliases its input memory");
         std::ostringstream info;
         info<<"out_canvas="<<cw<<"x"<<ch<<" out_target="<<w<<"x"<<h<<"+"<<x<<"+"<<y
             <<" out_offset="<<offset<<" out_mem="<<reported;

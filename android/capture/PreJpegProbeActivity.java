@@ -313,7 +313,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private PhotoFiles photoFiles;
     private Object retainedImage;private long lutCache;private Bitmap lutReview;
     private final SonyCapturePrescale prescale = new SonyCapturePrescale(){
-        public void releaseImage(Object image){PreJpegProbeActivity.this.release(image);}
+        public boolean releaseImage(Object image){return PreJpegProbeActivity.this.release(image);}
         public long now(){return SystemClock.elapsedRealtime();}
         public void event(String name,String detail){PreJpegProbeActivity.this.event(name,detail);}
     };
@@ -1469,14 +1469,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 reviewCrop=null;
                 if(productUi()&&lutSession()){
                     // RAW saving is coupled to the developer's record.
-                    CapturePrescale.Result prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired());
-                    if(prepared.image!=image){
-                        Object developedImage=image;
-                        image=prepared.image;
-                        developedGeometry=prepared.size;
-                        if(paired())originalImage=developedImage;
-                        else release(developedImage);
-                    }
+                    boolean keepOriginal=paired();
+                    CapturePrescale.Result prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired(),keepOriginal);
+                    Object source=image;
+                    image=prepared.image;
+                    developedGeometry=prepared.size;
+                    originalImage=prepared.keepOrReleaseSource(prescale,source,keepOriginal);
                     String targetAspect=PhotoFormat.aspectOf(prescaleTarget);
                     if(nativeTier!=null&&targetAspect!=null&&prescaleTarget.fits(developedGeometry)
                             && !targetAspect.equals(PhotoFormat.aspectOf(developedGeometry)))reviewCrop=prescaleTarget;
@@ -2490,9 +2488,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         catch(Throwable e){event("shutter_handback_error","unlock "+cause(e));}
         event("shutter_handback","direct_shutter_was_running="+wasRunning+" stopped="+stopped+" release_unlocked="+unlocked+" wait_ms="+(SystemClock.elapsedRealtime()-start));
     }
-    private void release(Object value){if(value!=null)try{
-        Method valid=value.getClass().getMethod("isValid");if(((Boolean)valid.invoke(value)).booleanValue())value.getClass().getMethod("release").invoke(value);
-    }catch(Throwable e){cleanupFailed=true;event("release_error",cause(e).toString());}}
+    private boolean release(Object value){
+        if(value==null)return true;
+        try{
+            Method valid=value.getClass().getMethod("isValid");
+            if(((Boolean)valid.invoke(value)).booleanValue())value.getClass().getMethod("release").invoke(value);
+            return true;
+        }catch(Throwable e){
+            cleanupFailed=true;event("release_error",cause(e).toString());
+            return false;
+        }
+    }
     /** Sony's APS-C crop keys, when this body exposes any (older A7 bodies may not). */
     private static String apscParameters(Camera.Parameters p){
         StringBuilder out=new StringBuilder();String flat=p.flatten();
