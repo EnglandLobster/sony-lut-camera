@@ -127,6 +127,10 @@ final class PhotoFormat {
         return tableSize(parameters,parameters.get(SIZE),parameters.get(ASPECT));
     }
 
+    static CaptureGeometry sameAspectTier(Map<String,String> parameters, CaptureGeometry source) {
+        return tableSize(parameters, parameters.get(SIZE), aspectOf(source));
+    }
+
     private static CaptureGeometry tableSize(Map<String,String> parameters,String tier,String aspect) {
         String label=sizeLabel(tier);
         if(label.isEmpty()||aspect==null)return null;

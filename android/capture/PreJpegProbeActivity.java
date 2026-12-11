@@ -156,6 +156,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private long surfaceWaitStarted=-1;
     private final Runnable retrySurface=new Runnable(){public void run(){open();}};
     private CaptureJpegQuality captureQuality;
+    private boolean shotFormatVerified;
     private Map<String,String> initialCaptureSettings;
     private String settingsNotice="",settingsNoticeFooter="";
     private boolean settingsNoticeShown;
@@ -305,7 +306,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private int catalogued,cataloguedAtOpen;
     // Store notifications queue on the same worker as grading. The original
     // remains the sole pending store until confirmed, even with overlap enabled.
-    private boolean lutApplied;private Bitmap sourceReference;
+    private boolean lutApplied,gradeCrop,fuseSourceReference;
+    private CaptureGeometry reviewCrop;
+    private Bitmap sourceReference;
+    private final int[] gradedReviewBins=new int[LumaHistogram.BINS],sourceReviewBins=new int[LumaHistogram.BINS];
     private PhotoFiles photoFiles;
     private Object retainedImage;private long lutCache;private Bitmap lutReview;
     private final SonyCapturePrescale prescale = new SonyCapturePrescale(){
@@ -1324,6 +1328,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(gate.arm()){
         shutterNoticed=false;
         final long shot=gate.shot();processingProgress.begin(shot);pressAt=SystemClock.elapsedRealtime();timingOrigin=origin;journalAtPress=journalWriteMs();
+        reviewHistogramLogged=false;shotFormatVerified=false;
         originalFile=null;gradedFile=null;originalHandedOff=false;gradedHandedOff=false;displayedAt=0;nextReadyAt=0;awaitFirstFrame=false;lutApplied=false;
         // Bodies with the completed-store callback grade while the original is
         // being written: pixel-checked on ILCE-6300 2.01, and the A7R II port of
@@ -1332,7 +1337,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 &&(!alternateOverlap||shot%2==0);
         event("armed","origin="+origin+" lut_cache_reused="+(shot>1)+" overlap_original="+overlapThisShot);
         ui.post(new Runnable(){public void run(){if(shot==gate.shot()){clearOriginalReview();reviewing=false;review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);}}});
-        developEnabledThisShot=productUi()&&getIntent().getBooleanExtra("develop_animation",true)
+        developEnabledThisShot=productUi()&&uiMotion()&&getIntent().getBooleanExtra("develop_animation",true)
                 &&(!getIntent().getBooleanExtra("develop_animation_alternate",false)||shot%2==1);
         if(productHud!=null){productHud.hideLiveHint();productHud.liveHistogram.clear();productHud.beginDeveloping(shot,developEnabledThisShot);}
         event("develop_animation_mode","enabled="+developEnabledThisShot);
@@ -1352,14 +1357,19 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // arm still enforces the original-colour preview barrier.
             if(gate.state()==PreJpegGate.State.READY)arm("raw_callback_without_shutter_notice");
             gate.raw();rawAt=SystemClock.elapsedRealtime();event("raw_received","from_press_ms="+(rawAt-pressAt));workerActive=true;
-            CaptureGeometry targetThisShot=null;
+            CaptureGeometry targetThisShot=null,nativeTierThisShot=null;
             if(productUi()){
                 try{
                     Map<String,String> parameters=new CameraExposureDriver(camera).read();
                     CaptureGeometry target=CaptureGeometry.parse(parameters.get(PhotoFormat.PICTURE));
                     if(target.withinSensor(sensorMaximum,parameters.get("picture-size-values"))){
-                        updateFormatReadback(parameters,target);
+                        if(captureQuality!=null)observeCaptureQuality("quality_at_raw",parameters);
+                        else updateFormatReadback(parameters,target);
+                        shotFormatVerified=true;
                         targetThisShot=target;
+                        if(target.same(logicalOutputSize))
+                            nativeTierThisShot=PhotoFormat.sameAspectTier(parameters,sensorMaximum);
+                        event("develop_settings",developSettings(parameters));
                     }else event("photo_format_readback_unavailable","out_of_bounds="+target);
                 }catch(Exception error){event("photo_format_readback_unavailable",error.toString());}
                 event("photo_format","requested {"+captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
@@ -1368,8 +1378,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // RAW delivery confirms exposure is complete. Follow Sony's
             // progress-layout protocol: draw first, restore graphics 300ms later.
             ui.post(new Runnable(){public void run(){ui.removeCallbacks(restoreGraphics);ui.postDelayed(restoreGraphics,300);}});
-            final CaptureGeometry target=targetThisShot;
-            work.post(new Runnable(){public void run(){process(raw,target);}});
+            final CaptureGeometry target=targetThisShot,nativeTier=nativeTierThisShot;
+            work.post(new Runnable(){public void run(){process(raw,target,nativeTier);}});
         }catch(Throwable e){
             // A rejected callback still transfers RAW ownership to us. Release
             // it so camera teardown cannot wait forever for an orphaned buffer.
@@ -1377,6 +1387,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(gate.state()!=PreJpegGate.State.FAILED)failure("raw_state",e);
         }
     }
+    private static String developSettings(Map<String,String> parameters){
+        StringBuilder detail=new StringBuilder();
+        for(String key:new String[]{"scene-mode","iso-sensitivity","shutter-speed-nume","shutter-speed-deno",
+            "color-mode","contrast","saturation","sharpness","picture-effect","dro-mode","dro-level",
+            "long-exposure-nr","lens-correction-shading-whole"}){
+            String value=parameters.get(key);
+            if(value!=null)detail.append(key).append('=').append(value).append(' ');
+        }
+        return detail.toString().trim();
+    }
+
     /** Work thread, a failure after exposure. Sony keeps the camera until every
      * record declared by RECORD_COUNT is stored: with them missing,
      * CameraEx.release blocked forever in CameraHardwareDiadem::release
@@ -1406,7 +1427,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }catch(Throwable e){event("failure_records_error","where="+where+" "+cause(e));}
         return owned;
     }
-    private void process(Object raw,CaptureGeometry prescaleTarget){
+    private void process(Object raw,CaptureGeometry prescaleTarget,CaptureGeometry nativeTier){
         Object image=null, originalImage=null;
         boolean rawTransferred=false,imageTransferred=false;
         storesIssued=0;
@@ -1423,9 +1444,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     f.getClass().getMethod("setRawFileStoreEnabled",boolean.class).invoke(f,true);
                     event("raw_file_store","enabled="+f.getClass().getMethod("isRawFileStoreEnabled").invoke(f));
                 }
-                if(!((Boolean)f.getClass().getMethod("execute").invoke(f)).booleanValue())throw new IOException("develop returned false");
-                image=f.getClass().getMethod("getOutput").invoke(f);if(image==null)throw new IOException("develop returned no image");
-                event("develop_done","ms="+(SystemClock.elapsedRealtime()-begin)+" raw_valid="+rawType.getMethod("isValid").invoke(raw));
+                Method execute=f.getClass().getMethod("execute"),getOutput=f.getClass().getMethod("getOutput");
+                long executeAt=SystemClock.elapsedRealtime();
+                if(!((Boolean)execute.invoke(f)).booleanValue())throw new IOException("develop returned false");
+                long outputAt=SystemClock.elapsedRealtime();
+                image=getOutput.invoke(f);if(image==null)throw new IOException("develop returned no image");
+                long doneAt=SystemClock.elapsedRealtime();
+                event("develop_done","ms="+(doneAt-begin)+" setup_ms="+(executeAt-begin)
+                    +" execute_ms="+(outputAt-executeAt)+" output_ms="+(doneAt-outputAt)
+                    +" raw_valid="+rawType.getMethod("isValid").invoke(raw));
                 f.getClass().getMethod("release").invoke(f);filter=null;
                 int w=((Integer)imageType.getMethod("getWidth").invoke(image)).intValue(),h=((Integer)imageType.getMethod("getHeight").invoke(image)).intValue();
                 int format=((Integer)imageType.getMethod("getImageFormat").invoke(image)).intValue();
@@ -1439,25 +1466,38 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 developedGeometry=developed;
                 event("developed_geometry","requested="+captureGeometry+" developed="+developed
                     +" matches_readback="+developed.same(captureGeometry));
+                reviewCrop=null;gradeCrop=false;
                 if(productUi()&&lutSession()){
-                    // RAW saving is coupled to the developer's record. A
-                    // generic filter output has no proven ARW association.
-                    Object prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,rawPaired());
+                    // RAW saving is coupled to the developer's record.
+                    Object prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired());
                     if(prepared!=image){
                         Object developedImage=image;
                         image=prepared;
-                        developedGeometry=prescaleTarget;
+                        developedGeometry=CapturePrescale.scaleSize(developed,prescaleTarget,nativeTier);
                         if(paired())originalImage=developedImage;
                         else release(developedImage);
                     }
+                    String targetAspect=PhotoFormat.aspectOf(prescaleTarget);
+                    if(nativeTier!=null&&targetAspect!=null&&prescaleTarget.fits(developedGeometry)
+                            && !targetAspect.equals(PhotoFormat.aspectOf(developedGeometry))){
+                        reviewCrop=prescaleTarget;
+                        gradeCrop=CapturePrescale.gradeCrop(developedGeometry,reviewCrop,nativeTier,rawPaired());
+                        event("lut_region","input="+developedGeometry+" review="+reviewCrop
+                            +" grade="+(gradeCrop?"center_margin_16":"full")+" raw_store="+rawPaired());
+                    }
                 }
-                if(lutSession())prepareReviewBuffers(developedGeometry);
+                if(lutSession())prepareReviewBuffers(reviewCrop==null?developedGeometry:reviewCrop);
                 if(!productUi()&&photoFiles!=null)photoFiles.expect(developed);
-                if(sourceReference!=null){
-                    long referenceAt=SystemClock.elapsedRealtime();Native.devicePreview(image,sourceReference);
+                // A shared original store and an exported diagnostic reference
+                // need a snapshot before Sony receives the source.
+                fuseSourceReference=sourceReference!=null&&!sourceReferenceEnabled&&(!paired()||originalImage!=null);
+                if(sourceReference!=null&&!fuseSourceReference){
+                    long referenceAt=SystemClock.elapsedRealtime();
+                    Native.devicePreview(image,sourceReference,reviewCropWidth(),reviewCropHeight(),reviewSampleStep(),
+                        productUi()?sourceReviewBins:null);
                     event("source_reference_snapshot","ms="+(SystemClock.elapsedRealtime()-referenceAt)+" source=lut_input_before_store sample="+sourceReference.getWidth()+"x"+sourceReference.getHeight());
-                    publishDevelopPreview(false);
                 }
+                publishDevelopPreview(false,image);
                 if(paired()){
                     gate.savingOriginal();retainedImage=image;storeAt=SystemClock.elapsedRealtime();
                     // Original preservation prepares grading; only the graded
@@ -1661,20 +1701,44 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             throw new IOException("retained YC invalid before LUT");
         event("lut_begin","trigger="+trigger+" original_confirmed="+(originalFile!=null)+" no_jpeg_decode=true");
         long start=SystemClock.elapsedRealtime();processing(CaptureProgress.Stage.GRADE,"正在应用 LUT");
-        String stats=Native.deviceLutReview(retainedImage,lutCache,lutReview);lutApplied=true;
+        String stats=Native.deviceLutReviewRegion(retainedImage,lutCache,lutReview,
+            fuseSourceReference?sourceReference:null,reviewCropWidth(),reviewCropHeight(),gradeCrop,reviewSampleStep(),
+            productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null);
+        lutApplied=true;
+        if(fuseSourceReference)event("source_reference_snapshot","source=fused_lut_input sample="
+            +sourceReference.getWidth()+"x"+sourceReference.getHeight());
         event("lut_done","wall_ms="+(SystemClock.elapsedRealtime()-start)+" "+stats);
-        publishDevelopPreview(true);
+        publishDevelopPreview(true,null);
     }
-    // Runs only after the native preview writer has completed, on the same
-    // worker. UI receives an owned copy; it never races native buffer reuse.
-    private void publishDevelopPreview(final boolean graded){
+    private int reviewCropWidth(){return reviewCrop==null?0:reviewCrop.width;}
+    private int reviewCropHeight(){return reviewCrop==null?0:reviewCrop.height;}
+    private int reviewSampleStep(){
+        return LumaHistogram.sampleStep(lutReview.getWidth(),lutReview.getHeight(),HistogramGraphics.MAX_SAMPLES);
+    }
+    // UI receives an owned thumbnail. Source animation starts before grading,
+    // while the full comparison bitmap is filled by the grading workers.
+    private void publishDevelopPreview(final boolean graded,Object image){
         if(!developEnabledThisShot)return;
         final long shot=gate.shot();long start=SystemClock.elapsedRealtime();
-        final float aspect=developedGeometry.aspect();
+        final float aspect=(reviewCrop==null?developedGeometry:reviewCrop).aspect();
         DevelopingPreview.Source ownedSource=null;Bitmap ownedBitmap=null;boolean posted=false;
         try{
             if(graded)ownedBitmap=DevelopingPreview.thumbnail(lutReview);
-            else ownedSource=DevelopingPreview.createSource(sourceReference);
+            else if(fuseSourceReference){
+                Bitmap thumbnail=DevelopingPreview.allocateThumbnail(lutReview);
+                try{
+                    Native.devicePreview(image,thumbnail,reviewCropWidth(),reviewCropHeight(),1,null);
+                }catch(Exception error){
+                    thumbnail.recycle();
+                    developEnabledThisShot=false;
+                    event("develop_preview_disabled",error.toString());
+                    return;
+                }catch(OutOfMemoryError error){
+                    thumbnail.recycle();
+                    throw error;
+                }
+                ownedSource=DevelopingPreview.fromOwnedThumbnail(thumbnail);
+            }else ownedSource=DevelopingPreview.createSource(sourceReference);
             final DevelopingPreview.Source source=ownedSource;final Bitmap bitmap=ownedBitmap;
             posted=ui.post(new Runnable(){public void run(){
                 if(!active||destroyed||closed||shot!=gate.shot()||productHud==null){
@@ -1751,11 +1815,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             boolean originalDone=!paired()||((originalFile!=null||originalHandedOff)&&(originalFile==null||!originalFile.equals(gradedFile)));
             if(workerActive||retainedImage!=null||!gradedDone||!originalDone)
                 throw new IllegalStateException("cannot rearm before the declared records complete and buffers transfer");
-            Camera.Parameters parameters=camera.getParameters();
-            if(captureQuality!=null)observeCaptureQuality("quality_before_rearm",CameraExposureDriver.snapshot(parameters));
-            Camera.Size current=parameters.getPictureSize();
-            if(current==null)throw new IOException("picture-size unavailable on rearm");
-            captureGeometry.verify(current.width,current.height);
+            // The product validates the current format on RAW delivery using the
+            // same snapshot that plans grading. Retry failed readback here,
+            // and keep the strict diagnostic check.
+            if(!productUi()||!shotFormatVerified){
+                Camera.Parameters parameters=camera.getParameters();
+                if(captureQuality!=null)observeCaptureQuality("quality_before_rearm",CameraExposureDriver.snapshot(parameters));
+                Camera.Size current=parameters.getPictureSize();
+                if(current==null)throw new IOException("picture-size unavailable on rearm");
+                captureGeometry.verify(current.width,current.height);
+            }
             prepareFilter();rearmAt=SystemClock.elapsedRealtime();
             event("next_preview_request","from_press_ms="+(rearmAt-pressAt)+" cache_preserved=true");
             // Keep the result visible while the native live view resumes behind
@@ -2114,7 +2183,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productHud==null)return;
         if(!histogramEnabled){productHud.reviewHistogram.clear();return;}
         long begin=SystemClock.elapsedRealtime();
-        boolean ok=HistogramGraphics.sample(shown,productHud.reviewHistogram);
+        boolean ok=productHud.reviewHistogram.fromReview(shown==sourceReference?sourceReviewBins:gradedReviewBins);
         if(!reviewHistogramLogged){reviewHistogramLogged=true;
             event("review_histogram","valid="+ok+" size="+(shown==null||shown.isRecycled()?"none":shown.getWidth()+"x"+shown.getHeight())+" ms="+(SystemClock.elapsedRealtime()-begin));}
         productHud.update();

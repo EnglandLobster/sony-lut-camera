@@ -90,7 +90,37 @@ CachedLut* prepareLut(const std::string& path,const std::string& cache,const std
         <<",\"cache_budget_mib\":"<<cacheMiB<<",\"table_init_ms\":"<<tableMs<<",\"native_prepare_ms\":"<<(sl::milliseconds()-start)<<"}";
     c->loadInfo=info.str();return c.release();
 }
-std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTable* table,int workers,const sl::PreviewTarget* preview=nullptr){
+struct ReviewBitmap {
+    JNIEnv* env;
+    jobject bitmap;
+    sl::PreviewTarget target{nullptr,0,0,0};
+
+    ReviewBitmap(JNIEnv* env,jobject bitmap):env(env),bitmap(bitmap) {
+        if(!bitmap)return;
+        AndroidBitmapInfo info;
+        if(AndroidBitmap_getInfo(env,bitmap,&info)||info.format!=ANDROID_BITMAP_FORMAT_RGBA_8888
+                ||info.width>1024||info.height>1024)
+            throw std::runtime_error("invalid review bitmap");
+        void* pixels=nullptr;
+        if(AndroidBitmap_lockPixels(env,bitmap,&pixels))throw std::runtime_error("cannot lock review bitmap");
+        target=sl::PreviewTarget{static_cast<uint8_t*>(pixels),int(info.width),int(info.height),info.stride};
+    }
+    ~ReviewBitmap(){if(target.rgba)AndroidBitmap_unlockPixels(env,bitmap);}
+    void histogram(int step,jintArray output) const {
+        if(!output)return;
+        if(!target.rgba||env->GetArrayLength(output)!=128)throw std::runtime_error("invalid review histogram");
+        jint bins[128]={0};
+        sl::review_histogram(target,step,bins);
+        env->SetIntArrayRegion(output,0,128,bins);
+    }
+private:
+    ReviewBitmap(const ReviewBitmap&);
+    ReviewBitmap& operator=(const ReviewBitmap&);
+};
+
+std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTable* table,int workers,
+        const sl::PreviewTarget* preview=nullptr,const sl::PreviewTarget* source=nullptr,
+        int cropWidth=0,int cropHeight=0,bool gradeCrop=false){
     double callStart=sl::milliseconds();
     void* m=memory(e,image);
     unsigned w,h;
@@ -99,12 +129,18 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
     {
         Mapping map(m);mapTime=sl::milliseconds()-callStart;
         const sl::UyvyLayout layout=uyvyLayout(m,map.size);
-        w=layout.width;h=layout.height;
-        size_t stride=layout.stride,first=layout.first;
+        const sl::UyvyRegion bounds{0,0,int(layout.width),int(layout.height)};
+        const sl::UyvyRegion visible=cropWidth>0
+            ?sl::UyvyRegion::centered(bounds.width,bounds.height,cropWidth,cropHeight):bounds;
+        // Include nearby encoder center and alignment rounding in the LUT.
+        const sl::UyvyRegion grade=gradeCrop?visible.expanded(bounds.width,bounds.height,16):bounds;
+        const sl::UyvyRegion sampled{visible.x-grade.x,visible.y-grade.y,visible.width,visible.height};
+        w=grade.width;h=grade.height;
+        size_t stride=layout.stride,first=layout.first+grade.offset(stride);
         properties=sl::milliseconds()-callStart-mapTime;
         double start=sl::milliseconds();if(table)table->prepare(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers);prepare=sl::milliseconds()-start;
         entriesPrepared=table?table->populatedEntries():0;
-        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview);elapsed=sl::milliseconds()-start;unmapStart=sl::milliseconds();
+        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview,source,&sampled);elapsed=sl::milliseconds()-start;unmapStart=sl::milliseconds();
     }
     double unmapTime=sl::milliseconds()-unmapStart;
     std::ostringstream out;out<<"{\"lut_size\":"<<lut.size()<<",\"lut_ms\":"<<elapsed<<",\"properties_ms\":"<<properties<<",\"map_ms\":"<<mapTime<<",\"unmap_ms\":"<<unmapTime<<",\"table_prepare_ms\":"<<prepare<<",\"table_resident_bytes\":"<<(table?table->residentBytes():0)<<",\"cache_page_bytes\":"<<(table?table->pageBytes():0)<<",\"cache_evicted_pages\":"<<(table?table->evictedPages():0)<<",\"cache_sampled_pairs\":"<<(table?table->sampledPairs():0)<<",\"table_entries_before\":"<<entriesBefore<<",\"table_entries_reused\":"<<entriesPrepared<<",\"table_entries\":"<<(table?table->populatedEntries():0)<<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h<<"}";return out.str();
@@ -158,30 +194,35 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
     try{if(!cache)throw std::runtime_error("missing prepared LUT");CachedLut& c=*reinterpret_cast<CachedLut*>(cache);return e->NewStringUTF(applyImage(e,image,c.lut,&c.table,c.workers).c_str());}
     catch(const std::exception& x){fail(e,x.what());return nullptr;}
 }
-extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceLutReview(JNIEnv* e,jclass,jobject image,jlong cache,jobject bitmap){
-    void* pixels=nullptr;
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceLutReviewRegion(
+        JNIEnv* e,jclass,jobject image,jlong cache,jobject graded,jobject source,jint cropWidth,jint cropHeight,
+        jboolean gradeCrop,jint step,jintArray gradedBins,jintArray sourceBins){
     try {
-        if(!cache)throw std::runtime_error("missing prepared LUT");CachedLut& c=*reinterpret_cast<CachedLut*>(cache);
-        AndroidBitmapInfo info;
-        if(AndroidBitmap_getInfo(e,bitmap,&info)||info.format!=ANDROID_BITMAP_FORMAT_RGBA_8888||info.width>1024||info.height>1024)throw std::runtime_error("invalid fused review bitmap");
-        if(AndroidBitmap_lockPixels(e,bitmap,&pixels))throw std::runtime_error("cannot lock fused review bitmap");
-        sl::PreviewTarget target{static_cast<uint8_t*>(pixels),int(info.width),int(info.height),info.stride};
-        std::string result=applyImage(e,image,c.lut,&c.table,c.workers,&target);
-        AndroidBitmap_unlockPixels(e,bitmap);pixels=nullptr;return e->NewStringUTF(result.c_str());
-    }catch(const std::exception& x){if(pixels)AndroidBitmap_unlockPixels(e,bitmap);fail(e,x.what());return nullptr;}
+        if(!cache||!graded)throw std::runtime_error("missing prepared LUT or review");
+        CachedLut& c=*reinterpret_cast<CachedLut*>(cache);
+        ReviewBitmap review(e,graded),reference(e,source);
+        std::string result=applyImage(e,image,c.lut,&c.table,c.workers,&review.target,
+            source?&reference.target:nullptr,cropWidth,cropHeight,gradeCrop);
+        review.histogram(step,gradedBins);
+        reference.histogram(step,sourceBins);
+        return e->NewStringUTF(result.c_str());
+    }catch(const std::exception& x){fail(e,x.what());return nullptr;}
 }
-extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePreview(JNIEnv* e,jclass,jobject image,jobject bitmap){
-    void* pixels=nullptr;
+extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePreview(
+        JNIEnv* e,jclass,jobject image,jobject bitmap,jint cropWidth,jint cropHeight,jint step,jintArray bins){
     try {
         void* m=memory(e,image);
         Mapping map(m);
         const sl::UyvyLayout layout=uyvyLayout(m,map.size);
-        AndroidBitmapInfo info;
-        if(AndroidBitmap_getInfo(e,bitmap,&info)||info.format!=ANDROID_BITMAP_FORMAT_RGBA_8888||info.width>1024||info.height>1024)throw std::runtime_error("invalid review bitmap");
-        if(AndroidBitmap_lockPixels(e,bitmap,&pixels))throw std::runtime_error("cannot lock review bitmap");
-        sl::preview_uyvy(static_cast<const uint8_t*>(map.data)+layout.first,layout.width,layout.height,layout.stride,static_cast<uint8_t*>(pixels),info.width,info.height,info.stride);
-        AndroidBitmap_unlockPixels(e,bitmap);pixels=nullptr;
-    }catch(const std::exception& x){if(pixels)AndroidBitmap_unlockPixels(e,bitmap);fail(e,x.what());}
+        const sl::UyvyRegion visible=cropWidth>0
+            ?sl::UyvyRegion::centered(layout.width,layout.height,cropWidth,cropHeight)
+            :sl::UyvyRegion{0,0,int(layout.width),int(layout.height)};
+        ReviewBitmap review(e,bitmap);
+        const sl::PreviewTarget& target=review.target;
+        sl::preview_uyvy(static_cast<const uint8_t*>(map.data)+layout.first+visible.offset(layout.stride),
+            visible.width,visible.height,layout.stride,target.rgba,target.width,target.height,target.stride);
+        review.histogram(step,bins);
+    }catch(const std::exception& x){fail(e,x.what());}
 }
 extern "C" JNIEXPORT jlong JNICALL Java_io_github_englandlobster_lutcamera_Native_saveSonyStream(JNIEnv* e,jclass,jobject stream,jstring path){
     FILE* file=nullptr;std::string output;bool owned=false;
@@ -211,7 +252,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native
     }catch(const std::exception& x){fail(e,x.what());}
 }
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePrescaleInfo(
-        JNIEnv* e,jclass,jobject image,jobject developed,jobject source,jint width,jint height){
+        JNIEnv* e,jclass,jobject image,jobject source,jint width,jint height){
     try {
         void* m=memory(e,image);
         unsigned address=0;
@@ -225,15 +266,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
         const sl::UyvyLayout layout(cw,ch,w,h,x,y,offset,reported);
         if(layout.width!=unsigned(width)||layout.height!=unsigned(height))
             throw std::runtime_error("pre-scale output and UYVY target dimensions differ");
-        auto checkDisjoint=[&](jobject input){
-            unsigned inputAddress=0;
-            unsigned inputSpan=memorySpan(memory(e,input),inputAddress);
-            if(uint64_t(address)<uint64_t(inputAddress)+inputSpan
-                    &&uint64_t(inputAddress)<uint64_t(address)+span)
-                throw std::runtime_error("pre-scale output aliases its input memory");
-        };
-        checkDisjoint(developed);
-        if(!e->IsSameObject(developed,source))checkDisjoint(source);
+        unsigned inputAddress=0;
+        unsigned inputSpan=memorySpan(memory(e,source),inputAddress);
+        if(uint64_t(address)<uint64_t(inputAddress)+inputSpan
+                &&uint64_t(inputAddress)<uint64_t(address)+span)
+            throw std::runtime_error("pre-scale output aliases its input memory");
         std::ostringstream info;
         info<<"out_canvas="<<cw<<"x"<<ch<<" out_target="<<w<<"x"<<h<<"+"<<x<<"+"<<y
             <<" out_offset="<<offset<<" out_mem="<<reported;

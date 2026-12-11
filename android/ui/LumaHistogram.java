@@ -64,6 +64,12 @@ final class LumaHistogram {
         return finish();
     }
 
+    boolean fromReview(int[] bins){
+        clear();
+        for(int i=0;i<BINS;i++)counts[i]=bins[i];
+        return finish();
+    }
+
     /** Begin a sampled bitmap count. */
     void beginSamples(){clear();}
     /** Adds every step-th pixel of one ARGB row: pixels[offset+k*step]. */

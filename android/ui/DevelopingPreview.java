@@ -22,19 +22,24 @@ final class DevelopingPreview {
     private final Paint imagePaint=new Paint();
     private final RectF fitted=new RectF();
 
-    // Called on the existing capture worker only after its preview write finishes.
-    static Bitmap thumbnail(Bitmap input){
+    static Bitmap allocateThumbnail(Bitmap input){
         float[] fit=ReviewGeometry.fit(input.getWidth(),input.getHeight(),WIDTH,HEIGHT,1);
         int width=Math.max(1,Math.round(input.getWidth()*fit[0])),height=Math.max(1,Math.round(input.getHeight()*fit[1]));
-        Bitmap copy=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
-        try{new Canvas(copy).drawBitmap(input,null,new Rect(0,0,width,height),new Paint(Paint.FILTER_BITMAP_FLAG));return copy;}
+        return Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+    }
+    // Called on the existing capture worker only after its preview write finishes.
+    static Bitmap thumbnail(Bitmap input){
+        Bitmap copy=allocateThumbnail(input);
+        try{new Canvas(copy).drawBitmap(input,null,new Rect(0,0,copy.getWidth(),copy.getHeight()),new Paint(Paint.FILTER_BITMAP_FLAG));return copy;}
         catch(RuntimeException e){copy.recycle();throw e;}
         catch(OutOfMemoryError e){copy.recycle();throw e;}
     }
-    static Source createSource(Bitmap input){
-        Source frame=new Source();
+    static Source createSource(Bitmap input){return fromOwnedThumbnail(thumbnail(input));}
+    static Source fromOwnedThumbnail(Bitmap thumbnail){
+        Source frame=null;
         try{
-            frame.positive=thumbnail(input);
+            frame=new Source();
+            frame.positive=thumbnail;
             int width=frame.positive.getWidth(),height=frame.positive.getHeight();
             frame.negative=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
             Paint paint=new Paint();
@@ -52,8 +57,11 @@ final class DevelopingPreview {
             frame.composite=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
             frame.compositeCanvas=new Canvas(frame.composite);
             return frame;
-        }catch(RuntimeException e){frame.release();throw e;}
-        catch(OutOfMemoryError e){frame.release();throw e;}
+        }catch(RuntimeException e){discardSource(frame,thumbnail);throw e;}
+        catch(OutOfMemoryError e){discardSource(frame,thumbnail);throw e;}
+    }
+    private static void discardSource(Source frame,Bitmap thumbnail){
+        if(frame==null)recycle(thumbnail);else frame.release();
     }
     void begin(long shot,boolean enabled){end();timeline.begin(shot,enabled);}
     boolean source(long shot,Source incoming,long now){

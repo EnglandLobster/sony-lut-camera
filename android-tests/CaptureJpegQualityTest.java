@@ -31,6 +31,7 @@ public final class CaptureJpegQualityTest {
         String refused, substitute;
         boolean failAfterApply, dieAfterApply;
         boolean modeDependent;
+        int reads;
         String nativeFormat, nativeQuality, jpegQuality, jpegValues;
 
         CameraMap(String advertised, String quality) {
@@ -50,6 +51,7 @@ public final class CaptureJpegQualityTest {
         }
 
         public Map<String,String> read() {
+            reads++;
             return new LinkedHashMap<String,String>(values);
         }
 
@@ -138,6 +140,8 @@ public final class CaptureJpegQualityTest {
         for (int shot=0; shot<2; shot++) {
             gate.arm();
             gate.raw();
+            int beforeShotRead = camera.reads;
+            check(setup.observeQuality(camera.read()).actual.equals(inherited), "quality checked at RAW delivery");
             if (records == 2) {
                 gate.savingOriginal();
                 gate.originalSaved();
@@ -147,8 +151,8 @@ public final class CaptureJpegQualityTest {
             }
             gate.saved();
             check(gate.beginRearm(gate.shot()), "rearm after " + records + " JPEG record(s), RAW=" + raw);
-            check(setup.observeQuality().actual.equals(inherited), "quality survives rearm");
             check(gate.rearmed(gate.shot()), "next shot ready");
+            check(camera.reads == beforeShotRead + 1, "format and quality share the RAW read; rearm makes no read");
         }
         setup.close();
         check(camera.writes.isEmpty() && camera.journal.pending == null, "zero quality writes on PF 1.1");
