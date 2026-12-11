@@ -14,7 +14,7 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.3-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.4) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.4/SonyLutCamera-v0.12.3-beta.4.apk)。可选照片画幅、像素尺寸与 JPEG 画质，拍完更快回到取景。
+测试版 [v0.12.3-beta.5](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.5) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.5/SonyLutCamera-v0.12.3-beta.5.apk)。取景时短按 MENU，更快回到 LUT 库。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -128,6 +128,11 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3-beta.5**（预发行测试版）
+
+- **取景时按 `MENU` 更快回到 LUT 库，退出和取景切换也更快。** 短按后立即显示「正在返回 LUT 库…」。修复了直通快门停止回调被同一线程的等待卡住、白等约 1 秒的问题，适用于 A7R II、A7 II、A7S II、A6300 等机身。退出时跳过未改动的设置，并合并可一起恢复的相机参数。
+- 包含 beta.1–beta.4 的照片规格（画幅比例、L／M／S 像素、JPEG 画质，相机硬件可在调色前缩放）、自定义白平衡色温（K 值）、实体 EV 转盘、`Fn` 快捷设置，以及 LUT 导入、预览和相册提速。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
 
 **v0.12.3-beta.4**（预发行测试版）
 

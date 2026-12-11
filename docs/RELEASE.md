@@ -1,3 +1,16 @@
+# v0.12.3-beta.5 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.5/SonyLutCamera-v0.12.3-beta.5.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.5) · [安装教程](USER_GUIDE.md)
+
+code148。最新正式版为 v0.12.2。
+
+- **取景时按 `MENU` 更快回到 LUT 库，退出和取景切换也更快。** 短按后立即显示「正在返回 LUT 库…」。修复了直通快门停止回调被同一线程的等待卡住、白等约 1 秒的问题，适用于 A7R II、A7 II、A7S II、A6300 等机身。退出时跳过未改动的设置，并合并可一起恢复的相机参数。
+- 包含 beta.1–beta.4 的照片规格（画幅比例、L／M／S 像素、JPEG 画质，相机硬件可在调色前缩放）、自定义白平衡色温（K 值）、实体 EV 转盘、`Fn` 快捷设置，以及 LUT 导入、预览和相册提速。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
+
+机主已在 A7R II 试用这次优化，并确认返回手感满意。
+
+## 历史发行记录
+
 # v0.12.3-beta.4 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.4/SonyLutCamera-v0.12.3-beta.4.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.4) · [安装教程](USER_GUIDE.md)
@@ -9,8 +22,6 @@ code147。最新正式版为 v0.12.2。
 - 包含 beta.1–beta.3 的自定义白平衡色温、实体 EV 转盘、Fn 快捷设置，以及 LUT 导入、参考图和相册加载提速。可从 v0.12.2 或 v0.12.3-beta.3 直接覆盖升级，保留导入的 LUT 和照片。
 
 可选的开发测试工具 SonyDevConnect 升至 0.9，支持双 ABI、从 APK 加载库的回退，以及通过 SD 卡的 `SONYLUT/WIFI.TXT` 一次性配置 Wi-Fi。配置成功后会清零并删除该文件。[开发工具说明](../dev-connect/README.md)
-
-## 历史发行记录
 
 # v0.12.3-beta.3 测试包
 

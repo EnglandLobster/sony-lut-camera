@@ -1,11 +1,11 @@
 # LUT Camera 新手安装与使用教程
 
-**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.2** 和测试版 **v0.12.3-beta.4**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
+**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.2** 和测试版 **v0.12.3-beta.5**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
 
 > **[直接下载 LUT Camera v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)**
 > [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
 
-测试版 [v0.12.3-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.4) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.4/SonyLutCamera-v0.12.3-beta.4.apk)。新增「照片规格」，拍完更快回到取景。
+测试版 [v0.12.3-beta.5](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.5) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.5/SonyLutCamera-v0.12.3-beta.5.apk)。取景时短按 MENU，更快回到 LUT 库。
 
 **操作路线：准备 APK 和安装工具 → 相机设为 MTP → 连接电脑 → 选择本地 APK 安装 → 相机里打开 LUT Camera。**
 
@@ -257,6 +257,8 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 [提交问题](https://github.com/EnglandLobster/sony-lut-camera/issues) 时不要附 Wi-Fi 密码、未经许可的 LUT 或私人原片；可先提供文字和脱敏日志。
 
 ## 版本动态
+
+**v0.12.3-beta.5** 取景时短按 `MENU`，立即看到「正在返回 LUT 库…」，并更快回到 LUT 库。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级。
 
 **v0.12.3-beta.4** 新增[照片规格](#照片规格)，按需在调色前用相机硬件缩放和裁切，并加快拍后回看和直方图。A7R II（42 MP）实测，M 档的 3D LUT 调色约 0.9–1.4 秒，连续拍摄时从按下快门到可再拍约 3.5–4.9 秒。可从 v0.12.2 或 v0.12.3-beta.3 直接覆盖升级，保留导入的 LUT 和照片。
 
