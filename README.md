@@ -14,7 +14,7 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.3-beta.5](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.5) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.5/SonyLutCamera-v0.12.3-beta.5.apk)。取景时短按 MENU，更快回到 LUT 库。
+测试版 [v0.12.3-beta.6](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.6) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.6/SonyLutCamera-v0.12.3-beta.6.apk)。原色取景，半按直接对焦，对焦框和曝光补偿更好用。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -76,7 +76,7 @@
 | | 右 | ISO 列表 |
 | | 左 | 白平衡列表 |
 | | 下 / Fn | 打开拍摄设置，P／A／S 与 M＋ISO AUTO 的首项是曝光补偿 |
-| | 中央键 | 自由点时移动对焦点。共用拨轮时切换功能，其余情况可将软件曝光补偿归零 |
+| | 中央键 | 多拨轮机身在自由点下直接移动对焦点。共用拨轮的机身用中央键切换拨轮功能。其他情况下可将软件曝光补偿归零 |
 | | DISP | 切换信息显示 |
 | | 播放键 | 打开应用内相册 |
 | 相册 | 左 / 右 | 较早 / 较新的照片 |
@@ -96,7 +96,7 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 
 P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿」，用 ←／→ 每次调 1/3 EV。按键和拨轮立即更新读数，停手约 250 ms 后合并写入相机。实体曝光补偿转盘拨离 0 时由机身转盘控制。
 
-列表里用上 / 下或拨轮选择，中央键确定，MENU 返回。ISO 和白平衡列表在选择时就实时预览，中央键确定使用，MENU 取消并恢复原值。对焦设置里，中央键打开该项的选项列表，左 / 右可以不打开列表直接切换；在对焦区域里选「自由点」并确定后，直接进入移动对焦点。移动对焦点时用方向键或拨轮移动方框，中央键保存，MENU 取消。「网格线」可选九宫格、九宫格＋对角线、方形网格或中心十字，默认关，DISP 切到纯净画面时也显示。半按合焦后，对焦位置显示绿框，左下角亮绿点。档位、ISO、白平衡、软件曝光补偿（仅无实体 EV 转盘的机身）、各档的光圈 / 快门、对焦设置和网格线会记住，下次进入时恢复；退出应用时相机恢复你原来的设置，模式跟随转盘当前位置。
+列表里用上 / 下或拨轮选择，中央键确定，MENU 返回。ISO 和白平衡列表在选择时就实时预览，中央键确定使用，MENU 取消并恢复原值。对焦设置里，中央键打开该项的选项列表，左 / 右可以不打开列表直接切换；在对焦区域里选「自由点」并确定后，直接进入移动对焦点。移动对焦点时用方向键或拨轮移动方框，中央键保存，半按快门保存并对焦，MENU 取消。「网格线」可选九宫格、九宫格＋对角线、方形网格或中心十字，默认关，DISP 切到纯净画面时也显示。中间和自由点待机显示白框，半按合焦后变绿，左下角亮绿点。档位、ISO、白平衡、软件曝光补偿（仅无实体 EV 转盘的机身）、各档的光圈 / 快门、对焦设置和网格线会记住，下次进入时恢复；退出应用时相机恢复你原来的设置，模式跟随转盘当前位置。
 
 要回到 Sony 原生拍摄，按 MENU 回到 LUT 库，再选 **应用设置 → 退出应用**。
 
@@ -130,6 +130,13 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3-beta.6**（预发行测试版）
+
+- **原色取景，半按直接对焦。** 拍摄页改用相机原色，进取景无需等 LUT 拟合，半按时色彩保持一致，省去旧版约 0.5 秒的额外对焦起步等待。安装包也更小。LUT 库首页仍可看参考图，拍后照常显影、回看和浏览相册。
+- **对焦框更清楚，操作更直接。** 「中间」和「自由点」待机常驻白框，半按合焦变绿，支持 16:9、网格和纯净画面。对焦区域按镜头传感器自动分组，修复部分机身切换「广域／区」时被相机拒绝的问题。多拨轮机身在自由点下按中央 OK 键即可移动对焦点，操作和索尼「对焦标准」一致，半按即保存并对焦。
+- **曝光补偿更顺手。** P／A／S 和 M＋ISO AUTO 下，按 ↓ 或 Fn 就选中拍摄设置首行「曝光补偿」。拨轮即时更新读数，连转后合并写入相机，仍支持带刻度的实体 EV 转盘。
+- 包含 beta.1–beta.5 的全部更新。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留导入的 LUT 和照片。
 
 **v0.12.3-beta.5**（预发行测试版）
 
@@ -244,7 +251,7 @@ bash scripts/build_android.sh --release
 | 目录 | 内容 |
 | --- | --- |
 | `android/` | 产品页面、拍摄、预览、存储与 Sony 接口（`app`、`capture`、`storage`、`ui`、`platform`） |
-| `native/` | C++ 完整 LUT、UYVY、JPEG、缓存与预览拟合 |
+| `native/` | C++ 完整 LUT、UYVY、JPEG 与缓存 |
 | `android-assets/` | 预装 LUT、参考缩略图、字体及来源说明 |
 | `android-tests/`、`scripts/` | 测试、构建与维护脚本 |
 | `android/diagnostics/`、`native/probes/` | 开发诊断，发行 APK 不包含 |
