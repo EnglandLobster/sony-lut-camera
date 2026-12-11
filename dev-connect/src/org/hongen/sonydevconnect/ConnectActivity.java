@@ -46,7 +46,20 @@ public final class ConnectActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        wifi = (WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
+        StartupDiagnostics.phase("activity_create");
+        try {
+            createPage();
+        } catch (RuntimeException | LinkageError error) {
+            boolean saved = StartupDiagnostics.failure("activity_create_failed", error);
+            reconnect = null;
+            TextView fallback = new TextView(this);
+            fallback.setTextSize(17);
+            fallback.setText(startupError(error, saved));
+            setContentView(fallback);
+        }
+    }
+
+    private void createPage() {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setPadding(16,10,16,10);
         TextView title = new TextView(this); title.setText("测试连接"); title.setTextSize(23); page.addView(title);
@@ -60,27 +73,53 @@ public final class ConnectActivity extends Activity {
             if(next==null)next=getPackageManager().getLaunchIntentForPackage("org.hongen.sonylutprobe"); // releases before 0.9.1
             if(next!=null)startActivity(next);else show("未安装 LUT Camera");
         }}); buttons.addView(capture,new LinearLayout.LayoutParams(0,-2,1)); page.addView(buttons); setContentView(page);
-        thread = new HandlerThread("dev-connect"); thread.start(); work = new Handler(thread.getLooper()); connect();
+        StartupDiagnostics.phase("activity_page_ready");
+    }
+
+    private static String startupError(Throwable error, boolean saved) {
+        return "连接未能启动\n" + error.getClass().getSimpleName() + "\n"
+            + (saved ? "诊断已写入 SD 卡：" + StartupDiagnostics.CARD_PATH : "未能写入诊断，请检查 SD 卡。");
+    }
+
+    private void prepareConnection() throws IOException {
+        StartupDiagnostics.phase("wifi_service_begin");
+        wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        if (wifi == null) throw new IOException("无法访问 Wi-Fi 服务");
+        StartupDiagnostics.phase("worker_start");
+        thread = new HandlerThread("dev-connect");
+        thread.start();
+        work = new Handler(thread.getLooper());
     }
     private void show(final String message){ui.post(new Runnable(){public void run(){if(!destroyed&&!visit.exiting())status.setText(message);}});}
     private void show(final long token,final String message){ui.post(new Runnable(){public void run(){if(!destroyed&&!visit.exiting()&&GATE.active(token))status.setText(message);}});}
     private void connect(){
-        if(busy||destroyed||visit.exiting())return;
+        if(busy||destroyed||visit.exiting()||reconnect==null)return;
+        if (work == null) {
+            try {
+                prepareConnection();
+            } catch (IOException | RuntimeException | LinkageError error) {
+                if (thread != null) thread.quit();
+                status.setText(startupError(error, StartupDiagnostics.failure("connection_setup_failed", error)));
+                return;
+            }
+        }
         final long token;
         try{token=GATE.begin();}catch(ConnectionGate.Cancelled e){return;}
         busy=true; reconnect.setEnabled(false);
         work.post(new Runnable(){public void run(){try{runConnection(token);}catch(ConnectionGate.Cancelled e){
             android.util.Log.i("SonyDevConnect","connection_cancelled_for_suspend");
-        }catch(Exception e){
-            // Do not log system configuration or exception payloads that might
-            // contain credentials. Our own state errors carry no secrets.
-            android.util.Log.e("SonyDevConnect","connection_failed type="+e.getClass().getSimpleName());
-            show(token,"连接未完成\n"+(e instanceof IOException?e.getMessage():"请保留此页，读取诊断状态")+"\n可按“重新连接”重试。");
+        }catch(Exception | LinkageError e){
+            boolean saved = StartupDiagnostics.failure("connection_failed", e);
+            String message = e instanceof IOException ? "连接未完成\n" + e.getMessage()
+                : startupError(e, saved);
+            show(token, message + "\n可按“重新连接”重试。");
         }finally{busy=false;ui.post(new Runnable(){public void run(){if(!destroyed&&!visit.exiting()&&GATE.active(token))reconnect.setEnabled(true);}});}}});
     }
     private void runConnection(final long token) throws Exception {
         GATE.check(token);
+        StartupDiagnostics.phase("native_profile_load_begin");
         WpaProfile profile=load();
+        StartupDiagnostics.phase("native_profile_load_returned");
         GATE.check(token);
         if(profile!=null) {
             if(!NETWORK.equals(WpaProfile.unquote(profile.ssid)))throw new IOException("保存的网络与测试网络不一致");
@@ -89,10 +128,13 @@ public final class ConnectActivity extends Activity {
             WifiInfo info=wifi.getConnectionInfo();
             if(!connected(info))
                 throw new IOException("首次设置：先用 Tweak 连上 "+NETWORK+"，再打开此应用一次");
+            StartupDiagnostics.phase("native_profile_import_begin");
             show(token,"正在记住当前测试网络…");profile=importCurrent();save(profile);
+            StartupDiagnostics.phase("native_profile_import_returned");
             android.util.Log.i("SonyDevConnect","profile_saved persistent=true");
         }
         GATE.check(token);
+        StartupDiagnostics.phase("wifi_connect_begin");
         if(!wifi.isWifiEnabled()){
             show(token,"正在开启 Wi-Fi…");
             GATE.mutate(token,new ConnectionGate.Action(){public void run()throws Exception{
@@ -128,6 +170,7 @@ public final class ConnectActivity extends Activity {
         if(destroyed)return;
         if(!connected(current))throw new IOException("连接测试网络超时；请检查 AP 是否开启");
         show(token,"Wi-Fi 已连接，正在启动调试服务…");
+        StartupDiagnostics.phase("native_daemons_begin");
         GATE.mutate(token,new ConnectionGate.Action(){public void run()throws Exception{
             if(!listening(23))Shell.exec("busybox telnetd -l sh");
             if(!listening(5555))Shell.execAndroid(quote(getApplicationInfo().nativeLibraryDir+"/libadbd.so")+" &");
@@ -137,6 +180,7 @@ public final class ConnectActivity extends Activity {
         do{adb=listening(5555);telnet=listening(23);if(adb&&telnet)break;SystemClock.sleep(150);}while(SystemClock.elapsedRealtime()<end&&!destroyed&&GATE.active(token));
         GATE.check(token);
         if(!adb||!telnet)throw new IOException("Wi-Fi 已连接，但调试服务未全部就绪");
+        StartupDiagnostics.phase("connection_ready");
         String ip=Formatter.formatIpAddress(current.getIpAddress());
         android.util.Log.i("SonyDevConnect","ready ip="+ip+" adb=5555 telnet=23");
         show(token,"已连接 "+NETWORK+"\nIP："+ip+"\nADB 5555  ·  Telnet 23\n下次打开此应用会自动连接。");
@@ -185,7 +229,7 @@ public final class ConnectActivity extends Activity {
             status.setText("正在恢复连接…");reconnect.setEnabled(true);
             android.util.Log.i("SonyDevConnect","foreground_reentry exit_state_reset=true");
         }
-        if(!visit.exiting()){GATE.resume();if(work!=null)connect();}
+        if(!visit.exiting()){GATE.resume();connect();}
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);enterVisit(true);

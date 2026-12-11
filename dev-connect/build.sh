@@ -6,7 +6,11 @@ bt="$sdk/build-tools/36.0.0"
 jar="$sdk/platforms/android-36/android.jar"
 java_home="${JAVA_HOME:-$(/usr/libexec/java_home -v 17)}"
 export JAVA_HOME="$java_home" PATH="$java_home/bin:$PATH"
-mkdir -p out/dev-connect/classes out/dev-connect/dex out/dev-connect/tests out/dev-connect/res/drawable dist
+mkdir -p out/dev-connect/tests out/dev-connect/res/drawable dist
+# Each APK must contain only classes compiled from the current source tree.
+code_dir="$(mktemp -d out/dev-connect/code.XXXXXX)"
+trap 'rm -rf -- "$code_dir"' EXIT
+mkdir "$code_dir/classes" "$code_dir/dex"
 python3 - <<'PY'
 import zipfile
 from PIL import Image,ImageDraw
@@ -30,14 +34,15 @@ java -cp out/dev-connect/tests org.hongen.sonydevconnect.ExitVisitTest
 "$bt/aapt2" compile --dir out/dev-connect/res -o out/dev-connect/res.zip
 "$bt/aapt2" compile --dir dev-connect/res -o out/dev-connect/app-res.zip
 "$bt/aapt2" link -o out/dev-connect/unsigned.apk --manifest dev-connect/AndroidManifest.xml -I "$jar" --min-sdk-version 10 --target-sdk-version 10 -A dev-connect/assets out/dev-connect/res.zip out/dev-connect/app-res.zip
-find dev-connect/src -name '*.java' > out/dev-connect/sources.txt
-javac -encoding UTF-8 --release 7 -Xlint:-options -cp "$jar" -d out/dev-connect/classes @out/dev-connect/sources.txt
-find out/dev-connect/classes -name '*.class' > out/dev-connect/classes.txt
-java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 10 --lib "$jar" --output out/dev-connect/dex @out/dev-connect/classes.txt
-python3 - <<'PY'
+find dev-connect/src -name '*.java' > "$code_dir/sources.txt"
+javac -encoding UTF-8 --release 7 -Xlint:-options -cp "$jar" -d "$code_dir/classes" @"$code_dir/sources.txt"
+find "$code_dir/classes" -name '*.class' > "$code_dir/classes.txt"
+java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 10 --lib "$jar" --output "$code_dir/dex" @"$code_dir/classes.txt"
+python3 - "$code_dir/dex/classes.dex" <<'PY'
+import sys
 import zipfile
 with zipfile.ZipFile('out/dev-connect/unsigned.apk','a',compression=zipfile.ZIP_DEFLATED) as z:
-    z.write('out/dev-connect/dex/classes.dex','classes.dex')
+    z.write(sys.argv[1],'classes.dex')
     for name in ('libtweak.so','libadbd.so'):z.write('out/dev-connect/'+name,'lib/armeabi/'+name)
 PY
 "$bt/zipalign" -f 4 out/dev-connect/unsigned.apk out/dev-connect/aligned.apk

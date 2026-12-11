@@ -2,6 +2,8 @@
 
 当前基线 **0.6**（已在 A6300 实机安装并通过退出／重新连接验收），包名 `org.hongen.sonydevconnect`。这是 LUT Camera 的可选开发工具，打开后连接指定 Wi-Fi 并启动 ADB/Telnet；不负责处理照片，不随开机自动运行。
 
+**0.7-diag** 用于排查 A7R II 的启动故障。插入可写的 SD 卡并打开「测试连接」后，日志位于卡上的 `SONYLUT/DEVCONN.TXT`。日志保留 Wi-Fi 和原生桥的启动阶段，以及 Java 异常类型与堆栈。打开后如仍立即退回拍摄画面，请使用读卡器取出此文件。最后一条记录可帮助定位原生崩溃发生的阶段。
+
 ## 网络配置
 
 当前开发 SSID 在 `src/org/hongen/sonydevconnect/ConnectActivity.java` 的 `NETWORK` 常量中。迁移到另一网络时先修改目标 SSID。首次需要通过原版 Tweak 连上该网络，辅助应用才从相机内部 supplicant 配置读取并保存匹配项。密码不写入源码、APK、日志或主机。

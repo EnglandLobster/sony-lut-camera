@@ -35,12 +35,12 @@ public final class DebugLifecycle extends BroadcastReceiver {
     /** The Menu path calls this while Android is still active, before finish(). */
     static void stopLink(Context context, String reason, boolean waitForWifi) throws Exception {
         long started = SystemClock.elapsedRealtime();
-        Exception adbError = null;
+        Throwable adbError = null;
         try {
             RootTask.run(context, AdbShutdown.script(
                 "/android" + context.getApplicationInfo().nativeLibraryDir + "/libadbd.so"));
             Log.i("SonyDevConnect", reason + " owned_adb_stopped");
-        } catch (Exception error) {
+        } catch (Exception | LinkageError error) {
             adbError = error;
         }
         // Even when daemon cleanup fails, release Wi-Fi before reporting it.
@@ -57,7 +57,10 @@ public final class DebugLifecycle extends BroadcastReceiver {
                 throw new IOException("Wi-Fi 关闭超时，尚未退出应用");
             Log.i("SonyDevConnect", reason + " wifi_disabled");
         }
-        if (adbError != null) throw new IOException("ADB 停止失败，尚未退出应用");
+        if (adbError != null) {
+            StartupDiagnostics.failure("adb_cleanup_failed", adbError);
+            throw new IOException("ADB 停止失败，尚未退出应用");
+        }
         Log.i("SonyDevConnect", reason + " cleanup_ms=" + (SystemClock.elapsedRealtime() - started));
     }
 }
