@@ -120,6 +120,13 @@ final class PhotoHud extends View {
     boolean afVisible,afEditing;int afX,afY;
     /** Composition guides over the capture frame, in both DISP states. */
     CompositionGrid grid=CompositionGrid.OFF;
+    float captureAspect=1.5f,developedAspect=1.5f;
+    private final Rect videoRect=new Rect();
+
+    void videoRect(int left,int top,int right,int bottom){
+        videoRect.set(left,top,right,bottom);
+        invalidate();
+    }
     /** Focus confirmation: 0 none, 1 in focus (green), 2 missed. Frames
      * are Sony-reported in-focus AF frames in -1000..1000 frame space. */
     static final int FOCUS_NONE=0,FOCUS_LOCKED=1,FOCUS_FAILED=2;
@@ -169,7 +176,7 @@ final class PhotoHud extends View {
     private String lastMode="";
     private long lastDevelopFrameAt,developFrames,developCpuNs,developMaxNs,developShot;
     void beginDeveloping(long shot,boolean enabled){
-        endDeveloping();developingPreview.begin(shot,enabled);developShot=shot;
+        endDeveloping();developedAspect=captureAspect;developingPreview.begin(shot,enabled);developShot=shot;
         developFrames=developCpuNs=developMaxNs=0;
     }
     void sourceDeveloping(long shot,DevelopingPreview.Source source){
@@ -218,6 +225,9 @@ final class PhotoHud extends View {
         // AF and focus frames have the same corners in the first draw as in every later one.
         p.setStrokeJoin(Paint.Join.ROUND);}
     void update(){
+        if(grid!=linesOf||captureAspect!=linesAspect){
+            linesOf=grid;linesAspect=captureAspect;gridLines=grid.lines(captureAspect);
+        }
         if(!mode.equals(lastMode)){fullFramePending=true;lastMode=mode;finishMotion();}
         if(processingVisible())requestDevelopFrame();
         else{stopAnimation();invalidate();}
@@ -278,7 +288,8 @@ final class PhotoHud extends View {
     /** Shortened once and reused while the text stays (UiDraw.Fit). */
     private String fit(String s,float width,int size){return fits.fit(p,s,width,size);}
     private void developing(Canvas c,float w){
-        float center=w/2,fw=Math.min(450,w-96),fh=fw*2/3,left=center-fw/2,top=77;
+        float center=w/2,fw=ViewfinderGeometry.fitWidth(Math.min(450,w-96),300,developedAspect);
+        float fh=fw/developedAspect,left=center-fw/2,top=77+(300-fh)/2;
         frame.set(left,top,left+fw,top+fh);
         p.setStyle(Paint.Style.FILL);p.setColor(0xff101518);c.drawRect(frame,p);
         if(developingPreview.hasSource()&&!c.quickReject(frame,Canvas.EdgeType.BW)){
@@ -301,16 +312,31 @@ final class PhotoHud extends View {
         }
         right(c,progress,w-28,409,17,CameraPage.ACCENT);
     }
-    /** The 3:2 capture frame as shown full-height in the native finder. */
-    private final RectF imageBox=new RectF();
+    private final RectF imageBox=new RectF(),videoBox=new RectF();
     private RectF imageFrame(float w){
-        float h=Math.min(480,w*2/3),iw=h*3/2;
-        imageBox.set((w-iw)/2,(480-h)/2,(w+iw)/2,(480+h)/2);return imageBox;
+        RectF video=videoFrame(w);
+        float ratio=captureAspect;
+        if(ViewfinderGeometry.matchesAspect(video.width(),video.height(),ratio))return video;
+        float iw=ViewfinderGeometry.fitWidth(video.width(),video.height(),ratio),h=iw/ratio;
+        imageBox.set(video.centerX()-iw/2,video.centerY()-h/2,video.centerX()+iw/2,video.centerY()+h/2);
+        return imageBox;
     }
-    private CompositionGrid linesOf;private float[][] gridLines=new float[0][];
+    private RectF videoFrame(float w){
+        if(!videoRect.isEmpty()&&videoRect.left>=0&&videoRect.top>=0
+                &&videoRect.right<=getWidth()&&videoRect.bottom<=getHeight()){
+            float sx=w/getWidth(),sy=480f/getHeight();
+            videoBox.set(videoRect.left*sx,videoRect.top*sy,videoRect.right*sx,videoRect.bottom*sy);
+        }else{
+            float iw=ViewfinderGeometry.fitWidth(w,480,captureAspect),h=iw/captureAspect;
+            videoBox.set((w-iw)/2,(480-h)/2,(w+iw)/2,(480+h)/2);
+        }
+        return videoBox;
+    }
+    private CompositionGrid linesOf;
+    private float linesAspect;
+    private float[][] gridLines=new float[0][];
     /** Thin light lines with a dark edge so they read on bright and dark scenes. */
     private void grid(Canvas c,float w){
-        if(grid!=linesOf){linesOf=grid;gridLines=grid.lines();}
         float[][] lines=gridLines;if(lines.length==0)return;
         RectF f=imageFrame(w);
         p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.BUTT);
@@ -321,26 +347,31 @@ final class PhotoHud extends View {
         p.setStyle(Paint.Style.FILL);
     }
     private void afPoint(Canvas c,float w){
-        RectF f=imageFrame(w);
-        float cx=f.left+(afX+1000)*f.width()/2000f,cy=f.top+(afY+1000)*f.height()/2000f,r=afEditing?26:20;
+        RectF f=videoFrame(w);
+        float cx=ViewfinderGeometry.focusCoordinate(f.left,f.width(),afX);
+        float cy=ViewfinderGeometry.focusCoordinate(f.top,f.height(),afY),r=afEditing?26:20;
+        int save=c.save();c.clipRect(f);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(afEditing?3:2);
         p.setColor(0xc0000000);c.drawRect(cx-r-1,cy-r-1,cx+r+1,cy+r+1,p);
         p.setColor(afEditing?CameraPage.ACCENT:focusState==FOCUS_LOCKED?GREEN:CameraPage.TEXT);c.drawRect(cx-r,cy-r,cx+r,cy+r,p);
-        p.setStyle(Paint.Style.FILL);
+        p.setStyle(Paint.Style.FILL);c.restoreToCount(save);
     }
     /** Sony-style confirmation: green frames where the camera focused and a
      * green dot at the lower left; a miss says so in the same place. */
     private void focusConfirmation(Canvas c,float w){
         if(focusState==FOCUS_LOCKED){
-            RectF f=imageFrame(w);
+            RectF f=videoFrame(w);
+            int save=c.save();c.clipRect(f);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
             for(int i=0;i<focusFrames.size();i++){int[] r=focusFrames.get(i);
-                float l=f.left+(r[0]+1000)*f.width()/2000f,t=f.top+(r[1]+1000)*f.height()/2000f;
-                float rr=f.left+(r[2]+1000)*f.width()/2000f,b=f.top+(r[3]+1000)*f.height()/2000f;
+                float l=ViewfinderGeometry.focusCoordinate(f.left,f.width(),r[0]);
+                float t=ViewfinderGeometry.focusCoordinate(f.top,f.height(),r[1]);
+                float rr=ViewfinderGeometry.focusCoordinate(f.left,f.width(),r[2]);
+                float b=ViewfinderGeometry.focusCoordinate(f.top,f.height(),r[3]);
                 p.setColor(0xc0000000);c.drawRect(l-1,t-1,rr+1,b+1,p);
                 p.setColor(GREEN);c.drawRect(l,t,rr,b,p);
             }
-            p.setStyle(Paint.Style.FILL);
+            p.setStyle(Paint.Style.FILL);c.restoreToCount(save);
             p.setColor(0xc0000000);c.drawCircle(26,428,11,p);
             p.setColor(GREEN);c.drawCircle(26,428,9,p);
         }else if(focusState==FOCUS_FAILED){

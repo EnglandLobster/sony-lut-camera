@@ -253,7 +253,7 @@ public final class LibraryHomeTest {
 
     /** MENU: app settings only, in the documented order. */
     private static void settings(){
-        require(Arrays.asList(LibraryHome.SETTINGS).equals(list("导入 LUT","应用内相册","保存方式","拍摄底色","界面动效","导出诊断日志","使用说明","退出应用")),"settings order");
+        require(Arrays.asList(LibraryHome.SETTINGS).equals(list("导入 LUT","应用内相册","保存方式","照片规格","拍摄底色","界面动效","导出诊断日志","使用说明","退出应用")),"settings order");
         for(String item:LibraryHome.SETTINGS)for(String perLut:new String[]{"收藏","取景","删除"})require(!item.contains(perLut),"no per-LUT item in MENU: "+item);
     }
 

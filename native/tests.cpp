@@ -1,4 +1,6 @@
 #include "core.hpp"
+#include "uyvy_layout.hpp"
+#include "uyvy.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -37,10 +39,42 @@ struct FloatLut {
         for(int c=0;c<3;++c) out[c]=uint8_t(std::lround(std::max(0.0,std::min(1.0,value[c]))*255));
     }
 };
+static void deviceLayout(const sl::Lut& identity) {
+    const sl::UyvyLayout layout(16,8,8,4,2,1,16,272);
+    require(layout.stride==32&&layout.first==52,"Sony layout discarded padding or target offset");
+    std::vector<uint8_t> image(272,0xa5), compact(layout.width*layout.height*2);
+    unsigned row=layout.width*2;
+    for(size_t i=0;i<compact.size();++i) {
+        compact[i]=uint8_t(i*37);
+        image[layout.first+(i/row)*layout.stride+i%row]=compact[i];
+    }
+    std::vector<uint8_t> before=image;
+    sl::apply_uyvy(identity,compact.data(),layout.width,layout.height,row,1,true);
+    sl::apply_uyvy(identity,image.data()+layout.first,layout.width,layout.height,layout.stride,1,true);
+    for(size_t i=0;i<compact.size();++i)
+        require(compact[i]==image[layout.first+(i/row)*layout.stride+i%row],"padded UYVY target differs from compact reference");
+    for(size_t i=0;i<image.size();++i) {
+        if(i>=layout.first && (i-layout.first)/layout.stride<layout.height
+                && (i-layout.first)%layout.stride<layout.width*2)continue;
+        require(image[i]==before[i],"LUT wrote outside the padded UYVY target");
+    }
+    const unsigned bad[][5]={{7,4,2,1,16},{8,4,1,1,16},{8,4,2,5,16},{8,4,10,1,16},{8,4,2,1,18}};
+    for(const auto& g:bad){
+        bool rejected=false;
+        try{sl::UyvyLayout invalid(16,8,g[0],g[1],g[2],g[3],g[4],272);}
+        catch(const std::runtime_error&){rejected=true;}
+        require(rejected,"invalid packed UYVY alignment or target bounds");
+    }
+    bool rejected=false;
+    try{sl::UyvyLayout truncated(16,8,8,4,2,1,16,271);}
+    catch(const std::runtime_error&){rejected=true;}
+    require(rejected,"truncated native span");
+    printf("PASS padded UYVY canvas stride, non-zero x/y/data offsets and rejected bounds\n");
+}
 int main(int argc,char** argv) {
     try {
         require(argc>=4,"usage tests IDENTITY.cube BAD.cube COLOR.cube ...");
-        sl::Lut identity;identity.load(argv[1]);
+        sl::Lut identity;identity.load(argv[1]);deviceLayout(identity);
         const int width=4096,rows=64;
         std::vector<uint8_t> all(size_t(width)*rows*3); // bounded strips, exhaustive RGB domain
         for(unsigned begin=0;begin<(1u<<24);begin+=width*rows) {

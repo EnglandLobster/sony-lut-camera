@@ -7,6 +7,23 @@ import java.util.Map;
 final class CameraExposureDriver implements ParameterDriver {
     private final Camera camera;
     CameraExposureDriver(Camera camera){this.camera=camera;}
+    static Object openWithoutPreview(Class<?> cameraEx) throws Exception {
+        Class<?> optionsType=Class.forName("com.sony.scalar.hardware.CameraEx$OpenOptions");
+        Object options=optionsType.newInstance();
+        optionsType.getMethod("setPreview",boolean.class).invoke(options,false);
+        return cameraEx.getMethod("open",int.class,optionsType).invoke(null,0,options);
+    }
+
+    static Map<String,String> readFormats() throws Exception {
+        Class<?> type=Class.forName("com.sony.scalar.hardware.CameraEx");
+        Object owner=openWithoutPreview(type);
+        try {
+            return snapshot(((Camera)type.getMethod("getNormalCamera").invoke(owner)).getParameters());
+        } finally {
+            type.getMethod("release").invoke(owner);
+        }
+    }
+
     public Map<String,String> read(){return snapshot(camera.getParameters());}
     static Map<String,String> snapshot(Camera.Parameters parameters){
         Map<String,String> result=new LinkedHashMap<String,String>();

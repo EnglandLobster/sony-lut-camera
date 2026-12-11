@@ -15,6 +15,7 @@
 #include <cerrno>
 #include <memory>
 #include "uyvy.hpp"
+#include "uyvy_layout.hpp"
 #include "device_memory_span.hpp"
 #include "device_memory_api.hpp"
 namespace {
@@ -28,6 +29,17 @@ void* memory(JNIEnv* e,jobject image){
 }
 const char* property(void* m,const char* key){return symbol<const char*(*)(void*,const char*)>("_ZN6scalar18DeviceMemoryDiadem11getPropertyEPKc")(m,key);}
 unsigned number(void* m,const char* key){const char* p=property(m,key);if(!p)throw std::runtime_error("missing device property");char* end=nullptr;unsigned long n=strtoul(p,&end,0);if(!end||*end||n>0xffffffffUL)throw std::runtime_error("invalid device property");return unsigned(n);}
+unsigned memorySpan(void* m,unsigned& address){
+    unsigned size=0;
+    auto modern=reinterpret_cast<sl::PhysicalMemoryInfo>(dlsym(library(),"_ZN6scalar18DeviceMemoryDiadem21getPhysicalMemoryInfoERjS1_"));
+    sl::imageMemorySpan(m,modern,symbol<sl::MemoryProperty>("_ZN6scalar18DeviceMemoryDiadem11getPropertyEPKc"),address,size);
+    return size;
+}
+sl::UyvyLayout uyvyLayout(void* m,unsigned span){
+    return sl::UyvyLayout(number(m,"image-canvas-width"),number(m,"image-canvas-height"),
+        number(m,"image-target-width"),number(m,"image-target-height"),number(m,"image-target-x-offset"),
+        number(m,"image-target-y-offset"),number(m,"image-data-offset"),span);
+}
 class Mapping {
     void* util;void* base=nullptr;unsigned mapped=0;int fd=-1;
     typedef int(*Unmap)(void*,void*,unsigned,int);Unmap unmap;
@@ -35,8 +47,7 @@ public:
     void* data=nullptr;unsigned size=0;
     explicit Mapping(void* m){
         unsigned address=0;
-        sl::PhysicalMemoryInfo modern=reinterpret_cast<sl::PhysicalMemoryInfo>(dlsym(library(),"_ZN6scalar18DeviceMemoryDiadem21getPhysicalMemoryInfoERjS1_"));
-        sl::imageMemorySpan(m,modern,symbol<sl::MemoryProperty>("_ZN6scalar18DeviceMemoryDiadem11getPropertyEPKc"),address,size);
+        size=memorySpan(m,address);
         util=symbol<void*(*)()>("_ZN6scalar13CameraSeqUtil11getInstanceEv")();
         if(!util)throw std::runtime_error("Sony image mapping service unavailable");
         unmap=symbol<Unmap>("_ZN6scalar13CameraSeqUtil17unmapSharedMemoryEPvji");
@@ -81,13 +92,16 @@ CachedLut* prepareLut(const std::string& path,const std::string& cache,const std
 }
 std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTable* table,int workers,const sl::PreviewTarget* preview=nullptr){
     double callStart=sl::milliseconds();
-    void* m=memory(e,image);unsigned cw=number(m,"image-canvas-width"),ch=number(m,"image-canvas-height"),w=number(m,"image-target-width"),h=number(m,"image-target-height"),x=number(m,"image-target-x-offset"),y=number(m,"image-target-y-offset"),off=number(m,"image-data-offset");
-    if(w<2||w%2||!h||cw>10000||ch>10000||x%2||uint64_t(x)+w>cw||uint64_t(y)+h>ch)throw std::runtime_error("unsupported UYVY geometry");
-    double elapsed,prepare=0,properties=sl::milliseconds()-callStart,mapTime=0,unmapStart=0;
+    void* m=memory(e,image);
+    unsigned w,h;
+    double elapsed,prepare=0,properties=0,mapTime=0,unmapStart=0;
     size_t entriesBefore=table?table->populatedEntries():0,entriesPrepared=0;
-    {Mapping map(m);size_t stride=size_t(cw)*2,first=off+size_t(y)*stride+size_t(x)*2;
-        mapTime=sl::milliseconds()-callStart-properties;
-        if(uint64_t(off)+uint64_t(cw)*ch*2>map.size||first+size_t(h-1)*stride+size_t(w)*2>map.size)throw std::runtime_error("UYVY geometry exceeds memory span");
+    {
+        Mapping map(m);mapTime=sl::milliseconds()-callStart;
+        const sl::UyvyLayout layout=uyvyLayout(m,map.size);
+        w=layout.width;h=layout.height;
+        size_t stride=layout.stride,first=layout.first;
+        properties=sl::milliseconds()-callStart-mapTime;
         double start=sl::milliseconds();if(table)table->prepare(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers);prepare=sl::milliseconds()-start;
         entriesPrepared=table?table->populatedEntries():0;
         sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview);elapsed=sl::milliseconds()-start;unmapStart=sl::milliseconds();
@@ -159,14 +173,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
 extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePreview(JNIEnv* e,jclass,jobject image,jobject bitmap){
     void* pixels=nullptr;
     try {
-        void* m=memory(e,image);unsigned cw=number(m,"image-canvas-width"),ch=number(m,"image-canvas-height"),w=number(m,"image-target-width"),h=number(m,"image-target-height"),x=number(m,"image-target-x-offset"),y=number(m,"image-target-y-offset"),off=number(m,"image-data-offset");
-        if(w<2||w%2||!h||cw>10000||ch>10000||x%2||uint64_t(x)+w>cw||uint64_t(y)+h>ch)throw std::runtime_error("unsupported preview geometry");
-        Mapping map(m);size_t stride=size_t(cw)*2,first=off+size_t(y)*stride+size_t(x)*2;
-        if(uint64_t(off)+uint64_t(cw)*ch*2>map.size||first+size_t(h-1)*stride+size_t(w)*2>map.size)throw std::runtime_error("preview exceeds image memory span");
+        void* m=memory(e,image);
+        Mapping map(m);
+        const sl::UyvyLayout layout=uyvyLayout(m,map.size);
         AndroidBitmapInfo info;
         if(AndroidBitmap_getInfo(e,bitmap,&info)||info.format!=ANDROID_BITMAP_FORMAT_RGBA_8888||info.width>1024||info.height>1024)throw std::runtime_error("invalid review bitmap");
         if(AndroidBitmap_lockPixels(e,bitmap,&pixels))throw std::runtime_error("cannot lock review bitmap");
-        sl::preview_uyvy(static_cast<const uint8_t*>(map.data)+first,w,h,stride,static_cast<uint8_t*>(pixels),info.width,info.height,info.stride);
+        sl::preview_uyvy(static_cast<const uint8_t*>(map.data)+layout.first,layout.width,layout.height,layout.stride,static_cast<uint8_t*>(pixels),info.width,info.height,info.stride);
         AndroidBitmap_unlockPixels(e,bitmap);pixels=nullptr;
     }catch(const std::exception& x){if(pixels)AndroidBitmap_unlockPixels(e,bitmap);fail(e,x.what());}
 }
@@ -188,6 +201,14 @@ extern "C" JNIEXPORT jlong JNICALL Java_io_github_englandlobster_lutcamera_Nativ
         if(fsync(fileno(file))&&errno!=EINVAL&&errno!=ENOSYS&&errno!=EOPNOTSUPP)throw std::runtime_error("JPEG sync failed");
         int rc=fclose(file);file=nullptr;if(rc)throw std::runtime_error("JPEG close failed");return count;
     }catch(const std::exception& x){if(file)fclose(file);if(owned)unlink(output.c_str());fail(e,x.what());return -1;}
+}
+extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceValidateUyvy(JNIEnv* e,jclass,jobject image,jint width,jint height){
+    try{
+        void* m=memory(e,image);unsigned address=0;
+        const sl::UyvyLayout layout=uyvyLayout(m,memorySpan(m,address));
+        if(layout.width!=unsigned(width)||layout.height!=unsigned(height))
+            throw std::runtime_error("developed image and UYVY target dimensions differ");
+    }catch(const std::exception& x){fail(e,x.what());}
 }
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceInfo(JNIEnv* e,jclass,jobject image){
     try{void* m=memory(e,image);std::ostringstream json;json<<"{";bool first=true;

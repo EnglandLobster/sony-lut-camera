@@ -46,7 +46,7 @@ final class NativeSettings {
         }
         return out;
     }
-    private static boolean token(String v){return v!=null&&v.matches("[A-Za-z0-9._/-]{1,64}");}
+    private static boolean token(String v){return v!=null&&(v.matches("[A-Za-z0-9._/-]{1,64}") || v.matches("[0-9]{1,2}:[0-9]{1,2}"));}
 
     /** The values of {@code current} for {@code keys}. */
     static Map<String,String> project(Map<String,String> current,Collection<String> keys){

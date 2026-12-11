@@ -88,6 +88,19 @@ public final class CaptureReceiptPipelineTest {
             check(number==13&&!completion.pending(),"three consecutive graded-only shots complete");
             System.out.println("PASS graded-only receipts: consecutive single-record shots without a final-store continuation");
 
+            // A body may leave the develop buffer full-size and apply M at
+            // encode time. The first SOF read must return those saved dimensions.
+            CaptureGeometry medium=new CaptureGeometry(5168,3448);
+            files.expect(new CaptureGeometry(7952,5304),medium);
+            sink.token=completion.begin(0);completion.rpcStarted(sink.token);
+            File encoded=new File(dcim,"100MSDCF/"+String.format(Locale.US,"DSC%05d.JPG",++number));
+            CapturePipelineTest.write(encoded,CapturePipelineTest.jpeg(medium.width,medium.height,true));
+            camera.saved(42,encoded);completion.rpcReturned(sink.token);
+            CaptureStoreCompletion.Receipt resized=completion.poll(sink.token,41000);
+            check(resized!=null&&medium.same(resized.geometry),"receipt identifies an encoder-only size change");
+            files.accepted(resized.file);
+
+            files.expect(new CaptureGeometry(6000,4000));
             sink.token=completion.begin(0);
             completion.rpcStarted(sink.token);
             File wrongSize=new File(dcim,"100MSDCF/"+String.format(Locale.US,"DSC%05d.JPG",++number));

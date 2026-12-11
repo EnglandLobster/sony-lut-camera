@@ -16,7 +16,7 @@ class SonyReviewView extends ImageView {
     private Object displayManager;
     private Class<?> managerType;
     private float pixelAspect=1;
-    private boolean displayKnown;
+    private boolean displayKnown,videoTracking;
     private SonyGraphicsPrecision graphicsPrecision;
     private final Matrix fitMatrix=new Matrix();
     /** Playback zoom; 100% is the fitted frame. */
@@ -48,6 +48,7 @@ class SonyReviewView extends ImageView {
                 }
             });
             managerType.getMethod("setDisplayStatusListener",listenerType).invoke(displayManager,listener);
+            if(tracksVideoRect())startVideoTracking();
             readDisplay();
         }catch(Exception e){stopDisplayTracking();throw e;}
     }
@@ -66,6 +67,7 @@ class SonyReviewView extends ImageView {
         if(!(physical>0)||width<=0||height<=0)throw new IllegalStateException("unknown Sony display geometry: "+device+"/"+aspect);
         pixelAspect=physical*height/width;displayKnown=true;
         pixelAspectChanged(pixelAspect);
+        if(tracksVideoRect())refreshVideoRect();
         Log.i("SonyReview","display device="+device+" framebuffer="+width+"x"+height+" physical_aspect="+physical+" pixel_aspect="+pixelAspect);
         fit(true);
     }
@@ -81,6 +83,41 @@ class SonyReviewView extends ImageView {
     protected void displayFailed(Exception e){Log.e("SonyReview","display_changed_failed",e);}
     protected void pixelAspectChanged(float value){}
 
+    protected boolean tracksVideoRect(){return false;}
+    protected void videoRectChanged(int left,int top,int right,int bottom){}
+
+    private final Runnable videoRefresh=new Runnable(){public void run(){refreshVideoRect();}};
+    private void startVideoTracking(){
+        try{
+            Class<?> type=Class.forName(managerType.getName()+"$VideoLayoutStatusListener");
+            Object listener=Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type},new InvocationHandler(){
+                public Object invoke(Object proxy,Method method,Object[] args){
+                    String name=method.getName();
+                    if("onLayoutChanged".equals(name)){removeCallbacks(videoRefresh);post(videoRefresh);}
+                    else if("hashCode".equals(name))return System.identityHashCode(proxy);
+                    else if("equals".equals(name))return proxy==args[0];
+                    else if("toString".equals(name))return "VideoLayoutListener";
+                    return null;
+                }
+            });
+            managerType.getMethod("setLayoutStatusListener",type).invoke(displayManager,listener);
+            videoTracking=true;
+        }catch(Exception error){Log.d("SonyReview","video_layout_listener_unavailable",error);}
+    }
+
+    void refreshVideoRect(){
+        if(displayManager!=null)try{
+            Object rect=managerType.getMethod("getDisplayedVideoRect").invoke(displayManager);
+            if(rect!=null){
+                Class<?> type=rect.getClass();
+                videoRectChanged(type.getField("pxLeft").getInt(rect),type.getField("pxTop").getInt(rect),
+                    type.getField("pxRight").getInt(rect),type.getField("pxBottom").getInt(rect));
+                return;
+            }
+        }catch(Exception error){Log.d("SonyReview","video_rect_unavailable",error);}
+        videoRectChanged(0,0,0,0);
+    }
+
     void showGraphicsOutput()throws Exception{
         if(displayManager==null)throw new IllegalStateException("display manager is not active");
         // Sony ProgressLayout restores OSD output 300ms after making its UI
@@ -92,7 +129,11 @@ class SonyReviewView extends ImageView {
         Object manager=displayManager;displayManager=null;displayKnown=false;
         if(graphicsPrecision!=null){try{graphicsPrecision.release();graphicsPrecision=null;}
             catch(Exception e){Log.e("SonyReview","graphics_precision_restore_failed",e);}}
+        removeCallbacks(videoRefresh);
         if(manager==null)return;
+        if(videoTracking)try{managerType.getMethod("releaseLayoutStatusListener").invoke(manager);}
+        catch(Exception error){Log.w("SonyReview","video_layout_listener_release_failed",error);}
+        finally{videoTracking=false;}
         try{managerType.getMethod("releaseDisplayStatusListener").invoke(manager);}
         catch(Exception e){Log.w("SonyReview","listener_release_failed",e);}
         finally{
