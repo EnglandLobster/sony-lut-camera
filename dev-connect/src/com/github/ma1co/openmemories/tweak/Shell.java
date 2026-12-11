@@ -4,7 +4,8 @@ import android.os.Process;
 
 public class Shell {
     static {
-        System.loadLibrary("tweak");
+        // SonyDevConnect: fall back to the APK copy when nativeLibraryDir lacks it.
+        org.hongen.sonydevconnect.NativeLibs.load("tweak");
     }
 
     private static native void nativeExec(String command) throws NativeException;

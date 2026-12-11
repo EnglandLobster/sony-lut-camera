@@ -11,6 +11,7 @@ final class RootTask {
     static String quote(String value){return "'"+value.replace("'","'\\''")+"'";}
     static String nativePath(File file){return "/android"+file.getPath();}
     static synchronized void run(Context context,String body)throws Exception{
+        NativeLibs.requireTweak();
         File script=new File(context.getCacheDir(),"TASK.SH"),done=new File(context.getCacheDir(),"TASK.OK");
         File result=new File(context.getCacheDir(),"TASK.NEW");
         done.delete();result.delete();

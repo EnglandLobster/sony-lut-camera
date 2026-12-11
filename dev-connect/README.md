@@ -2,7 +2,9 @@
 
 当前基线 **0.6**（已在 A6300 实机安装并通过退出／重新连接验收），包名 `org.hongen.sonydevconnect`。这是 LUT Camera 的可选开发工具，打开后连接指定 Wi-Fi 并启动 ADB/Telnet；不负责处理照片，不随开机自动运行。
 
-**0.7-diag** 用于排查 A7R II 的启动故障。插入可写的 SD 卡并打开「测试连接」后，日志位于卡上的 `SONYLUT/DEVCONN.TXT`。日志保留 Wi-Fi 和原生桥的启动阶段，以及 Java 异常类型与堆栈。打开后如仍立即退回拍摄画面，请使用读卡器取出此文件。最后一条记录可帮助定位原生崩溃发生的阶段。
+**0.8** 修复 A7R II 4.01 上「findLibrary returned null」导致无法启动：安装包与 LUT Camera 相同，`lib/armeabi-v7a/` 和 `lib/armeabi/` 都带 `libtweak.so`、`libadbd.so`（0755）；若系统的 nativeLibraryDir 里仍缺少这两个文件，应用会从自己的 APK 取出同样的字节到私有目录再加载。首次在新机身打开时，直接从相机已保存的 Wi-Fi 列表导入测试网络，不再要求当时已连上；相机里没有保存该网络时会提示先在相机 Wi-Fi 设置里连接一次。
+
+插入可写的 SD 卡后，启动日志写在卡上的 `SONYLUT/DEVCONN.TXT`：机型、API、`Build.CPU_ABI`/`CPU_ABI2`、nativeLibraryDir，缺库时附目录清单，以及 Wi-Fi 和原生桥的启动阶段、Java 异常类型与堆栈。打开后如仍失败或退回拍摄画面，请用读卡器取出此文件。
 
 ## 网络配置
 

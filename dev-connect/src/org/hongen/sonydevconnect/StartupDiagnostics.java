@@ -30,10 +30,8 @@ final class StartupDiagnostics {
         for (int cause = 0; error != null && cause < 5; cause++, error = error.getCause()) {
             trace.append('\n').append(error.getClass().getName());
             StackTraceElement[] frames = error.getStackTrace();
-            // The platform loader's message identifies the missing library or symbol.
-            if (error instanceof UnsatisfiedLinkError && frames.length > 0
-                    && "java.lang.Runtime".equals(frames[0].getClassName())
-                    && "loadLibrary".equals(frames[0].getMethodName())) {
+            // Loader messages identify the missing library, path or symbol.
+            if (error instanceof UnsatisfiedLinkError) {
                 String detail = error.getMessage();
                 if (detail != null) trace.append(": ").append(detail, 0, Math.min(detail.length(), 512));
             }
