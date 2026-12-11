@@ -120,6 +120,20 @@ public final class WhiteBalanceKelvinTest {
         check(noShift.controls.panel()==ViewfinderControls.Panel.WB_KELVIN&&kelvinOnly.kelvin()==2600,"Kelvin capability independent of grid");
     }
 
+    private static void missingReadback()throws Exception{
+        Camera camera=new Camera(MODE);
+        camera.values.remove(KEY);
+        Store store=new Store();
+        store.remembered=5600;
+        Session session=new Session(camera,store,null,null);
+        check(session.kelvin.available()&&session.kelvin.value()==5600&&session.kelvin.readout()==0
+            &&camera.kelvinWrites==0&&!session.controls.showingKelvin()
+            &&!session.controls.whiteBalanceText().contains("5600"),"remembered K is not a camera readout");
+        camera.values.put(KEY,"4500");
+        session.kelvin.follow(MODE);
+        check(camera.kelvinWrites==1&&session.controls.whiteBalanceText().equals("5600K"),"a verified write can show remembered K");
+    }
+
     private static void interaction()throws Exception{
         Camera camera=new Camera("auto");
         Store store=new Store();
@@ -133,7 +147,7 @@ public final class WhiteBalanceKelvinTest {
         }
         check(camera.writes==writes&&camera.kelvinWrites==0&&s.host.scheduled==1,"no camera I/O during burst");
         s.host.idle();
-        check(camera.kelvinWrites==1&&camera.kelvin()==9900&&s.host.wb==1,"one merged write and preview rebase");
+        check(camera.kelvinWrites==1&&camera.kelvin()==9900&&s.controls.whiteBalanceText().equals("9900K"),"one merged and verified write");
         s.controls.press(UiKeyActions.RIGHT);
         s.controls.press(UiKeyActions.RIGHT);
         s.controls.press(UiKeyActions.UP);
@@ -209,7 +223,8 @@ public final class WhiteBalanceKelvinTest {
     }
 
     public static void main(String[] args)throws Exception{
-        capabilities();interaction();recovery();
+        capabilities();
+        missingReadback();interaction();recovery();
         System.out.println("WhiteBalanceKelvinTest PASS: capability, detent burst, offsets, cancel, commit, persistence and native recovery");
     }
 }

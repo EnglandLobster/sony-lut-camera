@@ -105,7 +105,7 @@ public final class ManualExposureTest {
             boolean changed=!area.equals(values.get("focus-area-type"));
             values.put("focus-area-type",area);
             if(ignorePoint||dropPointOnAreaChange&&changed)return;
-            if(FocusControls.FLEX.equals(area)){values.put("focus-point-x",Integer.toString(x/50*50));values.put("focus-point-y",Integer.toString(y/50*50));}
+            if(FocusTarget.flexible(area)){values.put("focus-point-x",Integer.toString(x/50*50));values.put("focus-point-y",Integer.toString(y/50*50));}
         }
         public void setFaceDetection(String mode){values.put("face-detection-mode",mode);}
         /** The physical dial: Sony writes the scene itself. */

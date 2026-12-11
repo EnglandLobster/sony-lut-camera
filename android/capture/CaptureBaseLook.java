@@ -31,8 +31,7 @@ import java.util.Map;
  *
  * Order. Entry runs after the exposure session opened (Sony inhibits
  * setColorMode in intelligent auto and scene modes, which the app runs as P)
- * and before the colour preview snapshots its protected baseline; exit runs
- * after the preview restored that baseline and before the exposure restore
+ * and before the viewfinder starts; exit runs before the exposure restore
  * leaves P/A/S/M. Entry turns the Picture Effect off first (Sony greys out
  * the Creative Style while an effect is on), then the style, then the
  * details. Exit puts the style back first and its details second, each
@@ -360,8 +359,7 @@ final class CaptureBaseLook {
     private static void add(StringBuilder s,String part){if(s.length()>0)s.append(" · ");s.append(part);}
 
     // ---- restore ------------------------------------------------------------------
-    /** Puts the user's look back. Run after the colour preview restored its
-     * baseline and before the exposure restore leaves P/A/S/M.
+    /** Puts the user's look back. Run before the exposure restore leaves P/A/S/M.
      * @throws IOException naming each part whose readback differs */
     void close()throws Exception{close(false);}
     void close(boolean sceneMayHaveChanged)throws Exception{

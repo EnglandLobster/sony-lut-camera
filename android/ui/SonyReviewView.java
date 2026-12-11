@@ -67,7 +67,10 @@ class SonyReviewView extends ImageView {
         if(!(physical>0)||width<=0||height<=0)throw new IllegalStateException("unknown Sony display geometry: "+device+"/"+aspect);
         pixelAspect=physical*height/width;displayKnown=true;
         pixelAspectChanged(pixelAspect);
-        if(tracksVideoRect())refreshVideoRect();
+        if(tracksVideoRect()){
+            viewPatternChanged(readViewPattern());
+            refreshVideoRect();
+        }
         Log.i("SonyReview","display device="+device+" framebuffer="+width+"x"+height+" physical_aspect="+physical+" pixel_aspect="+pixelAspect);
         fit(true);
     }
@@ -83,6 +86,15 @@ class SonyReviewView extends ImageView {
     protected void displayFailed(Exception e){Log.e("SonyReview","display_changed_failed",e);}
     protected void pixelAspectChanged(float value){}
 
+    private int readViewPattern(){
+        try{
+            Object status=managerType.getMethod("getActiveDeviceStatus").invoke(displayManager);
+            if(status!=null)return status.getClass().getField("viewPattern").getInt(status);
+        }catch(Exception error){Log.d("SonyReview","view_pattern_unavailable",error);}
+        catch(LinkageError error){Log.d("SonyReview","view_pattern_unavailable",error);}
+        return FocusTarget.NORMAL_VIEW;
+    }
+    protected void viewPatternChanged(int pattern){}
     protected boolean tracksVideoRect(){return false;}
     protected void videoRectChanged(int left,int top,int right,int bottom){}
 

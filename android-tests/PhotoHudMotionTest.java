@@ -3,6 +3,7 @@ package io.github.englandlobster.lutcamera;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.os.Build;
@@ -34,8 +35,8 @@ public final class PhotoHudMotionTest {
         int[] v={0,100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000,20000,25600,32000,40000,51200};
         String[] rows=new String[v.length];for(int i=0;i<v.length;i++)rows[i]=v[i]==0?"AUTO":Integer.toString(v[i]);return rows;
     }
-    static final String[] SETTINGS={"移动对焦点","对焦区域","人脸优先","测光模式","ISO AUTO 下限","ISO AUTO 上限","ISO AUTO 最低快门","网格线","直方图"};
-    static final String[] SETTING_VALUES={"","自由点","开","多重","100","6400","标准","九宫格","开"};
+    static final String[] SETTINGS={"移动对焦点","对焦区域","人脸优先","测光模式","ISO AUTO 下限","ISO AUTO 上限","ISO AUTO 最低快门","曝光补偿","网格线","直方图"};
+    static final String[] SETTING_VALUES={"","自由点","开","多重","100","6400","标准","+0.3 EV","九宫格","开"};
     static final String[] CONFIRM={"取消","删除"};
 
     static PhotoHud live(boolean motion){
@@ -48,7 +49,8 @@ public final class PhotoHudMotionTest {
     }
     /** Everything the viewfinder can show at once, under and beside the card. */
     static void busy(PhotoHud h){
-        h.grid=CompositionGrid.THIRDS_DIAGONAL;h.afVisible=true;h.afX=115;h.afY=-369;
+        h.grid=CompositionGrid.THIRDS_DIAGONAL;
+        h.afTarget=FocusTarget.resolve("flex-spot",115,-369,null,null,null);
         h.focusState=PhotoHud.FOCUS_LOCKED;h.focusFrames=new ArrayList<int[]>();h.focusFrames.add(new int[]{-200,-150,60,90});
         h.writing="写入中 2";h.liveWhiteBalanceShift="A2 G1";
         h.histogramEnabled=true;short[] bins=new short[128];for(int i=0;i<128;i++)bins[i]=(short)(40+i*3%97);
@@ -321,6 +323,50 @@ public final class PhotoHudMotionTest {
         f.bitmap.recycle();reference.bitmap.recycle();
     }
 
+    private static void focusTargets()throws Exception{
+        PhotoHud hud=live(false);
+        hud.layout(0,0,640,480);
+        hud.liveInfoVisible=false;
+        hud.grid=CompositionGrid.THIRDS_DIAGONAL;
+        hud.captureAspect=16f/9f;
+        hud.videoRect(0,60,640,420);
+        FocusTarget.Rect center=new FocusTarget.Rect(-200,-200,200,200);
+        hud.afTarget=FocusTarget.resolve("center",0,0,center,null,null);
+        hud.update();
+        Frames f=new Frames(640,480);
+        f.full(hud,0);
+        check(f.bitmap.getPixel(256,240)==Color.WHITE,"center target stays white in DISP clean view");
+        check(f.bitmap.getPixel(254,240)!=Color.WHITE&&Color.alpha(f.bitmap.getPixel(254,240))>0,"target has a dark edge");
+        save(f.bitmap,"center-idle-16x9");
+        hud.focusFrames=new ArrayList<int[]>();
+        hud.focusFrames.add(new int[]{-500,-500,-300,-300});
+        hud.focusState=PhotoHud.FOCUS_LOCKED;
+        f.full(hud,1);
+        check(f.bitmap.getPixel(256,240)==PhotoHud.GREEN&&f.bitmap.getPixel(160,168)!=PhotoHud.GREEN,"only one green target on center lock");
+        save(f.bitmap,"center-locked-16x9");
+        hud.focusState=PhotoHud.FOCUS_FAILED;
+        f.full(hud,2);
+        check(f.bitmap.getPixel(256,240)==Color.WHITE&&Color.alpha(f.bitmap.getPixel(16,414))>0,"failure keeps the white target and draws its chip");
+        save(f.bitmap,"center-failed-16x9");
+
+        hud.afTarget=FocusTarget.resolve("flex-spot",250,-300,null,new FocusTarget.Rect(2,2,202,202),null);
+        hud.afEditing=true;hud.focusState=PhotoHud.FOCUS_NONE;
+        f.full(hud,3);
+        check(f.bitmap.getPixel(368,186)==CameraPage.ACCENT,"flex target uses camera size and video rect");
+        save(f.bitmap,"flex-edit-16x9");
+        hud.afEditing=false;
+        for(int state:new int[]{PhotoHud.FOCUS_NONE,PhotoHud.FOCUS_LOCKED,PhotoHud.FOCUS_FAILED}){
+            hud.focusState=state;
+            f.full(hud,4+state);
+            check(f.bitmap.getPixel(368,186)==(state==PhotoHud.FOCUS_LOCKED?PhotoHud.GREEN:Color.WHITE),"flex target state "+state);
+        }
+        hud.afTarget=null;hud.focusState=PhotoHud.FOCUS_LOCKED;
+        f.full(hud,8);
+        check(f.bitmap.getPixel(160,168)==PhotoHud.GREEN,"wide lock draws Sony's frame");
+        f.bitmap.recycle();
+        System.out.println("PASS_FOCUS_TARGET_GRAPHICS center/flex idle, lock and failure; editing, wide, grid, DISP and 16:9");
+    }
+
     public static void main(String[] args){
         // An uncaught error in app_process ends in SIGKILL without a message: report it here.
         try{run(args);}catch(Throwable e){e.printStackTrace(System.out);System.out.println("FAIL_PHOTO_HUD_MOTION "+e);System.out.flush();System.exit(1);}
@@ -335,6 +381,7 @@ public final class PhotoHudMotionTest {
         // The installed app's assets: the HUD draws with the real UIFONT.TTF.
         context=system.createPackageContext("io.github.englandlobster.lutcamera",0);
         if(args.length>0){frames=new File(args[0]);frames.mkdirs();if(!frames.isDirectory())frames=null;}
+        focusTargets();
         for(int width:new int[]{640,720}){
             liveLists(width,false);
             liveLists(width,true);

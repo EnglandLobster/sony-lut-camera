@@ -230,10 +230,8 @@ public final class WhiteBalanceShiftTest {
             check(vc.panel()==ViewfinderControls.Panel.WB_SHIFT&&vc.title().equals("白平衡偏移 · AWB"),"→ opens the grid for AWB: "+vc.title());
             check(Arrays.equals(vc.shiftGrid(),new int[]{0,0,-7,7,-7,7}),"grid model");
             check(vc.panelHint().equals("方向键／拨轮调整 · ● 确认 · MENU 取消"),vc.panelHint());
-            int wb=host.wb;
             vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.UP);
             check(c.pair().equals("2/-1")&&vc.whiteBalanceShiftText().equals("A2 G1"),"→ amber, ↑ green, previewed live: "+c.pair());
-            check(host.wb>wb,"preview baseline follows every shift write");
             vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.DOWN);vc.press(UiKeyActions.DOWN);
             check(c.pair().equals("-1/1")&&vc.whiteBalanceShiftText().equals("B1 M1"),"← blue, ↓ magenta");
             for(int i=0;i<12;i++)vc.press(UiKeyActions.DOWN);
@@ -294,13 +292,13 @@ public final class WhiteBalanceShiftTest {
             ViewfinderControls vc=new ViewfinderControls(e,null,new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL1,ControlLayout.Input.DIAL2)),true,host);
             host.controls=vc;vc.whiteBalanceShift(s);
             vc.press(UiKeyActions.LEFT);vc.press(UiKeyActions.RIGHT);
-            int writes=c.shiftWrites,wb=host.wb;
+            int writes=c.shiftWrites;
             vc.press(UiKeyActions.RIGHT);
-            check(c.shiftWrites==writes&&host.wb==wb&&vc.shiftGrid()[0]==1&&vc.whiteBalanceShiftText().equals("A1")&&c.pair().equals("0/0")&&host.scheduled==1,
+            check(c.shiftWrites==writes&&vc.shiftGrid()[0]==1&&vc.whiteBalanceShiftText().equals("A1")&&c.pair().equals("0/0")&&host.scheduled==1,
                 "grid key: dot and readout at once, 0 writes, no rebase");
             vc.press(UiKeyActions.RIGHT);vc.press(UiKeyActions.UP);vc.press(UiKeyActions.UP);vc.rotate(ControlLayout.Input.DIAL1,1);
             check(c.shiftWrites==writes&&vc.shiftGrid()[0]==3&&vc.shiftGrid()[1]==-2,"→→↑↑ + dial: still 0 writes");
-            host.idle();check(c.shiftWrites==writes+1&&c.pair().equals("3/-2")&&host.wb==wb+1,"one coalesced write and one rebase");
+            host.idle();check(c.shiftWrites==writes+1&&c.pair().equals("3/-2"),"one coalesced write");
             // Refused: the dot snaps back to the camera's pair.
             c.ignoreShift=true;vc.press(UiKeyActions.RIGHT);host.idle();
             check(host.failure!=null&&host.failure.startsWith("preview_WB_SHIFT")&&vc.shiftGrid()[0]==3&&vc.whiteBalanceShiftText().equals("A3 G2"),"refused point snaps back "+host.failure);

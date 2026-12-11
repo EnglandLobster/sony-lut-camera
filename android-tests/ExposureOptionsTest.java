@@ -272,7 +272,7 @@ public final class ExposureOptionsTest {
             host.controls=v;v.exposureOptions(o);
             v.press(UiKeyActions.DOWN);
             List<String> rows=Arrays.asList(v.rowLabels());
-            check(rows.equals(Arrays.asList("测光模式","ISO AUTO 下限","ISO AUTO 上限","ISO AUTO 最低快门","网格线","直方图"))&&"拍摄设置".equals(v.title()),"settings rows "+rows);
+            check(rows.equals(Arrays.asList("测光模式","ISO AUTO 下限","ISO AUTO 上限","ISO AUTO 最低快门","曝光补偿","网格线","直方图"))&&"拍摄设置".equals(v.title()),"settings rows "+rows);
             check(Arrays.asList(v.rowValues()).subList(0,4).equals(Arrays.asList("多重","100","6400","标准")),"row values "+Arrays.asList(v.rowValues()));
             // ←→ quick change: the row moves at once, the camera after the pause.
             int w=c.writes;
@@ -332,7 +332,7 @@ public final class ExposureOptionsTest {
             ViewfinderControls v=new ViewfinderControls(e,null,new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL2)),true,host);
             host.controls=v;v.exposureOptions(o);
             v.press(UiKeyActions.DOWN);
-            check(Arrays.asList(v.rowLabels()).equals(Arrays.asList("测光模式","网格线","直方图")),"metering only "+Arrays.asList(v.rowLabels()));
+            check(Arrays.asList(v.rowLabels()).equals(Arrays.asList("测光模式","曝光补偿","网格线","直方图")),"metering only "+Arrays.asList(v.rowLabels()));
             v.press(UiKeyActions.OK);
             check(Arrays.asList(v.rowLabels()).equals(Arrays.asList("多重","中心","点测光"))&&v.selected()==0,"metering options");
             v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
@@ -343,7 +343,7 @@ public final class ExposureOptionsTest {
             // Without options (or unavailable) the rows are absent.
             ViewfinderControls none=new ViewfinderControls(e,null,new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL2)),true,new ViewfinderControlsTest.Host());
             none.exposureOptions(null);none.press(UiKeyActions.DOWN);
-            check(Arrays.asList(none.rowLabels()).equals(Arrays.asList("网格线","直方图")),"no option rows");
+            check(Arrays.asList(none.rowLabels()).equals(Arrays.asList("曝光补偿","网格线","直方图")),"no option rows");
         }
         System.out.println("ExposureOptionsTest passed");
     }

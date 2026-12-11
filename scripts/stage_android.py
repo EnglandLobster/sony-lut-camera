@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import shutil
 import xml.etree.ElementTree as ET
-from generate_preview_fixture import generate
 from stage_capture_maps import stage as stage_maps
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +28,6 @@ def stage(variant):
     for name in ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'ASSET_LICENSES.md']:
         shutil.copyfile(ROOT / name, assets / name)
     if variant == 'debug':
-        generate(assets / 'native-preview')
         for name in ['ID33.CUB', 'COLOR17.CUB']:
             shutil.copyfile(ROOT / 'out/tests' / name, assets / name)
         shutil.copyfile(ROOT / 'out/tests/IN6000.JPG', assets / 'TEST24.JPG')

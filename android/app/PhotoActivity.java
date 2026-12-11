@@ -7,7 +7,6 @@ import java.util.UUID;
  * vendor JNI session after leaving capture, while consecutive shots share it. */
 public final class PhotoActivity extends PreJpegProbeActivity {
     @Override protected boolean productUi(){return true;}
-    @Override protected boolean automaticNativePreview(){return true;}
     @Override public void onCreate(Bundle state){
         getIntent().putExtra("phase","lut").putExtra("init_only",false).putExtra("init_stage","configured")
             .putExtra("map_revision","reference01").putExtra("fresh_session",true).putExtra("normalize_zoom",true)

@@ -9,15 +9,15 @@ import java.util.Map;
  * forwards rotary inputs and UiKeys actions here.
  *
  * Live view: dials follow {@link ControlLayout}; → ISO list, ← white
- * balance list, ↓ focus/shooting settings, centre resets EV (or switches the
- * shared function on one-dial bodies). Lists: ↑↓/dials move, ←→ change a
+ * balance list, ↓ shooting settings, centre moves the AF point, resets EV or switches the
+ * shared function on one-dial bodies. Lists: ↑↓/dials move, ←→ change a
  * setting row, centre applies, MENU closes. The ISO and white balance lists
  * preview the highlighted value on the camera while moving: centre keeps it,
  * MENU returns to the value the list opened with.
  *
  * UI first: a key in the ISO list, the white balance list or the shift grid
  * only moves the highlight and redraws. The camera write (several full
- * parameter reads, a write and for white balance the preview rebase; the
+ * parameter reads and a write; the
  * owner saw about a second per key on the A6300 while it ran before the
  * redraw) is left pending: the moved highlight's write runs once input
  * pauses ({@link Host#selectionMoved}), the write of a list closed by centre
@@ -42,8 +42,6 @@ final class ViewfinderControls {
         void kelvinMoved();
         void hint(String text);
         void failed(String where,Exception error);
-        /** A verified WB write: the preview baseline must follow it. */
-        void whiteBalanceChanged();
         /** The ISO/WB/shift highlight moved and its write is pending: call
          * {@link #flush()} once input pauses (each move restarts the wait). */
         void selectionMoved();
@@ -61,8 +59,9 @@ final class ViewfinderControls {
     }
     /** CHOICE is the option list of one settings row (area, face, mode). */
     enum Panel { NONE, ISO, WB, WB_KELVIN, WB_KELVIN_SHIFT, WB_SHIFT, SETTINGS, CHOICE, POINT }
-    private enum Row { POINT, AREA, FACE, MODE, METERING, ISO_MIN, ISO_MAX, MIN_SHUTTER, GRID, HISTOGRAM }
+    private enum Row { POINT, AREA, FACE, MODE, EV, METERING, ISO_MIN, ISO_MAX, MIN_SHUTTER, GRID, HISTOGRAM }
 
+    private static final String EV_DIAL_CONTROL="由机身转盘控制";
     private static final String USE_EV_DIAL="请使用机身曝光补偿转盘";
     private final ManualExposure exposure;
     private final FocusControls focus;
@@ -73,7 +72,7 @@ final class ViewfinderControls {
     private int selected;
     /** Value in effect when the ISO/WB list opened; MENU returns to it. */
     private int isoBefore;private String wbBefore;
-    private boolean alternate;
+    private boolean alternate,pointFromLive;
     private final List<Row> rows=new ArrayList<Row>();
     private Row choiceRow;private int settingsSelected;
     private final List<String> choices=new ArrayList<String>();
@@ -131,13 +130,11 @@ final class ViewfinderControls {
     /** The session's metering / ISO AUTO options; null or unavailable hides them. */
     void exposureOptions(ExposureOptions value){options=value;}
     /** Every WB preset or mode change ends here: the shift follows the
-     * preset (Sony may also reset it with the mode), then the preview
-     * baseline follows the camera. A refused shift only reports. */
+     * preset, including after Sony resets it on a mode change. */
     private void whiteBalanceMoved(){
         captureNativeKelvin();
         if(shiftAvailable())try{shift.follow();}catch(Exception e){host.failed("wb_shift_follow",e);}
         if(kelvinAvailable())try{kelvin.follow(exposure.whiteBalance());}catch(Exception e){host.failed("wb_kelvin_follow",e);}
-        host.whiteBalanceChanged();
     }
     private void captureNativeKelvin(){
         if(kelvinAvailable())try{kelvin.captureNative(exposure.whiteBalance());}
@@ -174,6 +171,7 @@ final class ViewfinderControls {
     boolean selectionPending(){return pending!=Pending.NONE;}
     void evDialMoved(int position){
         if(!exposure.followEvDial(position))return;
+        if(pendingRow==Row.EV)dropPending();
         host.changed();
         host.selectionMoved();
     }
@@ -257,7 +255,6 @@ final class ViewfinderControls {
             if(list==Panel.WB_KELVIN||list==Panel.WB_KELVIN_SHIFT){
                 kelvinTarget=kelvin.value();
                 if(shiftAvailable())shiftTarget=shift.valueFor(WhiteBalanceKelvin.MODE);
-                host.whiteBalanceChanged();
             }else if(list!=Panel.ISO)whiteBalanceMoved();
             if(was==Pending.PREVIEW&&(panel==Panel.ISO||panel==Panel.WB))selected=effectiveIndex(panel);
             host.failed((was==Pending.PREVIEW?"preview_":was==Pending.COMMIT?"commit_":"cancel_")+list,e);
@@ -317,9 +314,8 @@ final class ViewfinderControls {
                 default:return list(action);
             }
         }catch(Exception e){
-            // A failed mode/WB write may still have moved Sony's white
-            // balance; the preview baseline must match the camera.
-            whiteBalanceMoved();host.failed("key_"+panel,e);host.changed();return true;
+            // A failed mode or preset write can still change the camera's WB.
+            whiteBalanceMoved();refreshSettingsRows();host.failed("key_"+panel,e);host.changed();return true;
         }
     }
     private boolean live(int action)throws Exception{
@@ -327,7 +323,8 @@ final class ViewfinderControls {
         if(action==UiKeyActions.LEFT){open(Panel.WB);return true;}
         if(action==UiKeyActions.DOWN||action==UiKeyActions.FN){open(Panel.SETTINGS);return true;}
         if(action==UiKeyActions.OK){
-            if(layout.shared(exposure.mode())){alternate=!alternate;host.hint(layout.hint(exposure.mode(),alternate));}
+            if(layout.shared(exposure.mode())){alternate=!alternate;host.hint(dialHint());}
+            else if(directFocusPoint())enterPoint(true);
             else if(exposure.evDialLocked())host.hint(USE_EV_DIAL);
             else exposure.resetEv();
             host.changed();return true;
@@ -354,6 +351,7 @@ final class ViewfinderControls {
         if(options!=null&&options.meteringAvailable())rows.add(Row.METERING);
         if(options!=null&&options.isoAvailable()){rows.add(Row.ISO_MIN);rows.add(Row.ISO_MAX);}
         if(options!=null&&options.shutterAvailable())rows.add(Row.MIN_SHUTTER);
+        if(exposure.evAvailable())rows.add(Row.EV);
         rows.add(Row.GRID);
         rows.add(Row.HISTOGRAM);
     }
@@ -402,7 +400,7 @@ final class ViewfinderControls {
             if(action==UiKeyActions.RIGHT){
                 editorShift=shift.snapshot();shiftTarget=shift.value();panel=Panel.WB_SHIFT;
             }else if(!shift.value().zero()){
-                try{shift.set(WhiteBalanceShift.Value.ZERO);}finally{host.whiteBalanceChanged();}
+                shift.set(WhiteBalanceShift.Value.ZERO);
                 host.hint(ManualExposure.whiteBalanceLabel(shift.preset())+" 偏移已归零");
             }
             host.changed();return true;
@@ -486,7 +484,6 @@ final class ViewfinderControls {
         kelvin.set(kelvinTarget,shift,pair);
         if(shiftAvailable())shiftTarget=shift.valueFor(WhiteBalanceKelvin.MODE);
         kelvinTarget=kelvin.value();
-        host.whiteBalanceChanged();
     }
     private void cancelKelvin()throws Exception{
         if(!kelvinApplied)return;
@@ -497,7 +494,6 @@ final class ViewfinderControls {
             }
         }finally{
             if(editorWbBefore!=null&&!editorWbBefore.equals(exposure.whiteBalance()))setWhiteBalance(editorWbBefore);
-            else host.whiteBalanceChanged();
         }
     }
     // ---- white balance shift grid -------------------------------------------------
@@ -516,12 +512,11 @@ final class ViewfinderControls {
         if(shiftTarget.equals(shift.value()))return;
         try{shift.set(shiftTarget);}
         catch(Exception e){shiftTarget=shift.value();host.failed("preview_WB_SHIFT",e);}
-        finally{host.whiteBalanceChanged();}
     }
     /** A grid closed with centre: the point it showed; a refusal throws. */
     private void writeShift(WhiteBalanceShift.Value target)throws Exception{
         if(target.equals(shift.value()))return;
-        try{shift.set(target);}finally{host.whiteBalanceChanged();}
+        shift.set(target);
     }
     private boolean shiftEditor(int action)throws Exception{
         // Sony's own screen: right +1 light balance (A), up -1 colour
@@ -558,12 +553,16 @@ final class ViewfinderControls {
         // Sony-style: centre opens the row (its option list, or the point
         // editor); left/right is the quick change without opening it.
         if(action==UiKeyActions.OK){
-            if(row==Row.POINT){focus.beginPoint();panel=Panel.POINT;}
+            if(row==Row.POINT)enterPoint(false);
+            else if(row==Row.EV){queueEv(0);return true;}
             else openChoice(row);
             host.changed();return true;
         }
         int direction=action==UiKeyActions.LEFT?-1:action==UiKeyActions.RIGHT?1:0;
         if(direction==0)return true;
+        if(row==Row.EV){
+            queueEv(exposure.stepEvTarget(shownEv(),direction));return true;
+        }
         if(optionRow(row)){stepOption(row,direction);return true;}
         if(row==Row.AREA){
             List<String> areas=focus.areas();int i=areas.indexOf(focus.area());
@@ -577,7 +576,7 @@ final class ViewfinderControls {
                 i=(i+direction+modes.length)%modes.length;
                 if(exposure.supports(modes[i])){exposure.selectMode(modes[i]);break;}
             }
-            alternate=false;whiteBalanceMoved();
+            alternate=false;whiteBalanceMoved();refreshSettingsRows();
         }
         host.changed();return true;
     }
@@ -614,16 +613,38 @@ final class ViewfinderControls {
         if(row==Row.AREA){
             focus.setArea(value);
             // Choosing a flexible spot goes straight to placing it.
-            if(focus.flexible()&&focus.pointAvailable()){focus.beginPoint();panel=Panel.POINT;}
+            if(focus.flexible()&&focus.pointAvailable())enterPoint(false);
         }else if(row==Row.FACE)focus.setFace("auto".equals(value));
         else if(row==Row.GRID)setGrid(CompositionGrid.decode(value));
         else if(row==Row.HISTOGRAM)setHistogram("on".equals(value));
         else{
             exposure.selectMode(ManualExposure.Mode.valueOf(value));
-            alternate=false;whiteBalanceMoved();
+            alternate=false;whiteBalanceMoved();refreshSettingsRows();
         }
         host.changed();return true;
     }
+    private void refreshSettingsRows(){
+        if(panel!=Panel.SETTINGS&&panel!=Panel.CHOICE)return;
+        Row row=panel==Panel.SETTINGS?rows.get(selected):choiceRow;
+        buildRows();
+        int at=rows.indexOf(row);
+        if(panel==Panel.SETTINGS)selected=at>=0?at:Math.min(selected,rows.size()-1);
+        else settingsSelected=at;
+    }
+
+    private int shownEv(){return pendingRow==Row.EV?Integer.parseInt(pendingOption):exposure.evTarget();}
+    private void queueEv(int target){
+        if(exposure.evDialLocked()){host.hint(USE_EV_DIAL);return;}
+        if(target==shownEv())return;
+        if(target==exposure.evTarget()){
+            dropPending();
+            host.changed();
+            return;
+        }
+        pendOption(Row.EV,Integer.toString(target));
+        host.changed();host.selectionMoved();
+    }
+
     // ---- metering / ISO AUTO options ------------------------------------------------
     private static boolean optionRow(Row r){return r==Row.METERING||r==Row.ISO_MIN||r==Row.ISO_MAX||r==Row.MIN_SHUTTER;}
     private List<String> optionValues(Row r){
@@ -676,6 +697,7 @@ final class ViewfinderControls {
         return range[0]==options.isoMin()&&range[1]==options.isoMax();
     }
     private void applyOption(Row r,String value)throws Exception{
+        if(r==Row.EV){exposure.setSoftwareEv(Integer.parseInt(value));return;}
         if(options==null||!options.available()||r==null||value==null)return;
         if(r==Row.METERING)options.setMetering(value);
         else if(r==Row.ISO_MIN)options.setIsoMin(Integer.parseInt(value));
@@ -688,13 +710,25 @@ final class ViewfinderControls {
         return value;
     }
 
+    private void enterPoint(boolean fromLive){
+        focus.beginPoint();
+        panel=Panel.POINT;
+        pointFromLive=fromLive;
+    }
+    private boolean directFocusPoint(){
+        return !layout.shared(exposure.mode())&&focus!=null&&focus.flexible()&&focus.pointAvailable();
+    }
+
     private boolean point(int action)throws Exception{
         int dx=0,dy=0;
         if(action==UiKeyActions.UP)dy=-1;else if(action==UiKeyActions.DOWN)dy=1;
         else if(action==UiKeyActions.LEFT)dx=-1;else if(action==UiKeyActions.RIGHT)dx=1;
         if(dx!=0||dy!=0){if(focus.movePoint(dx,dy))host.changed();return true;}
         if(action==UiKeyActions.OK){focus.confirmPoint();panel=Panel.NONE;host.changed();return true;}
-        if(action==UiKeyActions.BACK){focus.cancelPoint();buildRows();panel=Panel.SETTINGS;selected=Math.min(selected,Math.max(0,rows.size()-1));host.changed();return true;}
+        if(action==UiKeyActions.BACK){
+            focus.cancelPoint();panel=pointFromLive?Panel.NONE:Panel.SETTINGS;
+            refreshSettingsRows();host.changed();return true;
+        }
         return true;
     }
 
@@ -706,7 +740,7 @@ final class ViewfinderControls {
             alternate=false;
         }catch(Exception e){host.failed("mode_key",e);}
         whiteBalanceMoved();
-        host.changed();
+        refreshSettingsRows();host.changed();
     }
 
     /** Physical PASM dial moved.
@@ -721,9 +755,9 @@ final class ViewfinderControls {
             alternate=false;whiteBalanceMoved();
             String fallback=exposure.fallbackFrom();
             if(fallback!=null)host.hint("转盘档位 "+fallback+" 不可用 · 按 P 档拍摄");
-            else if(changed)host.hint(modeName()+" · "+layout.hint(exposure.mode(),false));
+            else if(changed)host.hint(modeName()+" · "+dialHint());
         }catch(Exception e){whiteBalanceMoved();host.failed("dial_sync",e);}
-        host.changed();
+        refreshSettingsRows();host.changed();
     }
     /** Full press or half press: lists never cover a shot. The highlighted
      * ISO/WB/shift value stays in effect: a pending write runs before the
@@ -737,7 +771,8 @@ final class ViewfinderControls {
         }else dropPending();
         if(panel==Panel.POINT){
             // A shot never waits behind the editor: a refused point is dropped.
-            try{focus.confirmPoint();}catch(Exception e){focus.cancelPoint();host.failed("af_point",e);}
+            if(writable)try{focus.confirmPoint();}catch(Exception e){focus.cancelPoint();host.failed("af_point",e);}
+            else focus.cancelPoint();
             panel=Panel.NONE;host.changed();
         }
         else closePanel();
@@ -750,6 +785,7 @@ final class ViewfinderControls {
             case POINT:return "移动对焦点";
             case AREA:return "对焦区域";
             case FACE:return "人脸优先";
+            case EV:return "曝光补偿";
             case METERING:return "测光模式";
             case ISO_MIN:return "ISO AUTO 下限";
             case ISO_MAX:return "ISO AUTO 上限";
@@ -768,8 +804,11 @@ final class ViewfinderControls {
             default:return "P 程序自动";
         }
     }
+    private String dialHint(){return layout.hint(exposure.mode(),alternate,exposure.evAvailable());}
+    String pointHint(){return directFocusPoint()?"● 对焦点":"";}
     String hint(){
-        return layout.hint(exposure.mode(),alternate)+" · → ISO · ← 白平衡 · ↓ 设置";
+        String point=directFocusPoint()?pointHint()+" · ":"";
+        return point+dialHint()+" · ← 白平衡 · → ISO · ↓ 设置";
     }
     /** The ISO the HUD shows: a pending value first (UI ahead of camera). */
     private int shownIso(){
@@ -795,12 +834,12 @@ final class ViewfinderControls {
         if(iso>0)return "ISO "+iso;
         return measured>0?"AUTO "+measured:"ISO AUTO";
     }
-    String compensationText(){return exposure.compensationLabel();}
+    String compensationText(){return exposure.compensationLabel(shownEv());}
     private boolean pendingKelvin(){return pendingPanel==Panel.WB_KELVIN||pendingPanel==Panel.WB_KELVIN_SHIFT;}
     int shownKelvin(){
         if(!kelvinAvailable())return 0;
-        if(pending==Pending.CANCEL&&pendingKelvin())return kelvinBefore;
-        return kelvinPanel()||pendingKelvin()?kelvinTarget:kelvin.value();
+        if(pending==Pending.CANCEL&&pendingKelvin())return kelvinActualBefore;
+        return kelvinPanel()||pendingKelvin()?kelvinTarget:kelvin.readout();
     }
     String kelvinLabel(){
         int value=shownKelvin();
@@ -883,6 +922,7 @@ final class ViewfinderControls {
             if(r==Row.POINT)out[i]="";
             else if(r==Row.AREA)out[i]=FocusControls.areaLabel(focus.area());
             else if(r==Row.FACE)out[i]=focus.face()?"开":"关";
+            else if(r==Row.EV)out[i]=exposure.evDialLocked()?EV_DIAL_CONTROL:compensationText();
             else if(r==Row.GRID)out[i]=grid.label;
             else if(r==Row.HISTOGRAM)out[i]=histogram?"开":"关";
             else if(optionRow(r))out[i]=optionLabel(r,shownOption(r));
@@ -914,18 +954,17 @@ final class ViewfinderControls {
                 if(rows.isEmpty())return "";
                 Row row=rows.get(selected);
                 if(row==Row.POINT)return "● 移动对焦点 · MENU 返回";
+                if(row==Row.EV)return exposure.evDialLocked()?"MENU 返回":"←→ 调节 · ● 归零 · MENU 返回";
                 return "● 选择 · ←→ 快速切换 · MENU 返回";
             }
             case CHOICE:{
-                boolean flex=choiceRow==Row.AREA&&FocusControls.FLEX.equals(choices.get(selected))&&focus.pointAvailable();
+                boolean flex=choiceRow==Row.AREA&&FocusTarget.flexible(choices.get(selected))&&focus.pointAvailable();
                 return flex?"↑↓ 选择 · ● 确认并移动对焦点 · MENU 返回":"↑↓ 选择 · ● 确认 · MENU 返回";
             }
             case POINT:return "方向键／拨轮移动 · ● 确认 · MENU 取消";
             default:return "";
         }
     }
-    boolean afVisible(){return focus!=null&&focus.pointAvailable()&&(panel==Panel.POINT||focus.flexible());}
+    FocusTarget afTarget(){return focus==null?null:focus.target();}
     boolean afEditing(){return panel==Panel.POINT;}
-    int afX(){return focus==null?0:focus.x();}
-    int afY(){return focus==null?0:focus.y();}
 }

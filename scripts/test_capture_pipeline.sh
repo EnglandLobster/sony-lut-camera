@@ -6,7 +6,7 @@ mkdir -p out/capture-pipeline/classes out/capture-pipeline/assets
 python3 scripts/stage_capture_maps.py out/capture-pipeline/assets
 "$java_home/bin/javac" --release 7 -Xlint:-options -encoding UTF-8 -d out/capture-pipeline/classes \
     android/capture/CaptureGeometry.java android/capture/PhotoFormat.java android/capture/CaptureJpegQuality.java android/capture/CaptureMemoryMap.java \
-    android/capture/CaptureSetup.java android/capture/ParameterDriver.java android/capture/NativeSettings.java android/capture/ManualExposure.java android/capture/FocusControls.java android/capture/ControlLayout.java android/capture/ViewfinderControls.java android/ui/PanelMotion.java android/ui/UiMotion.java android/ui/UiModels.java android/capture/HistogramGate.java android/capture/WhiteBalanceShift.java android/capture/WhiteBalanceKelvin.java android/capture/ExposureOptions.java android/ui/CompositionGrid.java android/ui/UiKeyActions.java android/capture/PreJpegGate.java \
+    android/capture/CaptureSetup.java android/capture/ParameterDriver.java android/capture/NativeSettings.java android/capture/ManualExposure.java android/capture/FocusControls.java android/capture/FocusTarget.java android/capture/FocusCameraInfo.java android/capture/FocusJournal.java android/capture/FocusFeedback.java android/capture/ControlLayout.java android/capture/ViewfinderControls.java android/ui/PanelMotion.java android/ui/UiMotion.java android/ui/UiModels.java android/capture/HistogramGate.java android/capture/WhiteBalanceShift.java android/capture/WhiteBalanceKelvin.java android/capture/ExposureOptions.java android/ui/CompositionGrid.java android/ui/UiKeyActions.java android/capture/PreJpegGate.java \
     android/capture/PhotoFiles.java android/capture/PhotoIndex.java android/capture/ArwFile.java android/capture/CaptureStoreCompletion.java android/capture/CaptureIndexQueries.java android/capture/CaptureRecoveryFence.java \
     android/capture/CaptureStoreEvents.java android/capture/ShutterConfirmation.java android/capture/DirectShutter.java android-tests/DirectShutterTest.java android-tests/CaptureReceiptPipelineTest.java \
     android-tests/JpegTailTest.java android-tests/ShutterConfirmationTest.java \
@@ -26,32 +26,6 @@ python3 scripts/stage_capture_maps.py out/capture-pipeline/assets
 python3 scripts/test_store_receipt_dispatch.py
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.lutcamera.CaptureStoreRpcTest --write-fence out/capture-pipeline/process-fence
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.lutcamera.CaptureStoreRpcTest --read-fence out/capture-pipeline/process-fence
-python3 - <<'PY'
-from pathlib import Path
-root=Path('out/capture-pipeline')
-# Public declaration fixtures match the differences observed in the firmware.
-# Initializers throw: merely checking capabilities must not load Sony JNI.
-head='package com.sony.scalar.hardware; public class CameraEx { static { if (System.currentTimeMillis()!=0) throw new AssertionError("camera initialized"); } '
-modern='''public GammaTable createGammaTable(){throw new AssertionError();}
-public GammaTable getExtendedGammaTable(){throw new AssertionError();}
-public void setExtendedGammaTable(GammaTable g){throw new AssertionError();}
-public static class ParametersModifier { public void setRGBMatrix(int[] m){throw new AssertionError();} }
-public static class GammaTable {
- public int getSize(){throw new AssertionError();}
- public int write(java.io.InputStream s){throw new AssertionError();}
- public int read(byte[] b){throw new AssertionError();}
- public void release(){throw new AssertionError();}
- public void setPictureEffectGammaForceOff(boolean b){throw new AssertionError();}
-}'''
-for name,body in [('modern',modern),('legacy',''),('partial',modern.replace('setRGBMatrix','notAvailable'))]:
-    folder=root/name;folder.mkdir(exist_ok=True);(folder/'CameraEx.java').write_text(head+body+'}')
-PY
-for fixture in modern legacy partial; do
-    expected=false; [[ "$fixture" == modern ]] && expected=true
-    "$java_home/bin/javac" --release 7 -Xlint:-options -d "out/capture-pipeline/$fixture" \
-        "out/capture-pipeline/$fixture/CameraEx.java" android/preview/NativePreviewCapability.java android-tests/NativePreviewCapabilityTest.java
-    "$java_home/bin/java" -Xmx24m -cp "out/capture-pipeline/$fixture" io.github.englandlobster.lutcamera.NativePreviewCapabilityTest "$expected"
-done
 if [[ "$#" == 0 ]]; then
     "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.lutcamera.CaptureMemoryMapTest out/capture-pipeline/assets
 fi

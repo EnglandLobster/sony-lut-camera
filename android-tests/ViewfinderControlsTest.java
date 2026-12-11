@@ -13,7 +13,7 @@ public final class ViewfinderControlsTest {
 
     static class Host implements ViewfinderControls.Host {
         public void kelvinMoved(){changed();}
-        int changed,wb,moved,soon,settled,grids,histograms,dialCheckpoints;String hint="";String failure;CompositionGrid grid;Boolean histogram;
+        int changed,moved,soon,settled,grids,histograms,dialCheckpoints;String hint="";String failure;CompositionGrid grid;Boolean histogram;
         /** The Activity's looper: 1 = flush after the input pause, 2 = flush
          * after the next frame, 0 = nothing scheduled. Without hold every key
          * is followed by a pause (the write runs before the next key). */
@@ -27,7 +27,6 @@ public final class ViewfinderControlsTest {
         public void changed(){changed++;}
         public void hint(String text){hint=text;}
         public void failed(String where,Exception error){failure=where+" "+error;}
-        public void whiteBalanceChanged(){wb++;}
         public void gridChanged(CompositionGrid value){grids++;grid=value;}
         public void histogramChanged(boolean enabled){histograms++;histogram=Boolean.valueOf(enabled);}
     }
@@ -164,9 +163,81 @@ public final class ViewfinderControlsTest {
         check(fixed.evWrites==0&&exposure.original().get(EV_PARAM).equals("-3"),"exit in fixed ISO M retains dial ownership without writing EV");
     }
 
+    private static void directFocusPoint()throws Exception{
+        ManualExposureTest.Camera camera=new ManualExposureTest.Camera(ManualExposure.SCENE_A);
+        camera.values.put("focus-area-type","flex-spot-m");
+        camera.values.put("focus-area-type-values","multi,center,flex-spot-m,local,spot,wide");
+        ManualExposure exposure=new ManualExposure(camera,null);
+        exposure.open(new ManualExposure.Memory(),true);
+        FocusControls focus=new FocusControls(camera,null);
+        focus.open(new FocusControls.Memory());
+        Host host=new Host();
+        ViewfinderControls two=new ViewfinderControls(exposure,focus,new ControlLayout(Arrays.asList(D1,D2)),true,host);
+        check(two.hint().contains("● 对焦点"),"live hint advertises Center OK");
+        two.press(UiKeyActions.OK);
+        check(two.panel()==ViewfinderControls.Panel.POINT&&two.afEditing(),"multi-dial Center OK enters point");
+        two.press(UiKeyActions.RIGHT);two.rotate(D2,1);
+        check(focus.x()==100&&focus.y()==100&&camera.values.get("focus-point-x").equals("0"),"keys/dials move locally");
+        two.press(UiKeyActions.BACK);
+        check(two.panel()==ViewfinderControls.Panel.NONE&&focus.x()==0,"MENU cancels to live");
+        two.press(UiKeyActions.OK);two.press(UiKeyActions.UP);two.press(UiKeyActions.OK);
+        check(!two.panelOpen()&&camera.values.get("focus-point-y").equals("-100"),"Center OK confirms");
+        two.press(UiKeyActions.OK);two.rotate(D1,1);two.shutter(true);
+        check(!two.panelOpen()&&camera.values.get("focus-point-x").equals("100"),"half-press commits before focus");
+        two.press(UiKeyActions.OK);two.rotate(D1,1);two.shutter(false);
+        check(!two.panelOpen()&&camera.values.get("focus-point-x").equals("100"),"unwritable half-press drops editor");
+
+        ViewfinderControls one=new ViewfinderControls(exposure,focus,new ControlLayout(Arrays.asList(D2)),true,new Host());
+        check(!one.hint().contains("● 对焦点"),"shared dial hint takes precedence");
+        one.press(UiKeyActions.OK);one.rotate(D2,1);
+        check(!one.panelOpen()&&exposure.evTarget()==1,"Center OK still toggles shared dial to EV");
+        focus.setArea("center");
+        two.press(UiKeyActions.OK);
+        check(!two.panelOpen()&&exposure.evTarget()==0,"Center OK resets EV outside flex");
+    }
+
+    private static void softwareEvRow()throws Exception{
+        for(Integer dial:Arrays.asList(null,Integer.valueOf(0))){
+            EvCamera camera=new EvCamera(ManualExposure.SCENE_M);
+            ManualExposure exposure=new ManualExposure(camera,null);
+            exposure.open(new ManualExposure.Memory(),true,null,dial);
+            Host host=new Host();host.hold=true;
+            ViewfinderControls view=new ViewfinderControls(exposure,null,new ControlLayout(Arrays.asList(D1,D2)),true,host);
+            host.controls=view;
+            check(view.hint().contains("↓ 曝光补偿"),"M plus Auto ISO advertises EV");
+            view.press(UiKeyActions.FN);
+            check("曝光补偿".equals(view.rowLabels()[view.selected()]),"M plus Auto ISO has a software EV row");
+            int writes=camera.evWrites;
+            view.press(UiKeyActions.RIGHT);view.press(UiKeyActions.RIGHT);
+            check(camera.evWrites==writes&&host.scheduled==1&&"+0.7 EV".equals(view.rowValues()[view.selected()])
+                &&"+0.7 EV".equals(view.compensationText()),"burst updates row and HUD before write");
+            host.idle();
+            check(camera.evWrites==writes+1&&"2".equals(camera.values.get(EV_PARAM)),"one debounced write");
+            view.press(UiKeyActions.LEFT);
+            if(dial!=null){
+                view.evDialMoved(-3);
+                check("由机身转盘控制".equals(view.rowValues()[view.selected()])&&"-1.0 EV".equals(view.compensationText()),"nonzero dial wins over pending software");
+                view.press(UiKeyActions.RIGHT);view.press(UiKeyActions.OK);host.idle();
+                check(camera.evWrites==writes+2&&"-3".equals(camera.values.get(EV_PARAM)),"read-only row wrote only the physical position");
+                view.evDialMoved(0);host.idle();view.press(UiKeyActions.RIGHT);host.idle();
+                check("1".equals(camera.values.get(EV_PARAM)),"software EV resumes with dial at zero");
+            }else{
+                view.press(UiKeyActions.BACK);
+                check(camera.evWrites==writes+2&&"1".equals(camera.values.get(EV_PARAM)),"leaving settings settles EV");
+            }
+            exposure.setIso(200);
+            view.closePanel();view.press(UiKeyActions.DOWN);
+            check(!Arrays.asList(view.rowLabels()).contains("曝光补偿")&&!view.hint().contains("↓ 曝光补偿"),"fixed ISO M hides software EV");
+            view.press(UiKeyActions.BACK);view.press(UiKeyActions.OK);
+            check(host.failure==null&&"1".equals(camera.values.get(EV_PARAM)),"fixed ISO M skips the live EV reset");
+        }
+    }
+
     public static void main(String[] args)throws Exception{
         modeSelectionAndFn();
         physicalEvDial();
+        directFocusPoint();
+        softwareEvRow();
         // Codes recorded on the A6300 (2026-11-12): top dial 525/526, control wheel 528/529.
         check(ControlLayout.input(525)==D1&&ControlLayout.direction(525)==1&&ControlLayout.direction(526)==-1,"DIAL1");
         check(ControlLayout.input(528)==D2&&ControlLayout.direction(528)==1&&ControlLayout.direction(529)==-1,"DIAL2");
@@ -181,13 +252,13 @@ public final class ViewfinderControlsTest {
         check(two.action(A,D1,false)==AP&&two.action(A,D2,false)==EV,"A");
         check(two.action(S,D1,false)==SH&&two.action(S,D2,false)==EV,"S");
         check(two.action(M,D1,false)==AP&&two.action(M,D2,false)==SH,"M");
-        check(two.hint(M,false).equals("拨轮 光圈 · 控制轮 快门"),two.hint(M,false));
+        check(two.hint(M,false,true).equals("拨轮 光圈 · 控制轮 快门 · ↓ 曝光补偿"),two.hint(M,false,true));
         check(new ControlLayout(Collections.<ControlLayout.Input>emptyList()).action(A,D1,false)==AP,"unknown probe assumes two inputs");
         // A7: front/rear plus control wheel for ISO.
         ControlLayout three=new ControlLayout(Arrays.asList(WHEEL,D2,D1));
         check(three.action(M,D1,false)==AP&&three.action(M,D2,false)==SH&&three.action(M,WHEEL,false)==ISO,"A7 M");
         check(three.action(A,D2,false)==EV&&three.action(P,WHEEL,false)==ISO,"A7 A/P");
-        check(three.hint(S,false).equals("前拨轮 快门 · 后拨轮 EV · 控制轮 ISO"),three.hint(S,false));
+        check(three.hint(S,false,true).equals("前拨轮 快门 · 后拨轮 EV · 控制轮 ISO"),three.hint(S,false,true));
         // One control: centre switches the shared function.
         ControlLayout one=new ControlLayout(Arrays.asList(D2));
         check(one.action(A,D2,false)==AP&&one.action(A,D2,true)==EV&&one.action(M,D2,true)==SH&&one.action(P,D2,false)==EV,"single input");
@@ -199,14 +270,14 @@ public final class ViewfinderControlsTest {
         ControlLayout zoomRing=new ControlLayout(Arrays.asList(D2,RING),true);
         check(zoomRing.action(A,RING,false)==ControlLayout.Action.NONE,"the DSC ring stays with the camera");
         check(zoomRing.action(A,D2,false)==AP&&zoomRing.cameraOwns(RING)&&!zoomRing.cameraOwns(D2),"wheel is the exposure input");
-        check(zoomRing.hint(A,false).equals("拨轮 光圈 · ● 切换"),zoomRing.hint(A,false));
+        check(zoomRing.hint(A,false,true).equals("拨轮 光圈 · ● 切换"),zoomRing.hint(A,false,true));
 
         // Key routing over the host camera model.
         ManualExposureTest.Camera cam=new ManualExposureTest.Camera("manual-exposure");cam.values.put("iso-sensitivity","200");
         Map<String,String> before=cam.read();
         ManualExposure exposure=new ManualExposure(cam,null);exposure.open(new ManualExposure.Memory(),true);
         FocusControls focus=new FocusControls(cam,null);focus.open(new FocusControls.Memory());
-        check(focus.areas().equals(Arrays.asList("multi","center","flex-spot","local")),"internal AF areas hidden, zone alias merged: "+focus.areas());
+        check(focus.areas().equals(Arrays.asList("multi","center","flex-spot")),"independent-sensor areas hidden: "+focus.areas());
         check(FocusControls.areaLabel("local").equals("区"),"local is the zone area");
         Host host=new Host();
         ViewfinderControls v=new ViewfinderControls(exposure,focus,two,true,host);host.controls=v;
@@ -250,11 +321,11 @@ public final class ViewfinderControlsTest {
         check(cam.values.get("iso-sensitivity").equals("800"),"ISO unchanged after refused preview");
         // WB list previews too and rebases the preview baseline on each write.
         v.press(UiKeyActions.LEFT);v.press(UiKeyActions.DOWN);
-        check(cam.values.get("whitebalance").equals("daylight")&&host.wb==1&&v.panelOpen(),"WB previewed and baseline rebased");
+        check(cam.values.get("whitebalance").equals("daylight")&&v.panelOpen(),"WB previewed");
         v.press(UiKeyActions.DOWN);v.press(UiKeyActions.BACK);
-        check(cam.values.get("whitebalance").equals("auto")&&host.wb==3&&!v.panelOpen(),"MENU restores WB and rebases: "+host.wb);
-        host.wb=0;v.press(UiKeyActions.LEFT);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
-        check(cam.values.get("whitebalance").equals("daylight")&&host.wb==1,"WB applied and baseline rebased");
+        check(cam.values.get("whitebalance").equals("auto")&&!v.panelOpen(),"MENU restores WB");
+        v.press(UiKeyActions.LEFT);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
+        check(cam.values.get("whitebalance").equals("daylight"),"WB applied");
         check(v.whiteBalanceText().equals("日光"),"WB label");
         // Settings: AF point, area, face; no mode row with a physical dial.
         v.press(UiKeyActions.DOWN);
@@ -262,14 +333,14 @@ public final class ViewfinderControlsTest {
         check(rows.equals(Arrays.asList("移动对焦点","对焦区域","人脸优先","网格线","直方图")),"settings rows "+rows);
         v.press(UiKeyActions.OK);check(v.panel()==ViewfinderControls.Panel.POINT&&v.afEditing(),"enter point editing");
         v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.RIGHT);v.press(UiKeyActions.UP);v.rotate(D2,1);
-        check(v.afX()==200&&v.afY()==0&&cam.values.get("focus-area-type").equals("multi"),"local movement only");
+        check(focus.x()==200&&focus.y()==0&&cam.values.get("focus-area-type").equals("multi"),"local movement only");
         v.press(UiKeyActions.OK);
-        check(cam.values.get("focus-area-type").equals("flex-spot")&&cam.values.get("focus-point-x").equals("200")&&!v.panelOpen()&&v.afVisible(),"point committed");
+        check(cam.values.get("focus-area-type").equals("flex-spot")&&cam.values.get("focus-point-x").equals("200")&&!v.panelOpen()&&v.afTarget()!=null,"point committed");
         // A point the camera did not keep: stay in the editor at the request.
         cam.ignorePoint=true;
         v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);
         check(host.failure!=null&&host.failure.contains("对焦点未保存")&&v.panel()==ViewfinderControls.Panel.POINT
-            &&v.afEditing()&&v.afY()==100&&cam.values.get("focus-point-y").equals("0"),"refused point keeps editor: "+host.failure);
+            &&v.afEditing()&&focus.y()==100&&cam.values.get("focus-point-y").equals("0"),"refused point keeps editor: "+host.failure);
         cam.ignorePoint=false;host.failure=null;v.press(UiKeyActions.OK);
         check(cam.values.get("focus-point-y").equals("100")&&!v.panelOpen()&&host.failure==null,"retry commits point");
         // Sony's frame edge inside -1000..1000: one axis pinned, the other moved.
@@ -279,15 +350,14 @@ public final class ViewfinderControlsTest {
         check(FocusControls.verify("flex-spot",702,502,b,a)==null,"edge-pinned axis accepted");
         check(FocusControls.verify("flex-spot",702,402,b,b)!=null,"unmoved point refused");
         check(FocusControls.verify("flex-spot",1000,402,b,a)==null,"edge rounding accepted");
-        // An area the camera refuses leaves the list for this session.
-        cam.rejectAreas.add("local");
+        // Cycle through the imager group without sending wide/local.
+        cam.rejectAreas.add("local");cam.rejectAreas.add("wide");
         v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.RIGHT);
-        check(host.failure!=null&&host.failure.contains("已从列表移除")&&!focus.areas().contains("local")
-            &&cam.values.get("focus-area-type").equals("flex-spot")&&v.panel()==ViewfinderControls.Panel.SETTINGS,"refused area removed: "+host.failure);
-        host.failure=null;v.press(UiKeyActions.BACK);
-        v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.RIGHT);
+        check(cam.values.get("focus-area-type").equals("multi")&&host.failure==null,"flex wraps to multi");
+        v.press(UiKeyActions.RIGHT);check(cam.values.get("focus-area-type").equals("center"),"multi to centre");
+        v.press(UiKeyActions.DOWN);v.press(UiKeyActions.RIGHT);
         check(cam.values.get("face-detection-mode").equals("auto")&&v.rowValues()[2].equals("开"),"face priority on");
-        v.press(UiKeyActions.UP);v.press(UiKeyActions.LEFT);check(cam.values.get("focus-area-type").equals("center"),"area cycles back");
+        v.press(UiKeyActions.UP);
         // Centre opens the row's option list (Sony-style); MENU leaves it unchanged.
         v.press(UiKeyActions.OK);
         check(v.panel()==ViewfinderControls.Panel.CHOICE&&"对焦区域".equals(v.title())
@@ -306,9 +376,9 @@ public final class ViewfinderControlsTest {
         v.press(UiKeyActions.UP);v.press(UiKeyActions.OK);check(cam.values.get("face-detection-mode").equals("off"),"face off from list");
         v.press(UiKeyActions.OK);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);check(cam.values.get("face-detection-mode").equals("auto"),"face on from list");
         // Composition grid: off by default; ←→ cycles, centre opens the list.
-        v.press(UiKeyActions.DOWN);
+        v.rotate(D2,Arrays.asList(v.rowLabels()).indexOf("网格线")-v.selected());
         check(v.rowLabels()[v.selected()].equals("网格线")&&v.rowValues()[v.selected()].equals("关")&&v.grid()==CompositionGrid.OFF,"grid row off");
-        v.press(UiKeyActions.RIGHT);check(v.grid()==CompositionGrid.THIRDS&&host.grid==CompositionGrid.THIRDS&&v.rowValues()[3].equals("九宫格"),"grid quick change");
+        v.press(UiKeyActions.RIGHT);check(v.grid()==CompositionGrid.THIRDS&&host.grid==CompositionGrid.THIRDS&&v.rowValues()[v.selected()].equals("九宫格"),"grid quick change");
         v.press(UiKeyActions.LEFT);v.press(UiKeyActions.LEFT);check(v.grid()==CompositionGrid.CENTER&&host.grids==3,"grid wraps backwards");
         v.press(UiKeyActions.OK);
         check(v.panel()==ViewfinderControls.Panel.CHOICE&&"网格线".equals(v.title())
@@ -319,14 +389,14 @@ public final class ViewfinderControlsTest {
         // Histogram: on by default; ←→ toggles, centre opens 关/开.
         v.press(UiKeyActions.DOWN);
         check(v.rowLabels()[v.selected()].equals("直方图")&&v.rowValues()[v.selected()].equals("开")&&v.histogram(),"histogram row on by default");
-        v.press(UiKeyActions.RIGHT);check(!v.histogram()&&Boolean.FALSE.equals(host.histogram)&&v.rowValues()[4].equals("关"),"histogram quick off");
+        v.press(UiKeyActions.RIGHT);check(!v.histogram()&&Boolean.FALSE.equals(host.histogram)&&v.rowValues()[v.selected()].equals("关"),"histogram quick off");
         v.press(UiKeyActions.LEFT);check(v.histogram()&&host.histograms==2,"histogram quick on");
         v.press(UiKeyActions.OK);
         check(v.panel()==ViewfinderControls.Panel.CHOICE&&"直方图".equals(v.title())
             &&Arrays.asList(v.rowLabels()).equals(Arrays.asList("关","开"))&&v.selected()==1,"histogram options "+Arrays.asList(v.rowLabels()));
         v.press(UiKeyActions.UP);v.press(UiKeyActions.BACK);check(v.histogram()&&host.histograms==2,"MENU leaves histogram unchanged");
         v.press(UiKeyActions.OK);v.press(UiKeyActions.UP);v.press(UiKeyActions.OK);
-        check(!v.histogram()&&Boolean.FALSE.equals(host.histogram)&&v.panel()==ViewfinderControls.Panel.SETTINGS&&v.selected()==4,"histogram off from list");
+        check(!v.histogram()&&Boolean.FALSE.equals(host.histogram)&&v.panel()==ViewfinderControls.Panel.SETTINGS&&v.rowLabels()[v.selected()].equals("直方图"),"histogram off from list");
         v.press(UiKeyActions.OK);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.OK);check(v.histogram()&&host.histograms==4,"histogram on from list");
         v.press(UiKeyActions.BACK);check(!v.panelOpen()&&v.grid()==CompositionGrid.THIRDS_DIAGONAL,"grid stays after closing");
         check(v.hint().endsWith("↓ 设置"),"live hint "+v.hint());
@@ -334,7 +404,7 @@ public final class ViewfinderControlsTest {
         v.press(UiKeyActions.RIGHT);v.shutter(true);check(!v.panelOpen(),"shutter closes list");
         check(host.failure==null,"no failures: "+host.failure);
         // Dial move followed through the controls.
-        cam.dial("aperture-priority");v.dialChanged(-1);check(v.modeLabel().equals("A")&&host.hint.startsWith("A 光圈优先"),"dial hint "+host.hint);
+        cam.dial("aperture-priority");v.dialChanged(-1);check(v.modeLabel().equals("A")&&host.hint.contains("光圈"),"dial hint "+host.hint);
         // A6300: Sony leaves scene-mode alone; the dial position (539=A, 538=S) drives it.
         v.dialChanged(538);check(v.modeLabel().equals("S")&&cam.values.get("scene-mode").equals("shutter-speed"),"dial position S written");
         v.dialChanged(535);check(v.modeLabel().equals("P")&&host.hint.contains("AUTO"),"AUTO position runs as P: "+host.hint);
@@ -411,12 +481,12 @@ public final class ViewfinderControlsTest {
             u.press(UiKeyActions.RIGHT);u.press(UiKeyActions.DOWN);u.dialChanged(-1);
             check(c.isoSets==sets+1&&e.iso()==1600&&!u.writePending()&&h.scheduled==0,"dial flushes the pending row");
             u.press(UiKeyActions.BACK);u.press(UiKeyActions.BACK);
-            // WB list: highlight and readout at once, no write or rebase until the pause.
-            int wb=h.wb;cw=c.writes;
+            // WB list: highlight and readout at once, no write until the pause.
+            cw=c.writes;
             u.press(UiKeyActions.LEFT);u.press(UiKeyActions.DOWN);u.press(UiKeyActions.DOWN);
-            check(c.writes==cw&&h.wb==wb&&u.whiteBalanceText().equals(ManualExposure.whiteBalanceLabel("shade"))&&c.values.get("whitebalance").equals("auto"),
-                "WB keys: readout at once, 0 writes, no rebase "+u.whiteBalanceText());
-            h.idle();check(c.writes==cw+1&&h.wb==wb+1&&c.values.get("whitebalance").equals("shade"),"WB: 1 write and 1 rebase after the pause");
+            check(c.writes==cw&&u.whiteBalanceText().equals(ManualExposure.whiteBalanceLabel("shade"))&&c.values.get("whitebalance").equals("auto"),
+                "WB keys: readout at once, 0 writes "+u.whiteBalanceText());
+            h.idle();check(c.writes==cw+1&&c.values.get("whitebalance").equals("shade"),"WB: 1 write after the pause");
             u.press(UiKeyActions.BACK);h.idle();check(c.values.get("whitebalance").equals("auto"),"WB MENU restores after the frame");
             check(h.failure==null,"no failures: "+h.failure);
             e.close();
@@ -444,7 +514,7 @@ public final class ViewfinderControlsTest {
         ManualExposureTest.Camera nodial=new ManualExposureTest.Camera("program-auto");
         ManualExposure ne=new ManualExposure(nodial,null);ne.open(new ManualExposure.Memory(),false);
         ViewfinderControls nv=new ViewfinderControls(ne,null,one,false,new Host());
-        nv.press(UiKeyActions.DOWN);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("曝光模式","网格线","直方图")),"mode, grid and histogram rows");
+        nv.press(UiKeyActions.DOWN);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("曝光模式","曝光补偿","网格线","直方图")),"mode, grid and histogram rows");
         nv.press(UiKeyActions.RIGHT);check(nodial.values.get("scene-mode").equals("aperture-priority"),"mode row selects A");
         nv.press(UiKeyActions.OK);check(Arrays.asList(nv.rowLabels()).equals(Arrays.asList("P 程序自动","A 光圈优先","S 快门优先","M 手动曝光"))&&nv.selected()==1,"mode options");
         nv.press(UiKeyActions.DOWN);nv.press(UiKeyActions.DOWN);nv.press(UiKeyActions.OK);check(nodial.values.get("scene-mode").equals("manual-exposure"),"M from list");
@@ -457,9 +527,9 @@ public final class ViewfinderControlsTest {
         ManualExposure be=new ManualExposure(bare,null);be.open(new ManualExposure.Memory(),true);
         Host bh=new Host();ViewfinderControls bv=new ViewfinderControls(be,null,two,true,bh);
         bv.grid(CompositionGrid.decode("square"));bv.histogram(HistogramGate.decode("off"));
-        bv.press(UiKeyActions.DOWN);check(Arrays.asList(bv.rowLabels()).equals(Arrays.asList("网格线","直方图"))&&bv.rowValues()[0].equals("方形网格")
-            &&bv.rowValues()[1].equals("关"),"grid and histogram only, remembered values");
-        bv.press(UiKeyActions.RIGHT);check(bv.grid()==CompositionGrid.CENTER&&bh.grids==1,"grid without focus");
+        bv.press(UiKeyActions.DOWN);check(Arrays.asList(bv.rowLabels()).equals(Arrays.asList("曝光补偿","网格线","直方图"))&&bv.rowValues()[1].equals("方形网格")
+            &&bv.rowValues()[2].equals("关"),"grid and histogram remembered");
+        bv.press(UiKeyActions.DOWN);bv.press(UiKeyActions.RIGHT);check(bv.grid()==CompositionGrid.CENTER&&bh.grids==1,"grid without focus");
         be.close();
         // Stored values: unknown or missing falls back to off; lines stay in the frame.
         check(CompositionGrid.decode(null)==CompositionGrid.OFF&&CompositionGrid.decode("golden")==CompositionGrid.OFF,"grid decode fallback");

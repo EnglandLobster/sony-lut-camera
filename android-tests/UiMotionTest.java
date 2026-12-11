@@ -280,9 +280,9 @@ public final class UiMotionTest {
         int last=half;for(long t=1000+HomeMotion.PANEL_MS/2;t<1000+HomeMotion.PANEL_MS/2+HomeMotion.PANEL_MS;t+=3){m.advance(t);require(m.panel()<=last,"collapsing only shrinks");last=m.panel();}
         require(!m.advance(1000+HomeMotion.PANEL_MS/2+HomeMotion.PANEL_MS)&&m.panel()==0&&!m.panelActive(),"collapsed after PANEL_MS");
         m.home(l,ACTIONS,0,2,0,10,"全部",0,3000);require(!m.advance(3000+HomeMotion.PANEL_MS)&&m.panel()==1024,"open after PANEL_MS");
-        // The photo's lower edge follows the panel between y 347 and y 231 (640 and 720 wide).
-        require(l.previewBottom==347&&l.compactBottom==231&&UiMotion.interpolate(l.previewBottom,l.compactBottom,0)==347&&UiMotion.interpolate(l.previewBottom,l.compactBottom,1024)==231,"photo y 48..347 ↔ 48..231");
-        require(l.actionTop(0)==291&&l.cardBottom==433,"action rows y 291..433");
+        // The photo's lower edge follows the panel between y 347 and y 280 (640 and 720 wide).
+        require(l.previewBottom==347&&l.compactBottom==280&&UiMotion.interpolate(l.previewBottom,l.compactBottom,0)==347&&UiMotion.interpolate(l.previewBottom,l.compactBottom,1024)==280,"photo y 48..347 ↔ 48..280");
+        require(l.actionTop(0)==340&&l.cardBottom==433,"action rows y 340..433");
     }
 
     private static void homeScroll(){

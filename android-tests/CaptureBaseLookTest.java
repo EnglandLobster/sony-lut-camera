@@ -143,13 +143,12 @@ public final class CaptureBaseLookTest {
             check(library.contains("getSharedPreferences(CaptureBaseLook.OPTIONS,0).getString(CaptureBaseLook.OPTION_KEY,null)"),"LUT library reads the saved setting");
             check(library.contains("row.equals(\"拍摄底色\")){cycleCaptureBase()"),"centre key cycles the setting");
             check(capture.contains("CaptureBaseLook.mode(getIntent().getStringExtra(CaptureBaseLook.EXTRA))"),"capture process reads the extra (missing = 标准)");
-            // Entry after ManualExposure.open, before the preview session; exit before the exposure restore.
+            // Entry after ManualExposure.open, before viewfinder startup; exit before the exposure restore.
             int exposureOpen=capture.indexOf("exposure.open(ManualExposure.Memory.decode"),baseOpen=capture.indexOf("captureBase.open(baseMode");
             int baseClose=capture.indexOf("captureBase.close("),exposureClose=capture.indexOf("exposure.close(");
-            int previewClose=capture.indexOf("isolationPreview.close();event(\"isolation_closed\"");
             check(exposureOpen>0&&baseOpen>exposureOpen,"entry after ManualExposure.open");
-            check(previewClose>0&&baseClose>previewClose&&exposureClose>baseClose,"exit after the preview baseline, before the exposure restore");
-            check(capture.indexOf("camera.setPreviewDisplay(holder);camera.startPreview()")>capture.indexOf("openControls();"),"controls (and the base) open before the preview starts, so before snapshot()");
+            check(baseClose>0&&exposureClose>baseClose,"restore the capture base before the exposure mode");
+            check(capture.indexOf("camera.setPreviewDisplay(holder);camera.startPreview()")>capture.indexOf("openControls();"),"controls (and the base) open before the preview starts");
         }
 
         // ---- Picture Profile bodies: hint only where PP exists --------------------------

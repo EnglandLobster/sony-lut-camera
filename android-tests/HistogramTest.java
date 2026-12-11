@@ -119,19 +119,16 @@ public final class HistogramTest {
     static void gating(){
         check(HistogramGate.decode(null)==HistogramGate.DEFAULT_ENABLED&&HistogramGate.decode("bogus")==HistogramGate.DEFAULT_ENABLED,"default");
         check(HistogramGate.decode("on")&&!HistogramGate.decode("off")&&HistogramGate.encode(true).equals("on")&&HistogramGate.encode(false).equals("off"),"codec");
-        // enabled,supported,open,info,gallery,idleLive,colored,composing,registered
-        check(HistogramGate.wanted(true,true,true,true,false,true,true,true,false),"coloured preview composing");
-        check(!HistogramGate.wanted(true,true,true,true,false,true,true,false,true),"half-press (not composing) clears");
-        check(!HistogramGate.wanted(true,true,true,true,false,false,true,true,true),"coloured, not idle (shot/review) clears");
-        check(HistogramGate.wanted(true,true,true,true,false,true,false,false,false),"original colour idle registers");
-        check(HistogramGate.wanted(true,true,true,true,false,false,false,false,true),"original colour keeps it through the shot");
-        check(!HistogramGate.wanted(true,true,true,true,false,false,false,false,false),"original colour never registers mid-shot");
+        // enabled,supported,open,info,gallery,idleLive,registered
+        check(HistogramGate.wanted(true,true,true,true,false,true,false),"original colour idle registers");
+        check(HistogramGate.wanted(true,true,true,true,false,false,true),"original colour keeps it through the shot");
+        check(!HistogramGate.wanted(true,true,true,true,false,false,false),"original colour never registers mid-shot");
         boolean[] base={true,true,true,true};
         for(int off=0;off<4;off++){
             boolean[] f=base.clone();f[off]=false;
-            check(!HistogramGate.wanted(f[0],f[1],f[2],f[3],false,true,false,false,true),"off/unsupported/closed/DISP clears "+off);
+            check(!HistogramGate.wanted(f[0],f[1],f[2],f[3],false,true,true),"off/unsupported/closed/DISP clears "+off);
         }
-        check(!HistogramGate.wanted(true,true,true,true,true,true,false,false,true),"history clears");
+        check(!HistogramGate.wanted(true,true,true,true,true,true,true),"history clears");
         check(HistogramGate.drawn(true,true,true)&&!HistogramGate.drawn(false,true,true)&&!HistogramGate.drawn(true,false,true)&&!HistogramGate.drawn(true,true,false),"drawn");
     }
 }

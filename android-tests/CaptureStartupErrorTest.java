@@ -10,7 +10,6 @@ public final class CaptureStartupErrorTest {
         check(CaptureStartupError.from(new IOException("invalid camera memory map header")).title.equals("机内拍摄配置异常"));
         check(CaptureStartupError.from(new InvocationTargetException(new NoSuchMethodException("vendor.open"))).title.equals("相机接口不兼容"));
         check(CaptureStartupError.from(new IllegalStateException("device memory API missing: mapSharedMemory")).title.equals("相机接口不兼容"));
-        check(CaptureStartupError.from(new IOException("matrix/gamma not advertised by this camera")).action.contains("原色取景"));
         check(CaptureStartupError.from(new IOException("unsupported capture setting: picture-size")).title.equals("无法设置照片尺寸"));
         check(CaptureStartupError.from(new IOException("capture HDR enabled: auto")).action.contains("关闭自动 HDR"));
         check(CaptureStartupError.from(new IOException("capture setting rejected: storage-fmt")).action.contains("JPEG"));
@@ -25,6 +24,6 @@ public final class CaptureStartupErrorTest {
         CaptureStartupError unknown=CaptureStartupError.from(new IOException("unknown vendor failure"));
         check(unknown.title.equals("未能开始拍摄")&&!unknown.message().contains("unknown vendor"));
         check(unknown.action.contains("MENU"));
-        System.out.println("PASS readable startup guidance: nested vendor errors, platform, parameters, preview fallback, memory and unknown failures");
+        System.out.println("PASS readable startup guidance: nested vendor errors, platform, parameters, surface failures, memory and unknown failures");
     }
 }

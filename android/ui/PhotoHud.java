@@ -117,7 +117,8 @@ final class PhotoHud extends View {
     /** Background card write of a released shot ("写入中"), empty when none. */
     String writing="";
     /** Flexible-spot AF point in Sony's -1000..1000 frame coordinates. */
-    boolean afVisible,afEditing;int afX,afY;
+    FocusTarget afTarget;
+    boolean afEditing;
     /** Composition guides over the capture frame, in both DISP states. */
     CompositionGrid grid=CompositionGrid.OFF;
     float captureAspect=1.5f,developedAspect=1.5f;
@@ -163,6 +164,7 @@ final class PhotoHud extends View {
         if(zoom.visible(now))postDelayed(this,Math.max(16,zoom.hideAt()-now+16));
         else if(!zoomDirty.isEmpty())invalidate(zoomDirty);
     }};
+    String liveShortcut="";
     private String liveHint="",settingsNotice="",settingsNoticeFooter="";
     /** Footer under a notice of settings the session adjusted. */
     static final String SETTINGS_NOTICE_FOOTER="仅本次拍摄生效，退出后恢复";
@@ -348,12 +350,15 @@ final class PhotoHud extends View {
     }
     private void afPoint(Canvas c,float w){
         RectF f=videoFrame(w);
-        float cx=ViewfinderGeometry.focusCoordinate(f.left,f.width(),afX);
-        float cy=ViewfinderGeometry.focusCoordinate(f.top,f.height(),afY),r=afEditing?26:20;
+        float l=ViewfinderGeometry.focusCoordinate(f.left,f.width(),afTarget.left(f.width()));
+        float t=ViewfinderGeometry.focusCoordinate(f.top,f.height(),afTarget.top(f.height()));
+        float r=ViewfinderGeometry.focusCoordinate(f.left,f.width(),afTarget.right(f.width()));
+        float b=ViewfinderGeometry.focusCoordinate(f.top,f.height(),afTarget.bottom(f.height()));
         int save=c.save();c.clipRect(f);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(afEditing?3:2);
-        p.setColor(0xc0000000);c.drawRect(cx-r-1,cy-r-1,cx+r+1,cy+r+1,p);
-        p.setColor(afEditing?CameraPage.ACCENT:focusState==FOCUS_LOCKED?GREEN:CameraPage.TEXT);c.drawRect(cx-r,cy-r,cx+r,cy+r,p);
+        p.setColor(0xc0000000);c.drawRect(l-1,t-1,r+1,b+1,p);
+        p.setColor(afEditing?CameraPage.ACCENT:focusState==FOCUS_LOCKED?GREEN:Color.WHITE);
+        c.drawRect(l,t,r,b,p);
         p.setStyle(Paint.Style.FILL);c.restoreToCount(save);
     }
     /** Sony-style confirmation: green frames where the camera focused and a
@@ -363,7 +368,7 @@ final class PhotoHud extends View {
             RectF f=videoFrame(w);
             int save=c.save();c.clipRect(f);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
-            for(int i=0;i<focusFrames.size();i++){int[] r=focusFrames.get(i);
+            for(int i=0;afTarget==null&&i<focusFrames.size();i++){int[] r=focusFrames.get(i);
                 float l=ViewfinderGeometry.focusCoordinate(f.left,f.width(),r[0]);
                 float t=ViewfinderGeometry.focusCoordinate(f.top,f.height(),r[1]);
                 float rr=ViewfinderGeometry.focusCoordinate(f.left,f.width(),r[2]);
@@ -625,7 +630,7 @@ final class PhotoHud extends View {
             // Camera-style edge readouts, with outlined text instead of
             // full-width bars. The native preview geometry is unchanged.
             grid(c,w);
-            if(afVisible)afPoint(c,w);
+            if(afTarget!=null)afPoint(c,w);
             focusConfirmation(c,w);
             if(liveInfoVisible){
                 histogram(c,liveHistogram,12,382,scale);
@@ -664,6 +669,8 @@ final class PhotoHud extends View {
             else if(gridShown)shiftPanel(c);
             else if(listShown)panel(c);
             if(liveHint.length()>0)chip(c,liveHint,12,390,w-24,16,false);
+            else if(liveInfoVisible&&!listShown&&!gridShown&&!kelvinShown&&!afEditing&&liveShortcut.length()>0)
+                chip(c,liveShortcut,12,390,w-24,16,false);
         }else if(enlarged){
             // Enlarged playback: the photo alone, with the zoom readout at the
             // bottom and an arrow on every edge that still has photo beyond.

@@ -20,7 +20,7 @@ final class FocusFeedback {
     enum State { NONE, WORKING, LOCKED, FAILED }
     static final int CLEAR=0,LOCK=1,LOCK_WARN=2,WORKING=3,CONTINUOUS=4;
     /** Sony frame space used by focus-point-x/y. */
-    static final int LIMIT=1000;
+    static final int LIMIT=FocusTarget.LIMIT;
 
     private State state=State.NONE;
     private String mode;
@@ -40,7 +40,7 @@ final class FocusFeedback {
                 if(indexes!=null)for(int i:indexes)focused.add(Integer.valueOf(i));
                 shown=resolve();
                 if(!shown.isEmpty()){held.clear();held.addAll(shown);}
-                else if(status==LOCK&&!started&&indexes!=null&&!held.isEmpty()&&!pointMode())shown=new ArrayList<int[]>(held);
+                else if(status==LOCK&&!started&&indexes!=null&&!held.isEmpty()&&!targetMode())shown=new ArrayList<int[]>(held);
                 else if(started)held.clear();
                 started=false;
                 break;
@@ -52,7 +52,11 @@ final class FocusFeedback {
     void clear(){state=State.NONE;focused.clear();shown=new ArrayList<int[]>();started=false;}
     /** The camera's AF frames; rects outside Sony's frame space are kept
      * for the log but never drawn (their coordinate system is unknown). */
-    void areas(String focusAreaMode,List<int[]> frames){mode=focusAreaMode;areas.clear();if(frames!=null)areas.addAll(frames);held.clear();}
+    boolean sameArea(String focusAreaMode){return mode==null?focusAreaMode==null:mode.equals(focusAreaMode);}
+    void areas(String focusAreaMode,List<int[]> frames){
+        if(!sameArea(focusAreaMode))clear();
+        mode=focusAreaMode;areas.clear();if(frames!=null)areas.addAll(frames);held.clear();
+    }
 
     State state(){return state;}
     /** Frames to draw green, in -1000..1000 frame space, as
@@ -61,13 +65,11 @@ final class FocusFeedback {
     List<int[]> lockedFrames(){
         return state==State.LOCKED?new ArrayList<int[]>(shown):new ArrayList<int[]>();
     }
-    // A6300 2026-11-13: in flex-spot Sony reports the frame that covers
-    // the whole finder (index 1) as focused and the spot itself in
-    // another rect format. The app's own AF box shows the spot instead.
-    private boolean pointMode(){return mode!=null&&mode.startsWith("flex-spot");}
+    // Single-target modes use the HUD target for confirmation.
+    private boolean targetMode(){return FocusTarget.supported(mode);}
     private List<int[]> resolve(){
         List<int[]> out=new ArrayList<int[]>();
-        if(pointMode())return out;
+        if(targetMode())return out;
         for(int[] a:areas){
             if(!focused.contains(Integer.valueOf(a[0])))continue;
             if(!frameSpace(a)||container(a))continue;
