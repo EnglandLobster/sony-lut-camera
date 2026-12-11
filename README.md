@@ -14,7 +14,7 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.3-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.3) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.3/SonyLutCamera-v0.12.3-beta.3.apk)。加快 LUT 导入、首页参考图和相册加载。
+测试版 [v0.12.3-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.4) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.4/SonyLutCamera-v0.12.3-beta.4.apk)。可选照片画幅、像素尺寸与 JPEG 画质，拍完更快回到取景。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -22,9 +22,9 @@
 
 ## 特性
 
-- **真正的完整 3D LUT 成片**：在相机里对全尺寸照片逐像素计算完整 LUT 网格，不是拟合出来的近似滤镜。
+- **真正的完整 3D LUT 成片**：在相机里对成片的每个像素计算完整 LUT 网格。
 - **保存方式三选一**：仅成片（默认）、＋原片（另存未套 LUT 的 JPEG）、＋RAW（另存同编号的相机 RAW）。
-- **全尺寸、最高画质**：使用本机原生比例的最大尺寸（A6300 为 6000×4000），自动选择机身支持的最高 JPEG 档位。全画幅机身在 APS-C 画幅下按 APS-C 尺寸保存（如 A7 II 为 3936×2624）。
+- **默认全尺寸、最高画质**：使用本机原生比例的最大尺寸（A6300 为 6000×4000），自动选择机身支持的最高 JPEG 档位。全画幅机身在 APS-C 画幅下按 APS-C 尺寸保存（如 A7 II 为 3936×2624）。
 - **导入自己的 LUT**：支持 2–65³ 的 `.cube`，单个文件最大 64 MiB，按内容去重。
 - **预装 10 个胶片风格 LUT**：Fuji、Ilford、Kodak、Ricoh，默认 Fuji C200，见[内置 LUT](docs/BUILTIN_LUTS.md)。
 - **手动曝光与对焦**：档位跟随机身 P/A/S/M 转盘，拨轮调光圈、快门和曝光补偿，可选 ISO、白平衡、对焦区域和自由点位置，半按合焦后显示绿框；设置会记住，退出后相机恢复原来的设置。
@@ -52,7 +52,7 @@
 | HX / WX | HX60、HX60V、HX90、HX90V、HX400、HX400V、WX500 | ✅ 实测可用 |
 | NEX | NEX-5R、NEX-5T、NEX-6 | ⏸ 暂未支持 |
 
-- 每台机身都按自己的原生尺寸和最高 JPEG 画质出片。少数按键功能随机身硬件而定，例如有变焦拨杆的机身可以用拨杆变焦和放大回放。
+- 默认按机身的原生比例、最大尺寸和最高 JPEG 画质出片。少数按键功能随机身硬件而定，例如有变焦拨杆的机身可以用拨杆变焦和放大回放。
 - **NEX-5R / 5T / 6 暂停适配**：这三款的拍摄适配还没有完成，等待持有实机的开发者提交 PR 一起推进。
 - A68、A77 II、A99 II、RX100 II、初代 RX10 目前没有确认能安装 PMCA 应用，暂不在支持范围内。
 
@@ -128,6 +128,12 @@ A6300 / A6000 这类「上拨盘 + 控制轮」的机身，拨轮按档位分工
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3-beta.4**（预发行测试版）
+
+- **新增「照片规格」**。在 LUT 库按 MENU → 应用设置 → 照片规格，按机身支持的档位选择画幅比例、L／M／S 像素尺寸和 JPEG 画质。
+- **更快拍下一张**。相机会在套用 3D LUT 前按需用硬件缩放和裁切，拍后回看和直方图也更快。A7R II（42 MP）实测，M 档的 3D LUT 调色约 0.9–1.4 秒，连续拍摄时从按下快门到可再拍约 3.5–4.9 秒。
+- 包含 beta.1–beta.3 的自定义白平衡色温、实体 EV 转盘、Fn 快捷设置，以及 LUT 导入、参考图和相册加载提速。可从 v0.12.2 或 v0.12.3-beta.3 直接覆盖升级，保留导入的 LUT 和照片。
 
 **v0.12.3-beta.3**（预发行测试版）
 

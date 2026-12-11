@@ -1,3 +1,17 @@
+# v0.12.3-beta.4 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.4/SonyLutCamera-v0.12.3-beta.4.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.4) · [安装教程](USER_GUIDE.md)
+
+code147。最新正式版为 v0.12.2。
+
+- **新增「照片规格」**。在 LUT 库按 MENU → 应用设置 → 照片规格，按机身支持的档位选择画幅比例、L／M／S 像素尺寸和 JPEG 画质。
+- **更快拍下一张**。相机会在套用 3D LUT 前按需用硬件缩放和裁切，拍后回看和直方图也更快。A7R II（42 MP）实测，M 档的 3D LUT 调色约 0.9–1.4 秒，连续拍摄时从按下快门到可再拍约 3.5–4.9 秒。
+- 包含 beta.1–beta.3 的自定义白平衡色温、实体 EV 转盘、Fn 快捷设置，以及 LUT 导入、参考图和相册加载提速。可从 v0.12.2 或 v0.12.3-beta.3 直接覆盖升级，保留导入的 LUT 和照片。
+
+可选的开发测试工具 SonyDevConnect 升至 0.9，支持双 ABI、从 APK 加载库的回退，以及通过 SD 卡的 `SONYLUT/WIFI.TXT` 一次性配置 Wi-Fi。配置成功后会清零并删除该文件。[开发工具说明](../dev-connect/README.md)
+
+## 历史发行记录
+
 # v0.12.3-beta.3 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.3/SonyLutCamera-v0.12.3-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.3) · [安装教程](USER_GUIDE.md)
@@ -14,8 +28,6 @@ code146，沿用 v0.12.2 的应用包名和签名，可直接覆盖安装。最�
 API 10 ARMv7 模拟器加载 beta.2、beta.3 签名 APK 各自的生产库，使用同一帧 24 MP UYVY 和同一份编译 LUT，交错各跑四轮。每轮预热三次后取中位数，再取四轮中位数。热态耗时由 **681.869 ms** 增至 **766.926 ms**（约 12.5%），八轮的输出校验值均为 `031fcd05`。
 
 此前在同一模拟器上，仅改变同一批生产对象的链接布局，用 beta.2 热函数的页内偏移测得 **520.005 ms**，用候选包的页内偏移测得 **634.832 ms**。两版签名包的热函数页内偏移与实验的两组一致。真机拍摄和性能待验证。
-
-## 历史发行记录
 
 # v0.12.3-beta.2 测试包
 
