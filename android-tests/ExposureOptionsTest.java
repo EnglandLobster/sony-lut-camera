@@ -16,9 +16,9 @@ public final class ExposureOptionsTest {
     static final String A6300_SHUTTER_NUME="1,1,1,1,1,1,1,1,1,1,1,1,1,2,4,8,16,30";
     static final String A6300_SHUTTER_DENO="4000,2000,1000,500,250,125,60,30,15,8,4,2,1,1,1,1,1,1";
 
-    static final class Camera implements ExposureOptions.Driver {
+    static class Camera implements ExposureOptions.Driver {
         final Map<String,String> values=new LinkedHashMap<String,String>();
-        int writes;boolean refuseMetering,refuseRange,dropSpeedOutsideManual;
+        int reads,writes;boolean refuseMetering,refuseRange,dropSpeedOutsideManual;
         final StringBuilder trace=new StringBuilder();
         Camera put(String key,String value){values.put(key,value);return this;}
         static Camera a6300(){
@@ -29,7 +29,7 @@ public final class ExposureOptionsTest {
                 .put("iso-auto-min-shut-speed-nume-values",A6300_SHUTTER_NUME).put("iso-auto-min-shut-speed-deno-values",A6300_SHUTTER_DENO)
                 .put("iso-sensitivity","0");
         }
-        public Map<String,String> read(){return new LinkedHashMap<String,String>(values);}
+        public Map<String,String> read(){reads++;return new LinkedHashMap<String,String>(values);}
         public void write(Map<String,String> patch){writes++;values.putAll(patch);}
         public void setMeteringMode(String mode){
             writes++;trace.append("metering=").append(mode).append(' ');
@@ -130,12 +130,37 @@ public final class ExposureOptionsTest {
             check(o.original().get("metering-mode").equals("multi")&&o.original().get("iso-auto-max").equals("6400"),"native recorded before memory");
             o.close();check(c.values.get("metering-mode").equals("multi")&&c.values.get("iso-auto-min-shut-speed-mode").equals("auto"),"memory session restored");
             Camera same=Camera.a6300();
-            new ExposureOptions(same,null).open(ExposureOptions.Memory.decode("metering=multi;iso_auto=100-6400;min_shutter=auto;"),null);
-            check(same.writes==0,"memory equal to the camera writes nothing");
+            ExposureOptions untouched=new ExposureOptions(same,null);
+            untouched.open(ExposureOptions.Memory.decode("metering=multi;iso_auto=100-6400;min_shutter=auto;"),null);
+            int reads=same.reads;untouched.close();
+            check(same.reads==reads&&same.writes==0,"equal options close without camera I/O");
             // Memory from a body with more options: unadvertised values skipped.
             Camera other=Camera.a6300();
             new ExposureOptions(other,null).open(ExposureOptions.Memory.decode("metering=highlight-weighted;iso_auto=50-102400;min_shutter=1/8000;"),null);
             check(other.writes==0,"values this body does not advertise are skipped");
+        }
+
+        // Both changes are verified from the same readback. A partial apply
+        // uses the individual restore only for the values still different.
+        for(final boolean partial:new boolean[]{false,true}){
+            class BatchCamera extends Camera implements ExposureOptions.BatchedRestore {
+                public void restoreMeteringAndIsoRange(String mode,int min,int max){
+                    writes++;
+                    values.put(ExposureOptions.METERING,mode);
+                    if(!partial){
+                        values.put(ExposureOptions.ISO_MIN,Integer.toString(min));
+                        values.put(ExposureOptions.ISO_MAX,Integer.toString(max));
+                    }
+                }
+            }
+            Camera c=new BatchCamera();c.values.putAll(Camera.a6300().values);
+            ExposureOptions o=new ExposureOptions(c,null);
+            o.open(ExposureOptions.Memory.decode("metering=center-spot;iso_auto=200-3200;"),null);
+            int reads=c.reads,writes=c.writes;
+            o.close();
+            int expected=partial?3:2;
+            check(c.reads==reads+expected&&c.writes==writes+expected-1,"batch write and verified fallback");
+            check(c.values.equals(Camera.a6300().values),"batch restores all advertised native values");
         }
 
         // ---- a refused remembered write never fails open, and is logged ----------

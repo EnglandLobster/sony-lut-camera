@@ -167,17 +167,20 @@ final class WhiteBalanceKelvin {
     /** Restore the slot while the camera is still in a controllable exposure
      * mode. The exposure and shift sessions return the native preset/pair
      * afterwards, including when this temporarily selects color-temp. */
-    void restoreSlot()throws Exception{
-        if(!available()||!dirty&&(pending==null||original>0))return;
+    boolean restoreSlot()throws Exception{
+        if(!available()||!dirty&&(pending==null||original>0))return false;
         Map<String,String> before=driver.readKelvin();
-        if(!MODE.equals(before.get(WhiteBalanceShift.WB))){
+        boolean switched=!MODE.equals(before.get(WhiteBalanceShift.WB));
+        if(switched){
             driver.write(Collections.singletonMap(WhiteBalanceShift.WB,MODE));
             before=driver.readKelvin();
         }
         observe(before);
-        if(!dirty)return;
-        if(actual!=original)write(original,before,null,null,"restore");
-        log("wb_kelvin_restore_readback","native="+original+" actual="+actual);
+        if(dirty){
+            if(actual!=original)write(original,before,null,null,"restore");
+            log("wb_kelvin_restore_readback","native="+original+" actual="+actual);
+        }
+        return switched;
     }
     void finishRestore()throws Exception{
         if(dirty){

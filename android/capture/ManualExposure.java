@@ -52,7 +52,7 @@ final class ManualExposure {
     private Integer evDialPosition;
     private boolean evDialOverrides,evDialPending;
     private String whiteBalance;
-    private boolean ready,wroteScene,dialMoved;
+    private boolean ready,wroteScene,dialMoved,restorePending,whiteBalanceChanged;
     private String dialScene,fallbackFrom;
     /** The session's aperture and shutter for A/M and S/M: the previous
      * session's until first applied, then whatever the camera holds. */
@@ -185,7 +185,7 @@ final class ManualExposure {
         }
     }
     private static final String SHUTTER_KEY="shutter-speed-nume+shutter-speed-deno";
-    private void writeScene(String scene)throws Exception{changing();driver.write(one("scene-mode",scene));wroteScene=true;}
+    private void writeScene(String scene)throws Exception{changing();wroteScene=true;driver.write(one("scene-mode",scene));}
     String scene(Mode m){
         switch(m){case A:return SCENE_A;case S:return sceneS;case M:return SCENE_M;default:return SCENE_P;}
     }
@@ -238,6 +238,8 @@ final class ManualExposure {
             saved.put(EV,Integer.toString(clampEv(evPosition.intValue())));
         }
         if(!adopted.isEmpty())log("exposure_native_recovered",adopted.toString());
+        restorePending=!adopted.isEmpty();
+        whiteBalanceChanged=saved.containsKey("whitebalance")&&!saved.get("whitebalance").equals(p.get("whitebalance"));
         this.pending=pending;
         original=saved; // Keep rollback data even if a vendor write partially fails.
         observe(p); // manual aperture/shutter when the camera is in A/S/M
@@ -270,7 +272,7 @@ final class ManualExposure {
             }
         }
         mode=target;
-        if("true".equals(p.get("auto-exposure-lock"))){driver.write(one("auto-exposure-lock","false"));p=read();}
+        if("true".equals(p.get("auto-exposure-lock"))){restorePending=true;driver.write(one("auto-exposure-lock","false"));p=read();}
         iso=number(p.get("iso-sensitivity"));whiteBalance=p.get("whitebalance");
         evIndex=clampEv(number(p.get("exposure-compensation")));
         ready=true;
@@ -523,6 +525,9 @@ final class ManualExposure {
     }
     /** Lets the last step show before {@link #memory} or {@link #left}. */
     void refresh()throws Exception{settled();}
+    void settlePendingStep()throws Exception{if(changedAt>=0)settled();}
+    boolean sceneMayHaveChanged(){return wroteScene||dialMoved;}
+    boolean whiteBalanceMayHaveChanged(){return whiteBalanceChanged;}
 
     // ---- adjustments ------------------------------------------------------------
     /** One dial burst; false when the action does not apply in this mode or
@@ -621,18 +626,21 @@ final class ManualExposure {
         if(!value.equals(whiteBalance))applyWhiteBalance(value);
     }
     private void applyEv(int target)throws Exception{
+        restorePending=true;
         driver.write(one(EV,Integer.toString(target)));
         int actual=number(read().get(EV));
         if(actual!=target)throw new IOException("EV readback "+actual+" expected "+target);
         evIndex=target;
     }
     private void applyIso(int value)throws Exception{
+        restorePending=true;
         driver.setIso(value);
         int actual=number(read().get("iso-sensitivity"));
         if(actual!=value)throw new IOException("ISO readback "+actual+" expected "+value);
         iso=value;
     }
     private void applyWhiteBalance(String value)throws Exception{
+        restorePending=true;whiteBalanceChanged=true;
         driver.write(one("whitebalance",value));
         String actual=read().get("whitebalance");
         if(!value.equals(actual))throw new IOException("white balance readback "+actual+" expected "+value);
@@ -713,9 +721,18 @@ final class ManualExposure {
     }
 
     // ---- restore ------------------------------------------------------------------
-    void close()throws Exception{
+    void close()throws Exception{close(true);}
+    void close(boolean kelvinSelected)throws Exception{
         ready=false;if(original==null)return;
         Map<String,String> saved=original;
+        String ev=saved.get(EV);
+        boolean checkEv=hasEvDial()&&last!=null&&ev!=null&&!ev.equals(last.get(EV))
+            &&(mode!=Mode.M||number(last.get("iso-sensitivity"))==0);
+        if(!restorePending&&!sceneMayHaveChanged()&&!kelvinSelected&&!checkEv&&!evDialPending
+                &&!apertureTouched&&!shutterTouched&&!apertureAdopted&&!shutterAdopted
+                &&!NativeSettings.leftChanged(pending,"aperture")&&!NativeSettings.leftChanged(pending,SHUTTER_KEY)){
+            closedOriginal=saved;original=null;return;
+        }
         // A mode the physical dial moved to stays, so camera and dial agree.
         String targetScene=dialMoved?dialScene:saved.get("scene-mode");
         Mode target=fromScene(targetScene);
@@ -747,7 +764,10 @@ final class ManualExposure {
             }catch(Exception e){log("exposure_restore_walk","mode "+visit+" "+e);failed.add("aperture/shutter");}
         }
         // Mode before the rest: Sony may reset dependent fields with it.
-        if(targetScene!=null&&!targetScene.equals(driver.read().get("scene-mode")))writeScene(targetScene);
+        Map<String,String> readback=last;
+        if(targetScene!=null&&!targetScene.equals(readback.get("scene-mode"))){
+            writeScene(targetScene);readback=read();
+        }
         Map<String,String> restore=new LinkedHashMap<String,String>(saved);
         restore.remove("scene-mode");
         restore.remove("aperture");restore.remove("shutter-speed-nume");restore.remove("shutter-speed-deno");
@@ -755,9 +775,17 @@ final class ManualExposure {
         // A dial on a fixed-ISO M body remains authoritative, but this mode
         // cannot apply it. In usable modes restore the dial after ISO.
         String dialEv=hasEvDial()?restore.remove(EV):null;
-        if(!restore.isEmpty())driver.write(restore);
-        if(savedIso!=null&&number(driver.read().get("iso-sensitivity"))!=number(savedIso))driver.setIso(number(savedIso));
-        Map<String,String> readback=driver.read();
+        Map<String,String> patch=new LinkedHashMap<String,String>();
+        for(Map.Entry<String,String> setting:restore.entrySet())
+            if(!setting.getValue().equals(readback.get(setting.getKey())))patch.put(setting.getKey(),setting.getValue());
+        if(!patch.isEmpty()){
+            driver.write(patch);
+            readback=read();
+        }
+        if(savedIso!=null&&!savedIso.equals(readback.get("iso-sensitivity"))){
+            driver.setIso(number(savedIso));
+            readback=read();
+        }
         if(dialEv!=null&&(target!=Mode.M||number(readback.get("iso-sensitivity"))==0)){
             if(!dialEv.equals(readback.get(EV))){
                 driver.write(one(EV,dialEv));
@@ -780,7 +808,7 @@ final class ManualExposure {
      * restored only when an earlier session recorded leaving it changed. */
     private boolean restoreNeeded(String nativeValue,String camera,boolean touched,boolean adopted,boolean fixed,String key){
         if(fixed)return false;
-        if(nativeValue!=null)return touched||adopted&&!nativeValue.equals(camera);
+        if(nativeValue!=null)return (touched||adopted)&&!nativeValue.equals(camera);
         return NativeSettings.leftChanged(pending,key);
     }
 }

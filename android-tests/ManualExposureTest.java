@@ -15,7 +15,7 @@ public final class ManualExposureTest {
     static final List<String> SHUTTERS=Arrays.asList("1/4000","1/2000","1/1000","1/500","1/250","1/125","1/60","1/30");
     static class Camera implements ManualExposure.Driver,FocusControls.Driver {
         final Map<String,String> values=new LinkedHashMap<String,String>();
-        boolean ignoreIso,ignoreWb;int writes,isoSets;final StringBuilder scenes=new StringBuilder();
+        boolean ignoreIso,ignoreWb;int reads,writes,isoSets;final StringBuilder scenes=new StringBuilder();
         /** The A6300 ignores absolute aperture/shutter writes (2026-11-12);
          * only the increment/decrement steps move them. */
         boolean acceptAbsolute;
@@ -49,7 +49,7 @@ public final class ManualExposureTest {
         /** Reads after a step that still return the value before it (a
          * readback that lags the step), and a fake clock for the waits. */
         int lagReads;private int staleReads;private Map<String,String> stale;long clock;
-        public Map<String,String> read(){
+        public Map<String,String> read(){reads++;
             Map<String,String> r=new LinkedHashMap<String,String>(values);
             if(staleReads>0){staleReads--;for(String k:new String[]{"aperture","shutter-speed-nume","shutter-speed-deno"})r.put(k,stale.get(k));}
             return r;
@@ -115,6 +115,16 @@ public final class ManualExposureTest {
     static ManualExposure.Memory none(){return new ManualExposure.Memory();}
 
     public static void main(String[] args)throws Exception{
+        Camera untouched=new Camera(ManualExposure.SCENE_P);
+        ManualExposure idleExposure=new ManualExposure(untouched,null);
+        idleExposure.open(new ManualExposure.Memory(),true,null);
+        FocusControls idleFocus=new FocusControls(untouched,null);
+        idleFocus.open(new FocusControls.Memory());
+        int idleReads=untouched.reads,idleWrites=untouched.writes;
+        idleFocus.close(false);
+        idleExposure.close(false);
+        check(untouched.reads==idleReads&&untouched.writes==idleWrites,"untouched autofocus and exposure close without camera I/O");
+
         // Dial at A: keep A, keep the camera's own settings, nothing written.
         Camera c=new Camera("aperture-priority");c.values.put("iso-sensitivity","400");Map<String,String> before=c.read();
         ManualExposure e=new ManualExposure(c,null);e.open(none(),true);

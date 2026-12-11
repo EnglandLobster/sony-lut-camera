@@ -602,8 +602,23 @@ public final class LibraryActivity extends Activity {
             if(capture)launchCapture(previewEntry);else{mode="preview_options";selection=enabled?0:1;render();}
         }});
     }
+    private long captureMenuAt=-1;
+    private boolean libraryDrawn;
+    private long captureMenuElapsed(){return android.os.SystemClock.uptimeMillis()-captureMenuAt;}
+    private void logLibraryInteractive(){
+        if(captureMenuAt<0||!libraryDrawn||!hasWindowFocus()||busy)return;
+        SupportDiagnostics.event("capture_library_interactive","menu_elapsed_ms="+captureMenuElapsed());
+        captureMenuAt=-1;
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused)logLibraryInteractive();
+    }
+
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
         if(request==CAPTURE_REQUEST){capturePending=false;captureAway=false;
+            captureMenuAt=data==null?-1:data.getLongExtra("capture_menu_uptime",-1);
+            libraryDrawn=false;
             // Trash key in shooting: the session has closed; leave through the
             // same native exit as MENU → 退出应用 once this screen resumes.
             if(data!=null&&data.getBooleanExtra("exit_app",false)){pendingExit=true;SupportDiagnostics.event("exit_from_capture","");}
@@ -737,6 +752,7 @@ public final class LibraryActivity extends Activity {
         if(page!=null&&!displayStarted)try{page.startDisplayTracking();displayStarted=true;}catch(Exception error){android.util.Log.w("LutLibrary","display_resume_after_recovery",error);}
     }};
     @Override protected void onResume(){super.onResume();
+        if(captureMenuAt>=0)SupportDiagnostics.event("capture_library_resume","menu_elapsed_ms="+captureMenuElapsed());
         if(pendingExit){ui.removeCallbacks(runPendingExit);ui.post(runPendingExit);}
         if(captureRecoveryBlocked()){ui.removeCallbacks(recoveryRefresh);ui.postDelayed(recoveryRefresh,3000);requireReleasedCapture();return;}
 
@@ -745,7 +761,14 @@ if(exiting&&page!=null){page.busy=false;exiting=false;render();}exiting=false;So
         // Formatted or replaced card while this activity stayed alive, e.g.
         // 退出应用 → native format → open again (see reopenLibrary).
         if(page!=null&&!busy&&!pendingExit&&library!=null&&!capturePending&&!library.current())reopenLibrary("resume",false);
-        if(page!=null)try{page.startDisplayTracking();displayStarted=true;}catch(ClassNotFoundException e){android.util.Log.i("LutLibrary","non-Sony UI preview");}catch(Exception e){showNotice("屏幕初始化失败",explain(e));}}
+        if(page!=null)try{page.startDisplayTracking();displayStarted=true;}catch(ClassNotFoundException e){android.util.Log.i("LutLibrary","non-Sony UI preview");}catch(Exception e){showNotice("屏幕初始化失败",explain(e));}
+        if(captureMenuAt>=0&&page!=null&&!pendingExit)page.onNextDraw(new Runnable(){public void run(){
+            if(captureMenuAt<0)return;
+            libraryDrawn=true;
+            SupportDiagnostics.event("capture_library_drawn","menu_elapsed_ms="+captureMenuElapsed()+" mode="+mode);
+            logLibraryInteractive();
+        }});
+    }
     @Override protected void onStop(){SupportDiagnostics.lifecycle(this,"stop");super.onStop();}
     @Override protected void onPause(){SupportDiagnostics.lifecycle(this,"pause");ui.removeCallbacks(recoveryRefresh);ui.removeCallbacks(runPendingExit);if(capturePending)captureAway=true;ui.removeCallbacks(exitTimeout);if(exitRequest!=null)exitRequest.cancel();if(exiting)android.util.Log.i("LutUI","native_exit_activity_paused");if(page!=null)page.finishMotion();if(displayStarted){page.stopDisplayTracking();displayStarted=false;}super.onPause();}
     @Override protected void onDestroy(){SupportDiagnostics.lifecycle(this,"destroy");destroyed=true;previewRequests.next();io.shutdown();ui.removeCallbacksAndMessages(null);if(page!=null){page.finishMotion();page.clearPreview();}if(previews!=null)previews.clear();super.onDestroy();}
