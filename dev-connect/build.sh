@@ -25,8 +25,10 @@ with zipfile.ZipFile('vendor/packages/OpenMemories-Tweak-release-0.11.apk') as s
         target='out/dev-connect/'+name
         with open(target,'wb') as out:out.write(src.read('lib/armeabi/'+name))
 PY
-javac --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/io/github/englandlobster/sonydevconnect/WpaProfile.java dev-connect/tests/WpaProfileTest.java
+javac -encoding UTF-8 --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/io/github/englandlobster/sonydevconnect/WpaProfile.java dev-connect/tests/WpaProfileTest.java
 java -cp out/dev-connect/tests io.github.englandlobster.sonydevconnect.WpaProfileTest
+javac -encoding UTF-8 --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/io/github/englandlobster/sonydevconnect/WpaProfile.java dev-connect/src/io/github/englandlobster/sonydevconnect/WifiSeed.java dev-connect/tests/WifiSeedTest.java
+java -Dfile.encoding=UTF-8 -cp out/dev-connect/tests io.github.englandlobster.sonydevconnect.WifiSeedTest out/dev-connect/tests
 javac --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/io/github/englandlobster/sonydevconnect/ConnectionGate.java dev-connect/src/io/github/englandlobster/sonydevconnect/AdbShutdown.java dev-connect/tests/DebugLifecycleTest.java
 java -cp out/dev-connect/tests io.github.englandlobster.sonydevconnect.DebugLifecycleTest
 javac --release 7 -Xlint:-options -d out/dev-connect/tests dev-connect/src/io/github/englandlobster/sonydevconnect/ExitVisit.java dev-connect/tests/ExitVisitTest.java
