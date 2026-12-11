@@ -34,6 +34,12 @@ final class WpaProfile {
         return result.toString();
     }
     static WpaProfile select(String input, String target) throws IOException {
+        WpaProfile selected = find(input, target);
+        if (selected == null) throw new IOException("当前配置中未找到测试网络");
+        return selected;
+    }
+    /** Like select, but returns null when the target network is not saved. */
+    static WpaProfile find(String input, String target) throws IOException {
         if (input.length() > 65536) throw new IOException("网络配置过大");
         Map<String,String> block = null;
         WpaProfile selected = null;
@@ -58,7 +64,6 @@ final class WpaProfile {
             }
         }
         if (block != null) throw new IOException("网络配置未写完");
-        if (selected == null) throw new IOException("当前配置中未找到测试网络");
         return selected;
     }
     Properties properties() {

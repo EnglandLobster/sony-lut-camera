@@ -125,26 +125,28 @@ public final class ConnectActivity extends Activity {
             if(!NETWORK.equals(WpaProfile.unquote(profile.ssid)))throw new IOException("保存的网络与测试网络不一致");
             android.util.Log.i("SonyDevConnect","profile_loaded persistent=true");
         }else{
-            WifiInfo info=wifi.getConnectionInfo();
-            if(!connected(info))
-                throw new IOException("首次设置：先用 Tweak 连上 "+NETWORK+"，再打开此应用一次");
+            // First run on this body: no private profile yet. Import the test
+            // network from the camera's own saved Wi-Fi list; it does not have
+            // to be connected right now.
             StartupDiagnostics.phase("native_profile_import_begin");
-            show(token,"正在记住当前测试网络…");profile=importCurrent();save(profile);
+            show(token,"正在读取相机已保存的测试网络…");
+            profile=importSaved();
+            if(profile==null&&!wifi.isWifiEnabled()){
+                // Some bodies only write the supplicant list once Wi-Fi is on.
+                enableWifi(token);
+                profile=importSaved();
+            }
+            if(profile==null){
+                StartupDiagnostics.phase("native_profile_import_not_saved");
+                throw new IOException("首次设置：相机里还没有保存 "+NETWORK+"。\n请先在相机的 Wi-Fi 设置（访问点设置）里连接一次，或用 Tweak 连上，再打开此应用。");
+            }
+            save(profile);
             StartupDiagnostics.phase("native_profile_import_returned");
             android.util.Log.i("SonyDevConnect","profile_saved persistent=true");
         }
         GATE.check(token);
         StartupDiagnostics.phase("wifi_connect_begin");
-        if(!wifi.isWifiEnabled()){
-            show(token,"正在开启 Wi-Fi…");
-            GATE.mutate(token,new ConnectionGate.Action(){public void run()throws Exception{
-                if(!wifi.setWifiEnabled(true))throw new IOException("Wi-Fi 开启请求被拒绝");
-            }});
-            long end=SystemClock.elapsedRealtime()+12000;
-            while(!wifi.isWifiEnabled()&&SystemClock.elapsedRealtime()<end&&!destroyed&&GATE.active(token))SystemClock.sleep(200);
-            GATE.check(token);
-            if(!wifi.isWifiEnabled())throw new IOException("Wi-Fi 开启超时");
-        }
+        enableWifi(token);
         WifiInfo current=wifi.getConnectionInfo();
         if(!connected(current)){
             show(token,"正在连接 "+NETWORK+"…");
@@ -172,8 +174,9 @@ public final class ConnectActivity extends Activity {
         show(token,"Wi-Fi 已连接，正在启动调试服务…");
         StartupDiagnostics.phase("native_daemons_begin");
         GATE.mutate(token,new ConnectionGate.Action(){public void run()throws Exception{
+            NativeLibs.requireTweak();
             if(!listening(23))Shell.exec("busybox telnetd -l sh");
-            if(!listening(5555))Shell.execAndroid(quote(getApplicationInfo().nativeLibraryDir+"/libadbd.so")+" &");
+            if(!listening(5555))Shell.execAndroid(quote(NativeLibs.executable(ConnectActivity.this,"libadbd.so"))+" &");
         }});
         end=SystemClock.elapsedRealtime()+5000;
         boolean adb=false,telnet=false;
@@ -185,15 +188,28 @@ public final class ConnectActivity extends Activity {
         android.util.Log.i("SonyDevConnect","ready ip="+ip+" adb=5555 telnet=23");
         show(token,"已连接 "+NETWORK+"\nIP："+ip+"\nADB 5555  ·  Telnet 23\n下次打开此应用会自动连接。");
     }
-    private WpaProfile importCurrent() throws Exception {
+    private void enableWifi(long token) throws Exception {
+        if(wifi.isWifiEnabled())return;
+        show(token,"正在开启 Wi-Fi…");
+        GATE.mutate(token,new ConnectionGate.Action(){public void run()throws Exception{
+            if(!wifi.setWifiEnabled(true))throw new IOException("Wi-Fi 开启请求被拒绝");
+        }});
+        long end=SystemClock.elapsedRealtime()+12000;
+        while(!wifi.isWifiEnabled()&&SystemClock.elapsedRealtime()<end&&!destroyed&&GATE.active(token))SystemClock.sleep(200);
+        GATE.check(token);
+        if(!wifi.isWifiEnabled())throw new IOException("Wi-Fi 开启超时");
+    }
+    /** Test network from the camera's saved supplicant list, or null if absent. */
+    private WpaProfile importSaved() throws Exception {
         final File ready=new File(getCacheDir(),"NET.IN");
         if(ready.exists()&&!ready.delete())throw new IOException("无法清理导入临时文件");
         try{
-            RootTask.copyToPrivate(this,"/android/data/system/wpa_supplicant.conf",ready,false);
-            if(!ready.isFile()||ready.length()>65536)throw new IOException("未能导入当前测试网络");
+            RootTask.copyToPrivate(this,"/android/data/system/wpa_supplicant.conf",ready,true);
+            if(!ready.isFile())return null;
+            if(ready.length()>65536)throw new IOException("网络配置过大");
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();FileInputStream in=new FileInputStream(ready);
             try{byte[] buf=new byte[2048];int n;while((n=in.read(buf))>0){bytes.write(buf,0,n);if(bytes.size()>65536)throw new IOException("网络配置过大");}}finally{in.close();}
-            return WpaProfile.select(new String(bytes.toByteArray(),"UTF-8"),NETWORK);
+            return WpaProfile.find(new String(bytes.toByteArray(),"UTF-8"),NETWORK);
         }finally{ready.delete();}
     }
     private WpaProfile load() throws Exception {

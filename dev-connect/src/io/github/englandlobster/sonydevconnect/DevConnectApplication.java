@@ -20,6 +20,7 @@ public final class DevConnectApplication extends Application {
                 }
             }
         });
-        StartupDiagnostics.phase("application_created");
+        NativeLibs.init(this);
+        StartupDiagnostics.phase("application_created " + NativeLibs.environment(this));
     }
 }

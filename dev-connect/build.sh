@@ -43,7 +43,17 @@ import sys
 import zipfile
 with zipfile.ZipFile('out/dev-connect/unsigned.apk','a',compression=zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[1],'classes.dex')
-    for name in ('libtweak.so','libadbd.so'):z.write('out/dev-connect/'+name,'lib/armeabi/'+name)
+    # Same layout as LUT Camera: primary (armeabi-v7a) and secondary (armeabi)
+    # ABI directories, regular files with 0755. The ARMv5TE Tweak binaries run
+    # unchanged on the ARMv7 bodies; the app also extracts them itself if the
+    # platform copy is missing (NativeLibs).
+    for abi in ('armeabi-v7a','armeabi'):
+        for name in ('libtweak.so','libadbd.so'):
+            info=zipfile.ZipInfo('lib/'+abi+'/'+name,date_time=(2026,1,1,0,0,0))
+            info.create_system=3
+            info.external_attr=0o100755<<16
+            info.compress_type=zipfile.ZIP_DEFLATED
+            with open('out/dev-connect/'+name,'rb') as f:z.writestr(info,f.read())
 PY
 "$bt/zipalign" -f 4 out/dev-connect/unsigned.apk out/dev-connect/aligned.apk
 "$bt/apksigner" sign --ks out/test.keystore --ks-pass pass:android --key-pass pass:android --min-sdk-version 10 --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false --out dist/SonyDevConnect.apk out/dev-connect/aligned.apk
@@ -55,5 +65,10 @@ p='dist/SonyDevConnect.apk'
 with zipfile.ZipFile(p) as z:
     assert z.read('classes.dex')[:8]==b'dex\n035\x00'
     assert z.testzip() is None
+    for abi in ('armeabi-v7a','armeabi'):
+        for name in ('libtweak.so','libadbd.so'):
+            info=z.getinfo('lib/'+abi+'/'+name)
+            assert (info.external_attr>>16)&0o777==0o755, info.filename
+            assert z.read(info.filename)==open('out/dev-connect/'+name,'rb').read(), info.filename
     print(json.dumps({'artifact':p,'bytes':len(open(p,'rb').read()),'sha256':hashlib.sha256(open(p,'rb').read()).hexdigest(),'dex':'035','embedded_network_credentials':False}))
 PY
