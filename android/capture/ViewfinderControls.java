@@ -42,7 +42,7 @@ final class ViewfinderControls {
         void kelvinMoved();
         void hint(String text);
         void failed(String where,Exception error);
-        /** The ISO/WB/shift highlight moved and its write is pending: call
+        /** The HUD shows a pending selection or EV adjustment: call
          * {@link #flush()} once input pauses (each move restarts the wait). */
         void selectionMoved();
         /** A closed list left its write pending: call {@link #flush()} as
@@ -159,8 +159,10 @@ final class ViewfinderControls {
     boolean cameraOwns(ControlLayout.Input input){return layout.cameraOwns(input);}
     /** Closes without writing: a pending value is dropped, the camera keeps
      * what was last written (exit, playback, controls no longer usable). */
-    void closePanel(){
-        boolean dropped=dropPending();
+    void closePanel(){closePanel(false);}
+    /** On app exit the camera owner flushes EV before saving exposure memory. */
+    void closePanel(boolean keepEv){
+        boolean dropped=(!keepEv||pendingRow!=Row.EV)&&dropPending();
         if(panel==Panel.POINT&&focus!=null)focus.cancelPoint();
         if(panel!=Panel.NONE||dropped){panel=Panel.NONE;host.changed();}
     }
@@ -216,6 +218,11 @@ final class ViewfinderControls {
             host.evDialSettled();
         }
     }
+    /** Save the final software EV before exposure memory and native restore. */
+    void flushEvOnClose(){
+        if(pendingRow==Row.EV)flushSelection();
+        else cancelPending();
+    }
     private void flushSelection(){
         Pending was=pending;Panel list=pendingPanel;Row row=pendingRow;String option=pendingOption;
         if(!dropPending())return;
@@ -264,24 +271,27 @@ final class ViewfinderControls {
      * ←→ on the settings row whose option is pending. */
     private void settle(){if(pending==Pending.COMMIT||pending==Pending.CANCEL||pending==Pending.OPTION)flush();}
     private boolean sameOptionKey(int action){
-        return pending==Pending.OPTION&&panel==Panel.SETTINGS&&(action==UiKeyActions.LEFT||action==UiKeyActions.RIGHT)
-            &&selected<rows.size()&&rows.get(selected)==pendingRow;
+        if(pending!=Pending.OPTION)return false;
+        if(panel==Panel.NONE)return pendingRow==Row.EV&&action==UiKeyActions.OK&&liveEvReset();
+        return panel==Panel.SETTINGS&&selected<rows.size()&&rows.get(selected)==pendingRow
+            &&(action==UiKeyActions.LEFT||action==UiKeyActions.RIGHT||pendingRow==Row.EV&&action==UiKeyActions.OK);
     }
 
     // ---- inputs -------------------------------------------------------------------
     /** One rotary detent (or a coalesced burst). */
     void rotate(ControlLayout.Input input,int steps){
         if(steps==0)return;
+        ControlLayout.Action liveAction=panel==Panel.NONE?layout.action(exposure.mode(),input,alternate):ControlLayout.Action.NONE;
+        if(liveAction==ControlLayout.Action.EV){
+            if(pendingRow!=Row.EV)settle();
+            queueEv(exposure.stepEvTarget(shownEv(),steps));
+            return;
+        }
         settle();
         try{
             switch(panel){
-                case NONE:{
-                    ControlLayout.Action action=layout.action(exposure.mode(),input,alternate);
-                    if(action==ControlLayout.Action.EV&&exposure.evDialLocked()){host.hint(USE_EV_DIAL);return;}
-                    boolean changed=exposure.step(action,steps);
-                    if(!changed&&action==ControlLayout.Action.EV&&!exposure.evAvailable())host.hint("M 档固定 ISO 时不使用 EV");
-                    host.changed();return;
-                }
+                case NONE:
+                    exposure.step(liveAction,steps);host.changed();return;
                 case POINT:{
                     boolean horizontal=layout.role(input)==0;
                     if(focus.movePoint(horizontal?steps:0,horizontal?0:steps))host.changed();
@@ -325,8 +335,10 @@ final class ViewfinderControls {
         if(action==UiKeyActions.OK){
             if(layout.shared(exposure.mode())){alternate=!alternate;host.hint(dialHint());}
             else if(directFocusPoint())enterPoint(true);
-            else if(exposure.evDialLocked())host.hint(USE_EV_DIAL);
-            else exposure.resetEv();
+            else{
+                if(exposure.evAvailable()||exposure.evDialLocked())queueEv(0);
+                return true;
+            }
             host.changed();return true;
         }
         return false;
@@ -344,6 +356,7 @@ final class ViewfinderControls {
     }
     private void buildRows(){
         rows.clear();
+        if(exposure.evAvailable())rows.add(Row.EV);
         if(focus!=null&&focus.pointAvailable())rows.add(Row.POINT);
         if(focus!=null&&focus.areas().size()>1)rows.add(Row.AREA);
         if(focus!=null&&focus.faceAvailable())rows.add(Row.FACE);
@@ -351,7 +364,6 @@ final class ViewfinderControls {
         if(options!=null&&options.meteringAvailable())rows.add(Row.METERING);
         if(options!=null&&options.isoAvailable()){rows.add(Row.ISO_MIN);rows.add(Row.ISO_MAX);}
         if(options!=null&&options.shutterAvailable())rows.add(Row.MIN_SHUTTER);
-        if(exposure.evAvailable())rows.add(Row.EV);
         rows.add(Row.GRID);
         rows.add(Row.HISTOGRAM);
     }
@@ -635,7 +647,11 @@ final class ViewfinderControls {
     private int shownEv(){return pendingRow==Row.EV?Integer.parseInt(pendingOption):exposure.evTarget();}
     private void queueEv(int target){
         if(exposure.evDialLocked()){host.hint(USE_EV_DIAL);return;}
-        if(target==shownEv())return;
+        if(!exposure.evAvailable()){host.hint("M 档固定 ISO 时不使用 EV");return;}
+        if(target==shownEv()){
+            if(pendingRow==Row.EV)host.selectionMoved();
+            return;
+        }
         if(target==exposure.evTarget()){
             dropPending();
             host.changed();
@@ -718,6 +734,7 @@ final class ViewfinderControls {
     private boolean directFocusPoint(){
         return !layout.shared(exposure.mode())&&focus!=null&&focus.flexible()&&focus.pointAvailable();
     }
+    private boolean liveEvReset(){return !layout.shared(exposure.mode())&&!directFocusPoint();}
 
     private boolean point(int action)throws Exception{
         int dx=0,dy=0;
@@ -755,7 +772,10 @@ final class ViewfinderControls {
             alternate=false;whiteBalanceMoved();
             String fallback=exposure.fallbackFrom();
             if(fallback!=null)host.hint("转盘档位 "+fallback+" 不可用 · 按 P 档拍摄");
-            else if(changed)host.hint(modeName()+" · "+dialHint());
+            else if(changed){
+                String dials=dialHint();
+                host.hint(dials.isEmpty()?modeName():modeName()+" · "+dials);
+            }
         }catch(Exception e){whiteBalanceMoved();host.failed("dial_sync",e);}
         refreshSettingsRows();host.changed();
     }
@@ -768,11 +788,11 @@ final class ViewfinderControls {
         if(writable){
             if(kelvinEditor)pend(Pending.COMMIT,panel);
             flush();
-        }else dropPending();
+        }
         if(panel==Panel.POINT){
             // A shot never waits behind the editor: a refused point is dropped.
             if(writable)try{focus.confirmPoint();}catch(Exception e){focus.cancelPoint();host.failed("af_point",e);}
-            else focus.cancelPoint();
+            else{dropPending();focus.cancelPoint();}
             panel=Panel.NONE;host.changed();
         }
         else closePanel();
@@ -804,11 +824,16 @@ final class ViewfinderControls {
             default:return "P 程序自动";
         }
     }
-    private String dialHint(){return layout.hint(exposure.mode(),alternate,exposure.evAvailable());}
-    String pointHint(){return directFocusPoint()?"● 对焦点":"";}
+    private boolean softwareEvAvailable(){return exposure.evAvailable()&&!exposure.evDialLocked();}
+    private String dialHint(){return layout.hint(exposure.mode(),alternate,softwareEvAvailable());}
+    String liveHint(){
+        if(directFocusPoint())return softwareEvAvailable()?"● 对焦点 · ↓ EV":"● 对焦点";
+        return softwareEvAvailable()?"↓ EV":"";
+    }
     String hint(){
-        String point=directFocusPoint()?pointHint()+" · ":"";
-        return point+dialHint()+" · ← 白平衡 · → ISO · ↓ 设置";
+        String point=directFocusPoint()?"● 对焦点 · ":"";
+        String dials=dialHint();
+        return point+(dials.isEmpty()?"":dials+" · ")+"← 白平衡 · → ISO · "+(softwareEvAvailable()?"↓ EV":"↓ 设置");
     }
     /** The ISO the HUD shows: a pending value first (UI ahead of camera). */
     private int shownIso(){

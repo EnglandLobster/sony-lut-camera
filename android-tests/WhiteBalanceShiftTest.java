@@ -278,7 +278,7 @@ public final class WhiteBalanceShiftTest {
             c.resetOnScene=true;
             ViewfinderControls nodial=new ViewfinderControls(e,null,new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL1,ControlLayout.Input.DIAL2)),false,host);
             nodial.whiteBalanceShift(s);host.controls=nodial;
-            nodial.press(UiKeyActions.DOWN);nodial.press(UiKeyActions.RIGHT);
+            nodial.press(UiKeyActions.DOWN);nodial.press(UiKeyActions.DOWN);nodial.press(UiKeyActions.RIGHT);
             check(e.mode()!=ManualExposure.Mode.P&&c.values.get("whitebalance").equals("daylight")&&c.pair().equals("1/-1"),
                 "mode change: preset and shift reapplied "+e.mode()+" "+c.values.get("whitebalance")+" "+c.pair());
             e.close();s.close();

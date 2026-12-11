@@ -100,7 +100,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             syncHistogram();
         }
     };
-    /** Trailing pause after the last ISO/WB/shift move before its camera write. */
+    /** Trailing pause after the latest UI-first control adjustment. */
     static final long SELECTION_SETTLE_MS=250;
     private int selectionRetries;
     private final Runnable applySelection=new Runnable(){public void run(){
@@ -265,7 +265,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(isFinishing()||destroyed)return;
         if(!exitApp)event("app_exit_requested","reason="+reason+" state="+gate.state()+" writing="+writing()+" busy="+(workerActive||gate.busy()));
         exitApp=true;ui.removeCallbacks(exitRetry);
-        if(controls!=null)controls.closePanel(); // also drops a pending list write
+        if(controls!=null)controls.closePanel(true);
         onBackPressed();
         // A shot without background writes ignores MENU until it ends; retry.
         if(!isFinishing()&&finishOnRelease==null&&!exitAfterWrites&&!stopAfterStore)ui.postDelayed(exitRetry,500);
@@ -1968,7 +1968,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         productHud.panelTitle=controls.title();productHud.panelRows=controls.rowLabels();productHud.panelValues=controls.rowValues();
         productHud.panelSelected=controls.selected();productHud.panelHint=controls.panelHint();
         productHud.afTarget=controls.afTarget();productHud.afEditing=controls.afEditing();
-        productHud.liveShortcut=controls.pointHint();
+        productHud.liveShortcut=controls.liveHint();
         if(focus!=null&&!focusFeedback.sameArea(focus.area())){
             focusFeedback.areas(focus.area(),focus.frames());
             showFocus();
@@ -2435,13 +2435,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         for(Object value:new Object[]{sequence,cameraEx})if(value!=null){
             if(value==cameraEx&&exposure!=null){
                 ui.removeCallbacks(syncDial);ui.removeCallbacks(applySelection);ui.removeCallbacks(unfiredPress);ui.removeCallbacks(saveLeftSettings);
-                if(controls!=null)controls.cancelPending();
                 unregisterModeDial();
                 if(exposure.hasEvDial()){
                     CameraInputs.EvStatus status=CameraInputs.evStatus();
                     Integer position=status==null?null:status.position();
-                    if(position!=null)exposure.followEvDial(position.intValue());
+                    if(position!=null&&exposure.followEvDial(position.intValue())&&controls!=null)controls.cancelPending();
                 }
+                if(controls!=null)controls.flushEvOnClose();
                 saveControlMemory();controls=null;zoomControl=null;
                 controlDriver.beginRestore();
                 boolean modeChanged=exposure.sceneMayHaveChanged();
@@ -2566,7 +2566,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
         if(gallery!=null)gallery.pause();
         if(productHud!=null)productHud.finishMotion(); // no frame timer survives a pause
-        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);if(controls!=null)controls.cancelPending();ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
+        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
     @Override protected void onDestroy(){if(productUi())lifecycle("destroy");destroyed=true;closeGallery();close();if(closed&&thread!=null&&pendingReceipts==0)thread.quit();
         if(Thread.getDefaultUncaughtExceptionHandler()==exceptionHandler)Thread.setDefaultUncaughtExceptionHandler(previousExceptionHandler);
         super.onDestroy();exitProductProcess();}
@@ -2608,7 +2608,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             finish();
         }};
         ui.removeCallbacks(applySelection);
-        if(controls!=null)controls.cancelPending();
         if(page==null||!active){close();return;}
         // Start close after the acknowledgment was drawn. A short fallback
         // covers a detached or obscured surface which never gets drawn.
