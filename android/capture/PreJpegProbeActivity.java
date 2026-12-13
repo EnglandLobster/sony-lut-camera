@@ -2339,9 +2339,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             final String type="com.sony.scalar.hardware.CameraEx$DirectShutterStoppedCallback";
             Object callback=listener(type,new InvocationHandler(){public Object invoke(Object p,Method m,Object[] args){
                 if(m.getDeclaringClass()==Object.class)return objectMethod(p,m,args);
+                shutterAckDelivered=true;
                 ui.post(new Runnable(){public void run(){if(!closed&&cameraEx==owner)acknowledged.run();}});
                 return null;
             }});
+            shutterAckDelivered=false;
             cameraType.getMethod("stopDirectShutter",Class.forName(type)).invoke(owner,callback);
         }},done);
     }
@@ -2368,6 +2370,45 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
     }
     private long shutterStopStarted=-1, shutterStopEnded=-1;
+    /** Set on the delivering thread before the acknowledgement is reposted. */
+    private volatile boolean shutterAckDelivered;
+    /** Sony's acknowledgement is queued on the looper that opened CameraEx
+     * (this UI looper). Blocking here cannot run it, but can see it queued. */
+    private ShutterAckWait.Probe shutterAckProbe(){
+        final Object owner=cameraEx;
+        if(owner==null)return null;
+        try{
+            Field field=null;
+            for(Class<?> c=owner.getClass();c!=null&&field==null;c=c.getSuperclass())
+                for(Field f:c.getDeclaredFields())if(Handler.class.isAssignableFrom(f.getType())&&f.getType().getName().endsWith("$EventHandler")){field=f;break;}
+            if(field==null)return null;
+            field.setAccessible(true);
+            final Handler handler=(Handler)field.get(owner);
+            if(handler==null||handler.getLooper()!=Looper.myLooper())return null;
+            return new ShutterAckWait.Probe(){public boolean acknowledged(){
+                return shutterAckDelivered||handler.hasMessages(ShutterAckWait.SONY_ACK_WHAT);
+            }};
+        }catch(Throwable error){event("shutter_handback_probe_error",cause(error).toString());return null;}
+    }
+    private static final ShutterAckWait.Clock UI_CLOCK=new ShutterAckWait.Clock(){
+        public long now(){return SystemClock.elapsedRealtime();}
+        public void sleep(long ms){SystemClock.sleep(ms);}
+    };
+    /** Power-off and standby pause this page and stop it about 0.2 s later;
+     * Sony starts shutting the camera down once onStop returns (momo ILCE-7
+     * beta.6: the acknowledgement arrived after onStop and the first CameraEx
+     * call of close() never returned). A pending handback therefore finishes
+     * before onPause returns, and at the latest inside onStop. MENU exit
+     * still closes asynchronously before finish(), so it never waits here. */
+    private void settleShutterHandback(String stage,boolean last){
+        if(!closeAwaitingShutter||closed)return;
+        long waitStart=SystemClock.elapsedRealtime();
+        ShutterAckWait.Outcome outcome=ShutterAckWait.await(shutterAckProbe(),UI_CLOCK,shutterStopStarted<0?waitStart:shutterStopStarted,ShutterAckWait.BUDGET_MS);
+        event("shutter_handback_sync","stage="+stage+" outcome="+outcome+" blocked_ms="+(SystemClock.elapsedRealtime()-waitStart)
+            +" since_stop_ms="+(shutterStopStarted<0?-1:SystemClock.elapsedRealtime()-shutterStopStarted));
+        if(outcome==ShutterAckWait.Outcome.ACKNOWLEDGED)shutterStopEnded=SystemClock.elapsedRealtime();
+        ShutterAckWait.settle(outcome,directShutter,shutterStopTimeout,last);
+    }
     private final Runnable shutterStopTimeout=new Runnable(){public void run(){
         if(closed)return;
         shutterStopTimedOut=true;
@@ -2558,7 +2599,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void lifecycle(String stage){
         event("activity_"+stage,"finishing="+isFinishing()+" state="+gate.state()+" closed="+closed+" store_pending="+(storeCompletion!=null&&storeCompletion.pending())+" receipts="+pendingReceipts);
     }
-    @Override protected void onStop(){if(productUi())lifecycle("stop");super.onStop();}
+    @Override protected void onStop(){
+        if(productUi()){lifecycle("stop");settleShutterHandback("stop",true);}
+        super.onStop();
+    }
     @Override protected void onPause(){
         if(productUi())lifecycle("pause");
         if(productUi()&&storeCompletion!=null&&storeCompletion.pending()){
@@ -2566,7 +2610,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
         if(gallery!=null)gallery.pause();
         if(productHud!=null)productHud.finishMotion(); // no frame timer survives a pause
-        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();super.onPause();}
+        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();
+        if(productUi())settleShutterHandback("pause",false);
+        super.onPause();}
     @Override protected void onDestroy(){if(productUi())lifecycle("destroy");destroyed=true;closeGallery();close();if(closed&&thread!=null&&pendingReceipts==0)thread.quit();
         if(Thread.getDefaultUncaughtExceptionHandler()==exceptionHandler)Thread.setDefaultUncaughtExceptionHandler(previousExceptionHandler);
         super.onDestroy();exitProductProcess();}
