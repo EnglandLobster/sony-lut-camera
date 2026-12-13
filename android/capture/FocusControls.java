@@ -211,10 +211,11 @@ final class FocusControls {
     }
     /** Null when the camera kept the area and, for a flexible spot, the
      * point. Sony rounds to its AF grid and stops at its own frame edge
-     * (which may lie inside -1000..1000), so an axis counts as applied when
-     * it was not asked to change, lands near the request, or moved toward
-     * it. A point that stayed where it was on every requested axis was not
-     * written. */
+     * (which may lie inside -1000..1000). Each requested axis must land
+     * within one step of the request, or stop short of it while moving
+     * toward the frame edge; an axis may stay pinned at that edge only when
+     * another requested axis moved. A reversed axis always fails. Axes that
+     * were not requested do not count either way. */
     static String verify(String area,int px,int py,Map<String,String> before,Map<String,String> after){
         String actual=after.get("focus-area-type");
         if(!area.equals(actual))return "focus area readback "+actual+" expected "+area;
@@ -224,16 +225,22 @@ final class FocusControls {
         if(!askX&&!askY)return null;
         if(after.get("focus-point-x")==null||after.get("focus-point-y")==null)return "AF point readback unavailable";
         int ax=number(after.get("focus-point-x")),ay=number(after.get("focus-point-y"));
-        boolean okX=!askX||applied(px,bx,ax),okY=!askY||applied(py,by,ay);
-        boolean movedAny=(askX&&ax!=bx)||(askY&&ay!=by);
-        // One axis pinned at Sony's edge while the other moved is still a
-        // committed point.
-        if(movedAny&&(okX||okY))return null;
+        int x=askX?axis(px,bx,ax):AXIS_UNASKED,y=askY?axis(py,by,ay):AXIS_UNASKED;
+        boolean moved=x==AXIS_APPLIED||y==AXIS_APPLIED;
+        boolean failed=x==AXIS_WRONG||y==AXIS_WRONG;
+        if(moved&&!failed)return null;
         return "AF point readback "+ax+","+ay+" requested "+px+","+py+" before "+bx+","+by;
     }
-    private static boolean applied(int requested,int before,int actual){
-        if(Math.abs(actual-requested)<=STEP)return true;
-        return requested>before?actual>before:actual<before;
+    private static final int AXIS_UNASKED=0,AXIS_APPLIED=1,AXIS_PINNED=2,AXIS_WRONG=3;
+    /** One requested axis: applied (near the request, or stopped short of it
+     * on the way out toward Sony's edge), pinned (unchanged, request lies
+     * further out), or wrong (reversed, overshot, or moved inward short). */
+    private static int axis(int requested,int before,int actual){
+        boolean outward=Math.abs(requested)>Math.abs(actual);
+        if(actual==before)return outward?AXIS_PINNED:AXIS_WRONG;
+        if(Math.abs(actual-requested)<=STEP)return AXIS_APPLIED;
+        boolean toward=requested>before?actual>before&&actual<requested:actual<before&&actual>requested;
+        return toward&&outward?AXIS_APPLIED:AXIS_WRONG;
     }
 
     // ---- point editing ------------------------------------------------------------
