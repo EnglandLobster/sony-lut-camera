@@ -151,7 +151,9 @@ public final class ManualExposureTest {
         ManualExposure.Memory decoded=ManualExposure.Memory.decode(m.encode());
         check(decoded.mode==ManualExposure.Mode.M&&decoded.iso==800&&"daylight".equals(decoded.whiteBalance)&&"1/250".equals(decoded.shutter)&&"710".equals(decoded.aperture),"memory encodes "+m.encode());
         check(ManualExposure.Memory.decode("mode=X;iso=-5;wb=Bad Value;aperture=f2;shutter=fast;ev=x").encode().length()==0,"malformed memory dropped");
-        Camera next=new Camera("manual-exposure");before=next.read();ManualExposure n=new ManualExposure(next,null);n.open(decoded,true);
+        check(decoded.nativeIso==400&&"auto".equals(decoded.nativeWhiteBalance)&&"560".equals(decoded.nativeAperture)&&"1/125".equals(decoded.nativeShutter),"memory records what exit handed back "+m.encode());
+        // The camera still holds what the app handed back: the app's values return.
+        Camera next=new Camera("manual-exposure");next.values.put("iso-sensitivity","400");before=next.read();ManualExposure n=new ManualExposure(next,null);n.open(decoded,true);
         check(next.values.get("aperture").equals("710")&&next.shutter().equals("1/250")&&next.values.get("iso-sensitivity").equals("800")
             &&next.values.get("whitebalance").equals("daylight"),"remembered M values applied");
         n.close();check(before.equals(next.values),"restore after remembered session "+next.values);
@@ -364,6 +366,87 @@ public final class ManualExposureTest {
         Camera unsupported=new Camera("program-auto");unsupported.values.put("iso-sensitivity-values","100,200");before=unsupported.read();
         rejected=false;try{new ManualExposure(unsupported,null).open(none(),true);}catch(Exception expected){rejected=true;}
         check(rejected&&before.equals(unsupported.values),"missing auto ISO rejected before writes");
-        System.out.println("ManualExposureTest passed: dial follow, P/A/S/M steps, session values, memory, AUTO fallback, restore, readback");
+        nativeNewerThanMemory();
+        apertureOwnedByLens();
+        System.out.println("ManualExposureTest passed: dial follow, P/A/S/M steps, session values, memory, AUTO fallback, restore, readback, native-newer, lens-owned aperture");
+    }
+
+    /** RX1R II 2026-12-12: native M 1/160 opened as the app's remembered
+     * 1/60. A value changed on the native camera since the app handed it back
+     * is newer than the app's memory and stays; an unchanged one still gets
+     * the app's value; a record without the hand-back keeps the old rule. */
+    private static void nativeNewerThanMemory()throws Exception{
+        final StringBuilder log=new StringBuilder();
+        ManualExposure.Log l=new ManualExposure.Log(){public void log(String n,String d){log.append(n).append(' ').append(d).append('\n');}};
+        ManualExposure.Memory m=ManualExposure.Memory.decode("mode=M;iso=800;wb=daylight;aperture=400;shutter=1/60;native_iso=400;native_wb=auto;native_aperture=560;native_shutter=1/125;");
+        check(m.nativeIso==400&&"auto".equals(m.nativeWhiteBalance)&&"560".equals(m.nativeAperture)&&"1/125".equals(m.nativeShutter)
+            &&ManualExposure.Memory.decode(m.encode()).encode().equals(m.encode()),"hand-back values round trip "+m.encode());
+        // Changed natively: shutter 1/125 -> 1/250, ISO 400 -> 200; aperture and WB unchanged.
+        Camera c=new Camera("manual-exposure");c.manualShutter="1/250";c.publish();c.values.put("iso-sensitivity","200");
+        ManualExposure e=new ManualExposure(c,l);e.open(m,true);
+        check(c.shutter().equals("1/250")&&c.values.get("iso-sensitivity").equals("200"),"native changes kept "+c.shutter()+" iso="+c.values.get("iso-sensitivity"));
+        check(c.manualAperture.equals("400")&&c.values.get("whitebalance").equals("daylight"),"unchanged values get the app's memory");
+        check(log.toString().contains("exposure_native_newer shutter=1/250 app_left=1/125 remembered=1/60")
+            &&log.toString().contains("exposure_native_newer iso=200"),"logged "+log);
+        e.refresh();ManualExposure.Memory next=e.memory();
+        check(next.shutter==null&&"1/250".equals(next.nativeShutter)&&next.nativeIso==200,"the native value is the new hand-back "+next.encode());
+        // The dial still moves the shutter, and the app's memory follows it.
+        check(e.step(ControlLayout.Action.SHUTTER,1)&&c.shutter().equals("1/500"),"shutter steps after native-newer");
+        e.refresh();check("1/500".equals(e.memory().shutter),"stepped value remembered");
+        e.close();check(c.shutter().equals("1/250")&&c.values.get("iso-sensitivity").equals("200"),"exit hands back the native values");
+        // Camera unchanged since the hand-back: memory applies.
+        Camera same=new Camera("manual-exposure");same.values.put("iso-sensitivity","400");
+        ManualExposure s=new ManualExposure(same,null);s.open(m,true);
+        check(same.shutter().equals("1/60")&&same.manualAperture.equals("400")&&same.values.get("iso-sensitivity").equals("800"),"unchanged camera: app values "+same.shutter());
+        s.close();
+        // A record from before the hand-back field: previous behaviour.
+        Camera old=new Camera("manual-exposure");old.manualShutter="1/250";old.publish();
+        ManualExposure o=new ManualExposure(old,null);o.open(ManualExposure.Memory.decode("mode=M;shutter=1/60;"),true);
+        check(old.shutter().equals("1/60"),"no hand-back record: remembered value applies");
+        o.close();
+        // A session that never showed the shutter keeps the earlier hand-back.
+        Camera a=new Camera("aperture-priority");ManualExposure ae=new ManualExposure(a,null);ae.open(m,true);
+        check("1/125".equals(ae.memory().nativeShutter)&&"560".equals(ae.memory().nativeAperture),"unseen shutter keeps the earlier hand-back "+ae.memory().encode());
+        ae.close();
+    }
+
+    /** RX1R II aperture ring: the first dial step that moves nothing either
+     * way hands the aperture to the lens and the dials to shutter (M) / EV
+     * (A); a lens limit is not mistaken for a ring. */
+    private static void apertureOwnedByLens()throws Exception{
+        final StringBuilder log=new StringBuilder();
+        ManualExposure.Log l=new ManualExposure.Log(){public void log(String n,String d){log.append(n).append(' ').append(d).append('\n');}};
+        ControlLayout two=new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL1,ControlLayout.Input.DIAL2));
+        Camera c=new Camera("manual-exposure");c.ring=true;c.aperture("200");
+        ManualExposure e=new ManualExposure(c,l);e.open(new ManualExposure.Memory(),true);
+        check(!e.apertureOwned()&&two.action(ManualExposure.Mode.M,ControlLayout.Input.DIAL1,false,e.apertureOwned())==ControlLayout.Action.APERTURE,"ring unknown at open");
+        check(!e.step(ControlLayout.Action.APERTURE,1)&&e.apertureOwned()&&c.apertureSteps==2,"probe: one step each way, then owned "+c.apertureSteps);
+        check(log.toString().contains("exposure_fixed aperture=200")&&log.toString().contains("at=dial"),"logged "+log);
+        check(two.action(ManualExposure.Mode.M,ControlLayout.Input.DIAL1,false,true)==ControlLayout.Action.SHUTTER
+            &&two.action(ManualExposure.Mode.M,ControlLayout.Input.DIAL2,false,true)==ControlLayout.Action.SHUTTER
+            &&two.action(ManualExposure.Mode.A,ControlLayout.Input.DIAL1,false,true)==ControlLayout.Action.EV
+            &&two.action(ManualExposure.Mode.S,ControlLayout.Input.DIAL1,false,true)==ControlLayout.Action.SHUTTER
+            &&two.action(ManualExposure.Mode.P,ControlLayout.Input.DIAL1,false,true)==ControlLayout.Action.EV,"owned aperture remaps M/A only");
+        check(two.hint(ManualExposure.Mode.M,false,true,true).equals("拨轮 快门 · 控制轮 快门"),"hint "+two.hint(ManualExposure.Mode.M,false,true,true));
+        ControlLayout one=new ControlLayout(Arrays.asList(ControlLayout.Input.DIAL2));
+        check(!one.shared(ManualExposure.Mode.M,true)&&one.action(ManualExposure.Mode.M,ControlLayout.Input.DIAL2,false,true)==ControlLayout.Action.SHUTTER
+            &&one.action(ManualExposure.Mode.A,ControlLayout.Input.DIAL2,true,true)==ControlLayout.Action.EV,"single input: no switching when the lens owns the aperture");
+        int steps=c.apertureSteps;
+        check(!e.step(ControlLayout.Action.APERTURE,1)&&c.apertureSteps==steps,"no more probing");
+        check(e.step(ControlLayout.Action.SHUTTER,1)&&c.shutter().equals("1/250"),"shutter still steps");
+        e.close();check(c.manualShutter.equals("1/125"),"shutter restored, ring aperture left alone");
+        // Lens limit: F2.8 is the widest; a step past it is undone, not owned.
+        Camera limit=new Camera("manual-exposure");limit.aperture("280");
+        ManualExposure le=new ManualExposure(limit,null);le.open(new ManualExposure.Memory(),true);
+        check(!le.step(ControlLayout.Action.APERTURE,-1)&&!le.apertureOwned()&&limit.manualAperture.equals("280"),"limit probe leaves F2.8 "+limit.manualAperture);
+        int at=limit.apertureSteps;
+        check(!le.step(ControlLayout.Action.APERTURE,-1)&&limit.apertureSteps==at+1,"after a move, a limit costs one step");
+        check(le.step(ControlLayout.Action.APERTURE,1)&&limit.manualAperture.equals("320"),"aperture still steps");
+        le.close();
+        // A lens without electronic aperture reads 0: owned at once.
+        Camera manual=new Camera("manual-exposure");manual.aperture("0");
+        ManualExposure me=new ManualExposure(manual,null);me.open(new ManualExposure.Memory(),true);
+        check(me.apertureOwned()&&!me.step(ControlLayout.Action.APERTURE,1),"aperture 0 is lens-owned");
+        me.close();
     }
 }

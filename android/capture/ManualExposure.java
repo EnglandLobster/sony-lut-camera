@@ -79,6 +79,10 @@ final class ManualExposure {
     /** What the next session restores. Text form survives SharedPreferences. */
     static final class Memory {
         Mode mode;int iso=-1,ev=Integer.MIN_VALUE;String whiteBalance,aperture,shutter;
+        /** What the session handed back to the camera at exit (its native
+         * values): a camera that still shows them at the next entry was not
+         * changed on the native camera in between. Null/-1 when unknown. */
+        int nativeIso=-1;String nativeWhiteBalance,nativeAperture,nativeShutter;
         String encode(){
             StringBuilder s=new StringBuilder();
             if(mode!=null)s.append("mode=").append(mode.name()).append(';');
@@ -87,6 +91,10 @@ final class ManualExposure {
             if(whiteBalance!=null)s.append("wb=").append(whiteBalance).append(';');
             if(aperture!=null)s.append("aperture=").append(aperture).append(';');
             if(shutter!=null)s.append("shutter=").append(shutter).append(';');
+            if(nativeIso>=0)s.append("native_iso=").append(nativeIso).append(';');
+            if(nativeWhiteBalance!=null)s.append("native_wb=").append(nativeWhiteBalance).append(';');
+            if(nativeAperture!=null)s.append("native_aperture=").append(nativeAperture).append(';');
+            if(nativeShutter!=null)s.append("native_shutter=").append(nativeShutter).append(';');
             return s.toString();
         }
         /** Malformed fields are dropped, never fatal. */
@@ -102,6 +110,10 @@ final class ManualExposure {
                     else if(key.equals("wb")&&value.matches("[a-z-]{1,40}"))m.whiteBalance=value;
                     else if(key.equals("aperture")&&value.matches("[0-9]{2,5}"))m.aperture=value;
                     else if(key.equals("shutter")&&value.matches("[0-9]{1,6}/[0-9]{1,6}"))m.shutter=value;
+                    else if(key.equals("native_iso")){int v=Integer.parseInt(value);if(v>=0)m.nativeIso=v;}
+                    else if(key.equals("native_wb")&&value.matches("[a-z-]{1,40}"))m.nativeWhiteBalance=value;
+                    else if(key.equals("native_aperture")&&value.matches("[0-9]{1,5}"))m.nativeAperture=value;
+                    else if(key.equals("native_shutter")&&value.matches("[0-9]{1,6}/[0-9]{1,6}"))m.nativeShutter=value;
                 }catch(RuntimeException ignored){}
             }
             return m;
@@ -111,7 +123,28 @@ final class ManualExposure {
         Memory m=new Memory();m.mode=mode;m.iso=iso;m.whiteBalance=whiteBalance;
         if(evStep>0&&evDialPosition==null)m.ev=evIndex;
         m.aperture=rememberedAperture;m.shutter=rememberedShutter;
+        // What exit hands back: the native values, or the previous record
+        // for a value this session never saw (it did not change it).
+        Map<String,String> o=original();
+        String nativeIso=o==null?null:o.get("iso-sensitivity");
+        m.nativeIso=nativeIso!=null&&nativeIso.matches("[0-9]{1,7}")?number(nativeIso):baseline.nativeIso;
+        m.nativeWhiteBalance=o!=null&&o.get("whitebalance")!=null?o.get("whitebalance"):baseline.nativeWhiteBalance;
+        m.nativeAperture=nativeAperture!=null?nativeAperture:baseline.nativeAperture;
+        m.nativeShutter=nativeShutter!=null?nativeShutter:baseline.nativeShutter;
         return m;
+    }
+    private Memory baseline=new Memory();
+    /** The previous session's value is applied only when the camera still
+     * holds what that session handed back. A value changed on the native
+     * camera since then is newer than the app's memory and stays: RX1R II
+     * user 2026-12-12, native M 1/160 opened as the app's 1/60; NAS A7R II
+     * beta.6 logs walked native F6.3 1/80 to the app's F2 1/160 at every
+     * entry. */
+    private boolean nativeUnchanged(String what,String now,String handedBack,String remembered){
+        // A record from before this rule has no hand-back value: kept as before.
+        if(now==null||remembered==null||handedBack==null||remembered.equals(now)||handedBack.equals(now))return true;
+        log("exposure_native_newer",what+"="+now+" app_left="+handedBack+" remembered="+remembered);
+        return false;
     }
 
     // ---- helpers ------------------------------------------------------------------
@@ -245,6 +278,10 @@ final class ManualExposure {
         observe(p); // manual aperture/shutter when the camera is in A/S/M
         dialScene=scene;
         rememberedAperture=remembered.aperture;rememberedShutter=remembered.shutter;
+        baseline=remembered;
+        final boolean isoRemembered=nativeUnchanged("iso",saved.get("iso-sensitivity"),
+            remembered.nativeIso>=0?Integer.toString(remembered.nativeIso):null,remembered.iso>=0?Integer.toString(remembered.iso):null);
+        final boolean wbRemembered=nativeUnchanged("whitebalance",saved.get("whitebalance"),remembered.nativeWhiteBalance,remembered.whiteBalance);
 
         Mode target=initial;
         if(target==null){
@@ -277,9 +314,9 @@ final class ManualExposure {
         evIndex=clampEv(number(p.get("exposure-compensation")));
         ready=true;
         // Remembered values are conveniences: an unsupported value is skipped.
-        if(remembered.iso>=0&&isoValues.contains(Integer.valueOf(remembered.iso))&&remembered.iso!=iso)
+        if(isoRemembered&&remembered.iso>=0&&isoValues.contains(Integer.valueOf(remembered.iso))&&remembered.iso!=iso)
             attempt("iso",new Step(){public void run()throws Exception{applyIso(remembered.iso);}});
-        if(remembered.whiteBalance!=null&&wbValues.contains(remembered.whiteBalance)&&!remembered.whiteBalance.equals(whiteBalance))
+        if(wbRemembered&&remembered.whiteBalance!=null&&wbValues.contains(remembered.whiteBalance)&&!remembered.whiteBalance.equals(whiteBalance))
             attempt("whitebalance",new Step(){public void run()throws Exception{applyWhiteBalance(remembered.whiteBalance);}});
         reapplyModeValues();
         if(evPosition!=null)reapplyEv();
@@ -297,6 +334,11 @@ final class ManualExposure {
     private void reapplyModeValues(){
         if(!showsAperture(mode)&&!showsShutter(mode))return;
         attempt("readback",new Step(){public void run()throws Exception{settled();}});
+        // First application only: later mode changes keep the session's own.
+        if(showsAperture(mode)&&!apertureApplied&&nativeAperture!=null
+                &&!nativeUnchanged("aperture",nativeAperture,baseline.nativeAperture,rememberedAperture))rememberedAperture=null;
+        if(showsShutter(mode)&&!shutterApplied&&nativeShutter!=null
+                &&!nativeUnchanged("shutter",nativeShutter,baseline.nativeShutter,rememberedShutter))rememberedShutter=null;
         if(showsAperture(mode)&&rememberedAperture!=null&&!apertureFixed)
             attempt("aperture",new Step(){public void run()throws Exception{
                 try{moveAperture(rememberedAperture);}catch(NotSteppable e){fixed(APERTURE,"open");}
@@ -537,12 +579,14 @@ final class ManualExposure {
         if(steps==0)return false;
         switch(action){
             case APERTURE:{
-                if(mode!=Mode.A&&mode!=Mode.M||apertureFixed)return false;
+                if(mode!=Mode.A&&mode!=Mode.M||apertureOwned())return false;
                 String before=last.get("aperture");
                 changing();apertureTouched=true;
-                for(int i=0;i<Math.abs(steps);i++)driver.stepAperture(steps>0?1:-1);
+                int direction=steps>0?1:-1;
+                for(int i=0;i<Math.abs(steps);i++)driver.stepAperture(direction);
                 String after=read().get("aperture");
                 boolean changed=after!=null&&!after.equals(before);
+                if(!changed&&!apertureMoved)changed=probeAperture(before,direction);
                 if(changed)apertureMoved=true;
                 return changed;
             }
@@ -571,6 +615,31 @@ final class ManualExposure {
             }
             default:return false;
         }
+    }
+    /** A dial step that showed nothing, in a session where no aperture step
+     * ever moved: wait out the readback lag, then try one step back. If that
+     * moves, the first step met a lens limit and is undone; if neither
+     * direction moves, the lens ring or body owns the aperture (RX1R II), so
+     * the dials stop offering it. Runs at most once per session. */
+    private boolean probeAperture(final String before,int direction)throws Exception{
+        Map<String,String> p=settled();
+        if(p.get("aperture")!=null&&!p.get("aperture").equals(before))return true;
+        changing();driver.stepAperture(-direction);
+        p=settled();
+        String back=p.get("aperture");
+        if(back!=null&&!back.equals(before)){
+            apertureMoved=true; // a limit, not a ring
+            changing();driver.stepAperture(direction);settled();
+            log("exposure_walk","aperture probe from="+before+" limit back="+back);
+            return false;
+        }
+        fixed(APERTURE,"dial");
+        return false;
+    }
+    /** The app cannot set the aperture: the lens ring or body owns it, or a
+     * lens without electronic aperture reads 0 in a mode that shows it. */
+    boolean apertureOwned(){
+        return apertureFixed||showsAperture(mode)&&last!=null&&last.get("aperture")!=null&&number(last.get("aperture"))<=0;
     }
     /** M with a fixed ISO has nothing for compensation to act on. */
     boolean evAvailable(){return mode!=Mode.M||iso==0;}
