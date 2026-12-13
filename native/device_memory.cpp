@@ -18,6 +18,7 @@
 #include "uyvy_layout.hpp"
 #include "device_memory_span.hpp"
 #include "device_memory_api.hpp"
+#include "device_memory_descriptor.hpp"
 namespace {
 void* library(){static void* lib=dlopen("libcameraseq.so",RTLD_NOW);if(!lib)throw std::runtime_error("libcameraseq unavailable");return lib;}
 template<class T>T symbol(const char* name){void* p=dlsym(library(),name);if(!p)throw std::runtime_error("required device-memory symbol unavailable");return reinterpret_cast<T>(p);}
@@ -34,6 +35,38 @@ unsigned memorySpan(void* m,unsigned& address){
     auto modern=reinterpret_cast<sl::PhysicalMemoryInfo>(dlsym(library(),"_ZN6scalar18DeviceMemoryDiadem21getPhysicalMemoryInfoERjS1_"));
     sl::imageMemorySpan(m,modern,symbol<sl::MemoryProperty>("_ZN6scalar18DeviceMemoryDiadem11getPropertyEPKc"),address,size);
     return size;
+}
+// Everything the LUT relies on, read before mapping. Each Sony property is
+// parsed at once: getProperty reuses one static buffer.
+sl::ImageDescriptor describe(JNIEnv* e,jobject image){
+    void* m=memory(e,image);
+    sl::ImageDescriptor d;
+    d.handle=static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m));
+    d.span=memorySpan(m,d.address);
+    d.reported=number(m,"memory-size");
+    d.canvasWidth=number(m,"image-canvas-width");d.canvasHeight=number(m,"image-canvas-height");
+    d.width=number(m,"image-target-width");d.height=number(m,"image-target-height");
+    d.x=number(m,"image-target-x-offset");d.y=number(m,"image-target-y-offset");
+    d.offset=number(m,"image-data-offset");
+    return d;
+}
+// Light LUT sub-stage trace: the last stage stays readable while a worker is
+// stuck (deviceLutStage), and two milestones are published durably through
+// Native.lutStage so a process that dies mid-LUT still leaves them on SD.
+enum LutStage {LUT_IDLE,LUT_DESCRIBED,LUT_MAPPED,LUT_GRADED,LUT_UNMAPPED,LUT_DONE,LUT_FAILED};
+const char* const lutStageNames[]={"idle","described","mapped","graded","unmapped","done","failed"};
+volatile int lutStageCode=LUT_IDLE;
+volatile double lutStageAt=0;
+void lutStage(JNIEnv* e,jclass owner,LutStage stage,const std::string& detail=std::string()){
+    lutStageCode=stage;lutStageAt=sl::milliseconds();
+    if(!owner||detail.empty())return;
+    jmethodID publish=e->GetStaticMethodID(owner,"lutStage","(Ljava/lang/String;Ljava/lang/String;)V");
+    if(!publish){e->ExceptionClear();return;}
+    jstring name=e->NewStringUTF(lutStageNames[stage]),text=e->NewStringUTF(detail.c_str());
+    if(name&&text)e->CallStaticVoidMethod(owner,publish,name,text);
+    if(e->ExceptionCheck())e->ExceptionClear(); // diagnostics never fail the LUT
+    if(name)e->DeleteLocalRef(name);
+    if(text)e->DeleteLocalRef(text);
 }
 sl::UyvyLayout uyvyLayout(void* m,unsigned span){
     return sl::UyvyLayout(number(m,"image-canvas-width"),number(m,"image-canvas-height"),
@@ -120,15 +153,22 @@ private:
 
 std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTable* table,int workers,
         const sl::PreviewTarget* preview=nullptr,const sl::PreviewTarget* source=nullptr,
-        int cropWidth=0,int cropHeight=0){
+        int cropWidth=0,int cropHeight=0,const std::string& expected=std::string(),jclass owner=nullptr){
     double callStart=sl::milliseconds();
     void* m=memory(e,image);
     unsigned w,h;
     double elapsed,prepare=0,properties=0,mapTime=0,unmapStart=0;
     size_t entriesBefore=table?table->populatedEntries():0,entriesPrepared=0;
+    // Check the descriptor before mapping: the buffer written below is the
+    // one validated after develop or pre-scale, with the same layout bounds.
+    const sl::ImageDescriptor descriptor=describe(e,image);
+    descriptor.expect(expected);
+    const sl::UyvyLayout layout=descriptor.layout(descriptor.width,descriptor.height);
+    lutStage(e,owner,LUT_DESCRIBED);
     {
         Mapping map(m);mapTime=sl::milliseconds()-callStart;
-        const sl::UyvyLayout layout=uyvyLayout(m,map.size);
+        if(map.size!=descriptor.span)throw std::runtime_error("mapped span differs from the image descriptor");
+        lutStage(e,owner,LUT_MAPPED,"desc="+descriptor.token()+" checked="+(expected.empty()?"layout":"descriptor"));
         const sl::UyvyRegion bounds{0,0,int(layout.width),int(layout.height)};
         const sl::UyvyRegion visible=cropWidth>0
             ?sl::UyvyRegion::centered(bounds.width,bounds.height,cropWidth,cropHeight):bounds;
@@ -138,8 +178,12 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
         properties=sl::milliseconds()-callStart-mapTime;
         double start=sl::milliseconds();if(table)table->prepare(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers);prepare=sl::milliseconds()-start;
         entriesPrepared=table?table->populatedEntries():0;
-        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview,source,&visible);elapsed=sl::milliseconds()-start;unmapStart=sl::milliseconds();
+        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview,source,&visible);elapsed=sl::milliseconds()-start;
+        std::ostringstream graded;graded<<"lut_ms="<<int(elapsed)<<" workers="<<workers;
+        lutStage(e,owner,LUT_GRADED,graded.str());
+        unmapStart=sl::milliseconds();
     }
+    lutStage(e,owner,LUT_UNMAPPED);
     double unmapTime=sl::milliseconds()-unmapStart;
     std::ostringstream out;out<<"{\"lut_size\":"<<lut.size()<<",\"lut_ms\":"<<elapsed<<",\"properties_ms\":"<<properties<<",\"map_ms\":"<<mapTime<<",\"unmap_ms\":"<<unmapTime<<",\"table_prepare_ms\":"<<prepare<<",\"table_resident_bytes\":"<<(table?table->residentBytes():0)<<",\"cache_page_bytes\":"<<(table?table->pageBytes():0)<<",\"cache_evicted_pages\":"<<(table?table->evictedPages():0)<<",\"cache_sampled_pairs\":"<<(table?table->sampledPairs():0)<<",\"table_entries_before\":"<<entriesBefore<<",\"table_entries_reused\":"<<entriesPrepared<<",\"table_entries\":"<<(table?table->populatedEntries():0)<<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h<<"}";return out.str();
 }
@@ -193,17 +237,34 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
     catch(const std::exception& x){fail(e,x.what());return nullptr;}
 }
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceLutReviewRegion(
-        JNIEnv* e,jclass,jobject image,jlong cache,jobject graded,jobject source,jint cropWidth,jint cropHeight,
-        jint step,jintArray gradedBins,jintArray sourceBins){
+        JNIEnv* e,jclass owner,jobject image,jlong cache,jobject graded,jobject source,jint cropWidth,jint cropHeight,
+        jint step,jintArray gradedBins,jintArray sourceBins,jstring descriptor){
     try {
         if(!cache||!graded)throw std::runtime_error("missing prepared LUT or review");
+        std::string expected;
+        if(descriptor){const char* p=e->GetStringUTFChars(descriptor,nullptr);if(!p)return nullptr;expected=p;e->ReleaseStringUTFChars(descriptor,p);}
         CachedLut& c=*reinterpret_cast<CachedLut*>(cache);
         ReviewBitmap review(e,graded),reference(e,source);
         std::string result=applyImage(e,image,c.lut,&c.table,c.workers,&review.target,
-            source?&reference.target:nullptr,cropWidth,cropHeight);
+            source?&reference.target:nullptr,cropWidth,cropHeight,expected,owner);
         review.histogram(step,gradedBins);
         reference.histogram(step,sourceBins);
+        lutStage(e,nullptr,LUT_DONE);
         return e->NewStringUTF(result.c_str());
+    }catch(const std::exception& x){lutStage(e,nullptr,LUT_FAILED);fail(e,x.what());return nullptr;}
+}
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceLutStage(JNIEnv* e,jclass){
+    const int code=lutStageCode;const double at=lutStageAt;
+    std::ostringstream out;out<<"lut_stage="<<lutStageNames[code<0||code>LUT_FAILED?LUT_IDLE:code]
+        <<" lut_stage_age_ms="<<(at>0?long(sl::milliseconds()-at):-1);
+    return e->NewStringUTF(out.str().c_str());
+}
+extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceDescriptor(
+        JNIEnv* e,jclass,jobject image,jint width,jint height){
+    try{
+        const sl::ImageDescriptor d=describe(e,image);
+        d.layout(unsigned(width),unsigned(height));
+        return e->NewStringUTF(d.summary().c_str());
     }catch(const std::exception& x){fail(e,x.what());return nullptr;}
 }
 extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePreview(
@@ -252,26 +313,20 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePrescaleInfo(
         JNIEnv* e,jclass,jobject image,jobject input,jint width,jint height){
     try {
-        void* m=memory(e,image);
-        unsigned address=0;
-        unsigned span=memorySpan(m,address);
-        unsigned reported=number(m,"memory-size");
-        if(reported>span)throw std::runtime_error("reported UYVY memory exceeds physical span");
-        const unsigned cw=number(m,"image-canvas-width"), ch=number(m,"image-canvas-height");
-        const unsigned w=number(m,"image-target-width"), h=number(m,"image-target-height");
-        const unsigned x=number(m,"image-target-x-offset"), y=number(m,"image-target-y-offset");
-        const unsigned offset=number(m,"image-data-offset");
-        const sl::UyvyLayout layout(cw,ch,w,h,x,y,offset,reported);
-        if(layout.width!=unsigned(width)||layout.height!=unsigned(height))
-            throw std::runtime_error("pre-scale output and UYVY target dimensions differ");
+        // Same descriptor check as the LUT mapping; its token travels with
+        // the output so the LUT can refuse a buffer that changed since.
+        const sl::ImageDescriptor d=describe(e,image);
+        d.reportedWithinSpan();
+        try{d.layout(unsigned(width),unsigned(height));}
+        catch(const std::runtime_error&){throw std::runtime_error("pre-scale output and UYVY target dimensions differ");}
         unsigned inputAddress=0;
         const unsigned inputSpan=memorySpan(memory(e,input),inputAddress);
-        if(uint64_t(address)<uint64_t(inputAddress)+inputSpan
-                &&uint64_t(inputAddress)<uint64_t(address)+span)
+        if(uint64_t(d.address)<uint64_t(inputAddress)+inputSpan
+                &&uint64_t(inputAddress)<uint64_t(d.address)+d.span)
             throw std::runtime_error("pre-scale output aliases its input memory");
         std::ostringstream info;
-        info<<"out_canvas="<<cw<<"x"<<ch<<" out_target="<<w<<"x"<<h<<"+"<<x<<"+"<<y
-            <<" out_offset="<<offset<<" out_mem="<<reported;
+        info<<"out_canvas="<<d.canvasWidth<<"x"<<d.canvasHeight<<" out_target="<<d.width<<"x"<<d.height<<"+"<<d.x<<"+"<<d.y
+            <<" out_offset="<<d.offset<<" out_mem="<<d.reported<<" desc="<<d.token();
         return e->NewStringUTF(info.str().c_str());
     } catch(const std::exception& x){fail(e,x.what());return nullptr;}
 }

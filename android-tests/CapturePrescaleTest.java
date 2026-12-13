@@ -48,7 +48,8 @@ public final class CapturePrescaleTest {
             expected.verify(((Image) output).size.width, ((Image) output).size.height);
             for (String invalid : new String[]{"format", "alignment", "bounds", "alias_memory"})
                 if (filter.fault(invalid)) throw new IOException(invalid);
-            return "out_format=0 out_canvas=" + expected + " out_target=" + expected + "+0+0 out_mem=100";
+            return "out_format=0 out_canvas=" + expected + " out_target=" + expected + "+0+0 out_mem=100 desc=d"
+                + outputs.indexOf(output);
         }
 
         /** An injected failure leaves the image owned (not released). */
@@ -141,7 +142,7 @@ public final class CapturePrescaleTest {
         Camera camera = new Camera(source);
         Image developed = camera.developed;
         CapturePrescale.Result result = CapturePrescale.apply(camera, developed, source, target, nativeTier, raw);
-        check(result.image == developed && result.size.same(source), "unchanged " + reason);
+        check(result.image == developed && result.size.same(source) && result.descriptor == null, "unchanged " + reason);
         check(!result.sourceConsumed, "shared source");
         check(camera.filters.isEmpty() && camera.clockReads == 0 && developed.releases == 0, "no filter work");
         check(camera.event.equals("prescale_skipped") && camera.detail.contains("reason=" + reason), reason);
@@ -179,6 +180,7 @@ public final class CapturePrescaleTest {
         check(camera.detail.contains("scale_ms=" + (scale ? 1 : 0)) && camera.detail.contains("crop_ms=" + (crop ? 1 : 0)),
             "both execution times logged");
         check(camera.detail.contains("single_slot=true"), "single slot logged");
+        check(("d" + camera.outputs.indexOf(graded)).equals(result.descriptor), "LUT expects the validated output's descriptor");
         camera.checkSlots(1);
         camera.releaseImage(graded);
         camera.checkSlots(0);
@@ -224,7 +226,7 @@ public final class CapturePrescaleTest {
         camera.failure = "release_scaled";
         CapturePrescale.Result result = CapturePrescale.apply(camera, camera.developed, FULL, S_WIDE, S, false);
         Image scaled = camera.outputs.get(0), cropped = camera.outputs.get(1);
-        check(result.image == scaled && result.size.same(S) && result.sourceConsumed, "scaled intermediate kept");
+        check(result.image == scaled && result.size.same(S) && result.sourceConsumed && "d0".equals(result.descriptor), "scaled intermediate kept with its descriptor");
         check(cropped.releases == 1 && camera.developed.releases == 1 && scaled.releases == 0, "crop output dropped");
         check(camera.detail.contains("reason=release_scaled:"), "release failure logged");
         camera.checkSlots(1);
@@ -274,6 +276,10 @@ public final class CapturePrescaleTest {
     }
 
     public static void main(String[] args) {
+        check("0123abcd".equals(CapturePrescale.descriptor("out_mem=1 desc=0123abcd")), "trailing token");
+        check("ff".equals(CapturePrescale.descriptor("desc=ff canvas=1x1")), "leading token");
+        check(CapturePrescale.descriptor("out_mem=1") == null && CapturePrescale.descriptor(null) == null
+            && CapturePrescale.descriptor("desc= x") == null, "missing token");
         skipped(FULL, FULL, null, false, "already_target");
         skipped(M, M, null, false, "already_target");
         skipped(S, M, null, false, "no_same_aspect_scale");

@@ -110,6 +110,10 @@ public final class DiagnosticStoreTest {
         check(!new File(internal,"CAP0.TXT").exists()&&!new File(internal,"CAP5.TXT").exists()&&new File(internal,"UI0.TXT").exists()&&new File(internal,"PRIVATE.TXT").exists(),"remove clears only this role's journals");
     }
     public static void main(String[] args)throws Exception {
+        for(String event:new String[]{"prescale_done","lut_begin","lut_native_stage","lut_done","store_begin","store_accepted","closed","store_wait","system_suspend"})
+            if(!DiagnosticStore.durable(event))throw new AssertionError("durable capture milestone: "+event);
+        for(String event:new String[]{"ui_motion","develop_done","af_done","histogram_closed"})
+            if(DiagnosticStore.durable(event))throw new AssertionError("batched event: "+event);
         File root=Files.createTempDirectory("diagnostic-store").toFile(),local=new File(root,"internal"),sd=new File(root,"sd"),dest=new File(root,"exports");
         DiagnosticStore first=new DiagnosticStore(local,"CAP","first-session");first.append("camera_open_begin",true);first.close();
         DiagnosticStore second=new DiagnosticStore(local,"CAP","second-session");second.append("retry",false);

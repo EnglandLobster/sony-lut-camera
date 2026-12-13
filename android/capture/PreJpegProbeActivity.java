@@ -305,6 +305,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     // Store notifications queue on the same worker as grading. The original
     // remains the sole pending store until confirmed, even with overlap enabled.
     private boolean lutApplied,fuseSourceReference;
+    /** Descriptor token the LUT must find before mapping the retained image. */
+    private String lutDescriptor;
     private CaptureGeometry reviewCrop;
     private Bitmap sourceReference;
     private final int[] gradedReviewBins=new int[LumaHistogram.BINS],sourceReviewBins=new int[LumaHistogram.BINS];
@@ -1160,6 +1162,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             .append(' ').append(storeCompletion==null?"confirmation=none":storeCompletion.diagnostics())
             .append(' ').append(storeIndex==null?"index_worker=none":storeIndex.diagnostics())
             .append(" observer_last_ms=").append(storeObserverAt).append(" detached=").append(recoveryDetached).append('\n');
+        try{detail.append(Native.deviceLutStage()).append(' ');}catch(Throwable ignored){/* diagnostics only */}
         detail.append("worker_tid=").append(captureWorkerTid).append(" wchan=").append(procWait("wchan",false)).append(" syscall=").append(procWait("syscall",true)).append('\n');
         // Durable journal copy on the confirmation thread: a hung capture must still
         // leave its wait state on SD, but the UI watchdog never waits on SD itself.
@@ -1348,6 +1351,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(failAfterDevelop)throw new IOException("store_test=fail_after_develop: forced failure after develop");
                 if(format!=0)throw new IOException("unexpected developed image format");
                 Native.deviceValidateUyvy(image,w,h);
+                lutDescriptor=null;
+                if(productUi()){
+                    String described=Native.deviceDescriptor(image,w,h);
+                    lutDescriptor=CapturePrescale.descriptor(described);
+                    event("image_descriptor","role=developed "+described);
+                }
                 CaptureGeometry developed=productUi()
                     ?captureGeometry.developed(w,h,sensorMaximum,advertisedSizes,captureApsc)
                     :captureGeometry.developed(w,h,advertisedSizes);
@@ -1361,6 +1370,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     // original is stored from this same buffer (release=false)
                     // and then graded in place, as for the L tier.
                     CapturePrescale.Result prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired());
+                    if(prepared.image!=image)lutDescriptor=prepared.descriptor;
                     image=prepared.image;
                     developedGeometry=prepared.size;
                     String targetAspect=PhotoFormat.aspectOf(prescaleTarget);
@@ -1587,7 +1597,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         long start=SystemClock.elapsedRealtime();processing(CaptureProgress.Stage.GRADE,"正在应用 LUT");
         String stats=Native.deviceLutReviewRegion(retainedImage,lutCache,lutReview,
             fuseSourceReference?sourceReference:null,reviewCropWidth(),reviewCropHeight(),reviewSampleStep(),
-            productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null);
+            productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null,lutDescriptor);
         lutApplied=true;
         if(fuseSourceReference)event("source_reference_snapshot","source=fused_lut_input sample="
             +sourceReference.getWidth()+"x"+sourceReference.getHeight());

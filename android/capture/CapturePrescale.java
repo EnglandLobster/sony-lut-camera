@@ -29,12 +29,26 @@ final class CapturePrescale {
         /** True when apply released the developed source: the result is the
          * only Sony image slot this shot still holds. */
         final boolean sourceConsumed;
+        /** Descriptor token validated for a stage output; null for the
+         * unchanged developed image (validated after develop instead). */
+        final String descriptor;
 
-        Result(Object image, CaptureGeometry size, boolean sourceConsumed) {
+        Result(Object image, CaptureGeometry size, boolean sourceConsumed, String descriptor) {
             this.image = image;
             this.size = size;
             this.sourceConsumed = sourceConsumed;
+            this.descriptor = descriptor;
         }
+    }
+
+    /** The "desc=" token of a validation or descriptor summary, else null. */
+    static String descriptor(String info) {
+        if (info == null) return null;
+        int at = info.indexOf("desc=");
+        if (at < 0) return null;
+        int end = info.indexOf(' ', at);
+        String token = info.substring(at + 5, end < 0 ? info.length() : end);
+        return token.length() == 0 ? null : token;
     }
 
     static final class Step {
@@ -83,7 +97,7 @@ final class CapturePrescale {
      */
     static Result apply(Camera camera, Object image, CaptureGeometry source, CaptureGeometry target,
                         CaptureGeometry nativeTier, boolean savesRaw) {
-        Result fallback = new Result(image, source, false);
+        Result fallback = new Result(image, source, false, null);
         CaptureGeometry scaleSize = scaleSize(source, target, nativeTier);
         if (savesRaw || scaleSize == null || target.same(source)) {
             String reason = savesRaw ? "raw_store" : scaleSize == null ? "no_same_aspect_scale" : "already_target";
@@ -105,7 +119,7 @@ final class CapturePrescale {
                 // shot over to the validated scale output.
                 stage = "release_source";
                 if (!camera.releaseImage(image)) throw new IOException("developed release failed");
-                fallback = new Result(scale.output, scaleSize, true);
+                fallback = new Result(scale.output, scaleSize, true, descriptor(scale.info));
                 image = null;
             }
             if (crop != null) {
@@ -121,7 +135,7 @@ final class CapturePrescale {
                 }
             }
             Step last = crop == null ? scale : crop;
-            Result result = new Result(last.output, target, true);
+            Result result = new Result(last.output, target, true, descriptor(last.info));
             camera.event("prescale_done", "src=" + source + " dst=" + target + " jpeg=" + target
                 + timings(camera, start, scale, crop) + " " + last.info + " single_slot=true");
             accepted = result.image;
