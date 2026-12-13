@@ -363,6 +363,16 @@ public final class PhotoHudMotionTest {
         hud.afTarget=null;hud.focusState=PhotoHud.FOCUS_LOCKED;
         f.full(hud,8);
         check(f.bitmap.getPixel(160,168)==PhotoHud.GREEN,"wide lock draws Sony's frame");
+        // Multi (广域) with face off: index 0 outline as a range layer. The
+        // lock draws Sony's frames inside it; the outline stays white.
+        hud.afTarget=FocusTarget.resolve("multi",0,0,null,null,null,new FocusTarget.Rect(-800,-600,700,600),false);
+        f.full(hud,9);
+        check(f.bitmap.getPixel(160,168)==PhotoHud.GREEN,"multi lock draws Sony's frames inside the range layer");
+        check(f.bitmap.getPixel(64,240)==Color.WHITE,"the range outline stays white on lock");
+        save(f.bitmap,"multi-range-lock-16x9");
+        hud.focusState=PhotoHud.FOCUS_NONE;
+        f.full(hud,10);
+        check(f.bitmap.getPixel(64,240)==Color.WHITE&&f.bitmap.getPixel(160,168)!=PhotoHud.GREEN,"multi idle: outline only");
         f.bitmap.recycle();
         System.out.println("PASS_FOCUS_TARGET_GRAPHICS center/flex idle, lock and failure; editing, wide, grid, DISP and 16:9");
     }
