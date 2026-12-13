@@ -416,6 +416,26 @@ public final class ViewfinderControlsTest {
         check(FocusControls.verify("flex-spot",702,502,b,a)==null,"edge-pinned axis accepted");
         check(FocusControls.verify("flex-spot",702,402,b,b)!=null,"unmoved point refused");
         check(FocusControls.verify("flex-spot",1000,402,b,a)==null,"edge rounding accepted");
+        // Reversed single-axis readback: (300,0) requested from (0,0), (-300,0) read back.
+        Map<String,String> o=new java.util.HashMap<String,String>(),r=new java.util.HashMap<String,String>();
+        o.put("focus-area-type","flex-spot");o.put("focus-point-x","0");o.put("focus-point-y","0");
+        r.putAll(o);r.put("focus-point-x","-300");
+        check(FocusControls.verify("flex-spot",300,0,o,r)!=null,"reversed X refused even though Y was not requested");
+        r.put("focus-point-x","0");r.put("focus-point-y","-300");
+        check(FocusControls.verify("flex-spot",0,300,o,r)!=null,"reversed Y refused");
+        r.put("focus-point-x","300");r.put("focus-point-y","-300");
+        check(FocusControls.verify("flex-spot",300,300,o,r)!=null,"one reversed axis fails a two-axis request");
+        r.put("focus-point-x","300");r.put("focus-point-y","0");
+        check(FocusControls.verify("flex-spot",300,0,o,r)==null,"exact single axis accepted");
+        r.put("focus-point-x","300");r.put("focus-point-y","200");
+        check(FocusControls.verify("flex-spot",300,0,o,r)==null,"an unrequested axis that drifted is not judged");
+        r.put("focus-point-x","900");r.put("focus-point-y","0");
+        check(FocusControls.verify("flex-spot",300,0,o,r)!=null,"overshoot refused");
+        r.put("focus-point-x","300");r.put("focus-point-y","0");
+        Map<String,String> f=new java.util.HashMap<String,String>(o);f.put("focus-point-x","600");
+        check(FocusControls.verify("flex-spot",0,0,f,r)!=null,"stopping short on the way to the centre is not an edge clamp");
+        r.put("focus-point-x","0");r.put("focus-point-y","0");
+        check(FocusControls.verify("flex-spot",300,300,o,r)!=null,"nothing moved: not written");
         // Cycle through the imager group without sending wide/local.
         cam.rejectAreas.add("local");cam.rejectAreas.add("wide");
         v.press(UiKeyActions.DOWN);v.press(UiKeyActions.DOWN);v.press(UiKeyActions.RIGHT);
