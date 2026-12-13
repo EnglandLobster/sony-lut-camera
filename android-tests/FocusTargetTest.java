@@ -31,7 +31,8 @@ public final class FocusTargetTest {
         LensInfo(String type,String sensor){LensType=type;PhaseShiftSensor=sensor;}
     }
     public static final class CameraEx {
-        final String sensor;
+        String sensor;
+        AreaInfo multi=new AreaInfo("multi");
         int aspect,calls;
         boolean fail;
         CameraEx(String sensor){this.sensor=sensor;}
@@ -40,7 +41,7 @@ public final class FocusTargetTest {
             this.aspect=aspect;calls++;
             if(fail)throw new UnsupportedOperationException("fixture");
             return new AreaInfo[]{
-                new AreaInfo("multi"),
+                multi,
                 new AreaInfo("center",new RectInfo(0,-1000,-1000,1000,1000),new RectInfo(1,-200,-150,100,150)),
                 new AreaInfo("flex-spot",null,new RectInfo(1,-500,-400,500,400),new RectInfo(2,2,2,206,248))};
         }
@@ -130,8 +131,97 @@ public final class FocusTargetTest {
         }
     }
 
+    /** Multi (广域) idle outline, Sony AFMulti: index 0 with face off only. */
+    private static void multiRange()throws Exception{
+        FocusTarget.Rect range=rect(-800,-600,700,600);
+        edges(FocusTarget.resolve("multi",0,0,null,null,null,range,false),-800,-600,700,600);
+        check(FocusTarget.resolve("multi",0,0,null,null,null,range,false).range(),"multi outline is a range layer");
+        check(FocusTarget.resolve("multi",0,0,null,null,null,range,true)==null,"face=auto hides the outline");
+        check(FocusTarget.resolve("multi",0,0,null,null,null,null,false)==null,"no index 0: no made-up box");
+        check(FocusTarget.resolve("multi",0,0,null,null,null,rect(-1200,-600,700,600),false)==null,"index 0 outside frame space");
+        check(FocusTarget.resolve("multi",0,0,null,null,null,rect(10,10,10,10),false)==null,"empty index 0");
+        check(!FocusTarget.resolve("center",0,0,null,null,null,range,false).range(),"centre stays a focus target");
+
+        CameraEx ex=new CameraEx("other");
+        ex.multi=new AreaInfo("multi",new RectInfo(0,-800,-600,700,600),new RectInfo(3,-100,-100,100,100));
+        ManualExposureTest.Camera camera=new ManualExposureTest.Camera("program-auto");
+        camera.values.put("focus-area-type","multi");
+        camera.values.put("focus-area-type-values","multi,center,flex-spot");
+        camera.values.put("face-detection-mode","off");camera.values.put("face-detection-mode-values","off,auto");
+        FocusControls focus=new FocusControls(camera,null,new FocusCameraInfo(ex,null),0,FocusTarget.NORMAL_VIEW);
+        focus.open(new FocusControls.Memory());
+        FocusTarget target=focus.target();
+        edges(target,-800,-600,700,600);check(target.range(),"multi face=off: white range layer");
+        focus.viewPattern(FocusTarget.REVERSED_VIEW);
+        edges(focus.target(),-700,-600,800,600);
+        focus.setFace(true);
+        check(focus.target()==null,"multi face=auto: hidden like Sony");
+        focus.setFace(false);
+        ex.multi=new AreaInfo("multi",new RectInfo(3,-100,-100,100,100));
+        focus.viewPattern(FocusTarget.NORMAL_VIEW);
+        check(focus.target()==null,"multi without index 0: nothing drawn");
+    }
+
+    /** Flipped monitor: query and notification give the same target. */
+    private static void reversedView()throws Exception{
+        CameraEx ex=new CameraEx("other");
+        ManualExposureTest.Camera camera=new ManualExposureTest.Camera("program-auto");
+        camera.values.put("focus-area-type","center");
+        FocusControls focus=new FocusControls(camera,null,new FocusCameraInfo(ex,null),0,FocusTarget.REVERSED_VIEW);
+        focus.open(new FocusControls.Memory());
+        edges(focus.target(),-100,-150,200,150);
+        ex.fail=true;focus.viewPattern(FocusTarget.NORMAL_VIEW);focus.viewPattern(FocusTarget.REVERSED_VIEW);
+        // Sony's FocusAreaListener delivers NORMAL_VIEW rectangles.
+        AreaInfo notice=new AreaInfo("center",new RectInfo(1,-200,-150,100,150),new RectInfo(4,300,-50,500,150));
+        FocusCameraInfo.Areas raw=FocusCameraInfo.read(notice,FocusTarget.NORMAL_VIEW);
+        focus.areasChanged(raw);
+        edges(focus.target(),-100,-150,200,150);
+        check(focus.frames().get(1)[1]==300,"frames stay raw for FocusFeedback");
+        FocusCameraInfo.Areas shown=raw.inView(FocusTarget.REVERSED_VIEW);
+        FocusCameraInfo.Areas direct=FocusCameraInfo.read(notice,FocusTarget.REVERSED_VIEW);
+        check(shown.enabled.get(1)[1]==-500&&shown.enabled.get(1)[3]==-300&&direct.enabled.get(1)[1]==-500
+            &&shown.centerByIndex.left==direct.centerByIndex.left&&raw.inView(FocusTarget.NORMAL_VIEW)==raw,"one mirror rule for both sources");
+        FocusFeedback feedback=new FocusFeedback();feedback.viewPattern(FocusTarget.REVERSED_VIEW);
+        feedback.areas("multi",raw.enabled);feedback.start();feedback.done(FocusFeedback.LOCK,new int[]{4});
+        int[] green=feedback.lockedFrames().get(0);
+        check(green[0]==shown.enabled.get(1)[1]&&green[2]==shown.enabled.get(1)[3],"green frame and target mirror identically");
+    }
+
+    /** CONTRAST / PHASE / UNKNOWN. */
+    private static void sensorTriState()throws Exception{
+        check(new FocusCameraInfo.Lens(null,"15Points").sensor()==FocusCameraInfo.Sensor.PHASE
+            &&new FocusCameraInfo.Lens(null,"AF 19 points").sensor()==FocusCameraInfo.Sensor.PHASE
+            &&new FocusCameraInfo.Lens(null,"other").sensor()==FocusCameraInfo.Sensor.CONTRAST
+            &&new FocusCameraInfo.Lens(null,"Unknown").sensor()==FocusCameraInfo.Sensor.UNKNOWN
+            &&new FocusCameraInfo.Lens(null,null).sensor()==FocusCameraInfo.Sensor.UNKNOWN,"three sensor states");
+        String advertised="multi,center,flex-spot,local,spot,wide";
+        check(FocusControls.areaValues(advertised,FocusCameraInfo.Sensor.UNKNOWN,"wide").equals(Arrays.asList("wide","spot","local")),"unknown + phase area");
+        check(FocusControls.areaValues(advertised,FocusCameraInfo.Sensor.UNKNOWN,"center").equals(Arrays.asList("multi","center","flex-spot")),"unknown + contrast area");
+        check(FocusControls.areaValues(advertised+",zone",FocusCameraInfo.Sensor.UNKNOWN,"zone").equals(Arrays.asList("zone")),"unknown + other area: keep only it");
+        check(FocusControls.areaValues(advertised,FocusCameraInfo.Sensor.UNKNOWN,null).isEmpty(),"unknown + no area: offer nothing");
+        check(FocusControls.areaValues(advertised,FocusCameraInfo.Sensor.CONTRAST,"wide").equals(Arrays.asList("multi","center","flex-spot")),"contrast never offers phase areas");
+        // A lens change (adapter with a phase sensor) refreshes the group.
+        CameraEx ex=new CameraEx(null);
+        ManualExposureTest.Camera camera=new ManualExposureTest.Camera("program-auto");
+        camera.values.put("focus-area-type-values",advertised);camera.values.put("focus-area-type","zone");
+        final List<String> logged=new ArrayList<String>();
+        FocusControls.Log log=new FocusControls.Log(){public void log(String name,String detail){logged.add(name+" "+detail);}};
+        FocusControls controls=new FocusControls(camera,log,new FocusCameraInfo(ex,log),0,4);
+        controls.open(new FocusControls.Memory());
+        check(controls.areas().isEmpty()&&controls.area().equals("zone"),"unknown sensor keeps the camera's own area");
+        ex.sensor="15Points";camera.values.put("focus-area-type","wide");
+        controls.refreshSensor();
+        check(controls.areas().equals(Arrays.asList("wide","spot","local"))&&controls.area().equals("wide"),"lens change refreshes: "+controls.areas());
+        boolean seen=false;for(String l:logged)seen|=l.startsWith("focus_sensor_changed")&&l.contains("sensor=PHASE");
+        check(seen,"sensor change logged");
+        int before=logged.size();controls.refreshSensor();check(logged.size()==before,"no change, no log");
+    }
+
     public static void main(String[] args)throws Exception{
         geometry();
+        multiRange();
+        reversedView();
+        sensorTriState();
         reflectionAndJournal();
         sensorGroups();
         System.out.println("FocusTargetTest passed: geometry, reflection, sensor groups and AF diagnostics");

@@ -344,7 +344,7 @@ final class ViewfinderControls {
         return false;
     }
     private void open(Panel next){
-        if(next==Panel.SETTINGS)buildRows();
+        if(next==Panel.SETTINGS){if(focus!=null)focus.refreshSensor();buildRows();}
         panel=next;isoBefore=exposure.iso();wbBefore=exposure.whiteBalance();
         if(next==Panel.ISO)selected=Math.max(0,exposure.isoValues().indexOf(Integer.valueOf(exposure.iso())));
         else if(next==Panel.WB){

@@ -17,6 +17,12 @@ public final class FocusFeedbackTest {
         f.done(FocusFeedback.LOCK,new int[]{4,5});
         List<int[]> locked=f.lockedFrames();
         check(f.state()==FocusFeedback.State.LOCKED&&locked.size()==1&&locked.get(0)[0]==200&&locked.get(0)[3]==150,"locked frame 4 only");
+        // Flipped monitor (REVERSED_VIEW): the same Sony frame, mirrored once at the HUD boundary.
+        f.viewPattern(FocusTarget.REVERSED_VIEW);
+        locked=f.lockedFrames();
+        check(locked.size()==1&&locked.get(0)[0]==-400&&locked.get(0)[1]==-50&&locked.get(0)[2]==-200&&locked.get(0)[3]==150,"reversed frame mirrored");
+        f.viewPattern(FocusTarget.NORMAL_VIEW);
+        check(f.lockedFrames().get(0)[0]==200,"normal again; the held frame was never mutated");
         f.done(FocusFeedback.CONTINUOUS,null);check(f.state()==FocusFeedback.State.LOCKED&&f.lockedFrames().isEmpty(),"AF-C in focus is green without frames");
         f.done(FocusFeedback.LOCK_WARN,null);check(f.state()==FocusFeedback.State.FAILED,"miss");
         f.done(FocusFeedback.CLEAR,null);check(f.state()==FocusFeedback.State.NONE,"released");

@@ -357,7 +357,9 @@ final class PhotoHud extends View {
         int save=c.save();c.clipRect(f);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(afEditing?3:2);
         p.setColor(0xc0000000);c.drawRect(l-1,t-1,r+1,b+1,p);
-        p.setColor(afEditing?CameraPage.ACCENT:focusState==FOCUS_LOCKED?GREEN:Color.WHITE);
+        // A coverage outline (multi) stays white: Sony's in-focus frames
+        // inside it are the confirmation, drawn by focusConfirmation.
+        p.setColor(afEditing?CameraPage.ACCENT:focusState==FOCUS_LOCKED&&!afTarget.range()?GREEN:Color.WHITE);
         c.drawRect(l,t,r,b,p);
         p.setStyle(Paint.Style.FILL);c.restoreToCount(save);
     }
@@ -368,7 +370,10 @@ final class PhotoHud extends View {
             RectF f=videoFrame(w);
             int save=c.save();c.clipRect(f);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
-            for(int i=0;afTarget==null&&i<focusFrames.size();i++){int[] r=focusFrames.get(i);
+            // Independent of the idle target/range layer: single-target modes
+            // report no frames (FocusFeedback), multi reports them inside
+            // its white outline.
+            for(int i=0;i<focusFrames.size();i++){int[] r=focusFrames.get(i);
                 float l=ViewfinderGeometry.focusCoordinate(f.left,f.width(),r[0]);
                 float t=ViewfinderGeometry.focusCoordinate(f.top,f.height(),r[1]);
                 float rr=ViewfinderGeometry.focusCoordinate(f.left,f.width(),r[2]);
