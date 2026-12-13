@@ -355,13 +355,38 @@ final class PhotoHud extends View {
         float r=ViewfinderGeometry.focusCoordinate(f.left,f.width(),afTarget.right(f.width()));
         float b=ViewfinderGeometry.focusCoordinate(f.top,f.height(),afTarget.bottom(f.height()));
         int save=c.save();c.clipRect(f);
-        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(afEditing?3:2);
-        p.setColor(0xc0000000);c.drawRect(l-1,t-1,r+1,b+1,p);
-        // A coverage outline (multi) stays white: Sony's in-focus frames
-        // inside it are the confirmation, drawn by focusConfirmation.
-        p.setColor(afEditing?CameraPage.ACCENT:focusState==FOCUS_LOCKED&&!afTarget.range()?GREEN:Color.WHITE);
-        c.drawRect(l,t,r,b,p);
+        p.setStyle(Paint.Style.STROKE);
+        if(afTarget.range()){
+            // Multi's coverage: four thin corner marks like Sony's own AF
+            // area, so the scene inside stays clear. It stays white: Sony's
+            // in-focus frames inside it are the confirmation, drawn by
+            // focusConfirmation.
+            float a=rangeCornerArm(r-l,b-t);
+            float[] q=rangeCorners;
+            corner(q,0,l,t,a,a);corner(q,8,r,t,-a,a);corner(q,16,l,b,a,-a);corner(q,24,r,b,-a,-a);
+            p.setStrokeCap(Paint.Cap.SQUARE);
+            p.setStrokeWidth(4);p.setColor(0x90000000);c.drawLines(q,p);
+            p.setStrokeWidth(2);p.setColor(afEditing?CameraPage.ACCENT:Color.WHITE);c.drawLines(q,p);
+            p.setStrokeCap(Paint.Cap.BUTT);
+        }else{
+            p.setStrokeWidth(afEditing?3:2);
+            p.setColor(0xc0000000);c.drawRect(l-1,t-1,r+1,b+1,p);
+            p.setColor(afEditing?CameraPage.ACCENT:focusState==FOCUS_LOCKED?GREEN:Color.WHITE);
+            c.drawRect(l,t,r,b,p);
+        }
         p.setStyle(Paint.Style.FILL);c.restoreToCount(save);
+    }
+    private final float[] rangeCorners=new float[32];
+    /** Corner mark length: 15% of the shorter side, 6 to 24 px, never more
+     * than half a side so opposite marks do not meet. */
+    static float rangeCornerArm(float width,float height){
+        float side=Math.min(Math.abs(width),Math.abs(height));
+        return Math.min(side/2,Math.max(6,Math.min(24,side*.15f)));
+    }
+    /** One L: a horizontal and a vertical arm from (x,y), dx/dy pointing inward. */
+    private static void corner(float[] q,int i,float x,float y,float dx,float dy){
+        q[i]=x;q[i+1]=y;q[i+2]=x+dx;q[i+3]=y;
+        q[i+4]=x;q[i+5]=y;q[i+6]=x;q[i+7]=y+dy;
     }
     /** Sony-style confirmation: green frames where the camera focused and a
      * green dot at the lower left; a miss says so in the same place. */
