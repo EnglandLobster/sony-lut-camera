@@ -224,6 +224,30 @@ public final class FocusTargetTest {
         sensorTriState();
         reflectionAndJournal();
         sensorGroups();
+        zoneAreas();
         System.out.println("FocusTargetTest passed: geometry, reflection, sensor groups and AF diagnostics");
+    }
+
+    /** beta.6 "区 disappeared": the old 区 was "local", the LA-EA phase
+     * sensor's Local point, refused with E-mount optics. Real zone values
+     * (semi-multi / semiwide) join their sensor group when advertised. */
+    private static void zoneAreas()throws Exception{
+        String logged="multi,center,flex-spot,local,spot,wide";
+        check(FocusControls.areaValues(logged,FocusCameraInfo.Sensor.CONTRAST,"multi").equals(Arrays.asList("multi","center","flex-spot")),"logged bodies: no 区 to offer");
+        check(FocusControls.areaValues(logged+",semi-multi,semiwide",FocusCameraInfo.Sensor.CONTRAST,"multi").equals(Arrays.asList("multi","semi-multi","center","flex-spot")),"semi-multi is the imager's 区");
+        check(FocusControls.areaValues(logged+",semi-multi,semiwide",FocusCameraInfo.Sensor.PHASE,"wide").equals(Arrays.asList("wide","semiwide","spot","local")),"semiwide is the phase sensor's 区");
+        check(FocusControls.areaValues(logged+",semi-multi",FocusCameraInfo.Sensor.UNKNOWN,"semi-multi").equals(Arrays.asList("multi","semi-multi","center","flex-spot")),"unknown sensor in 区 resolves to the imager group");
+        check("局部".equals(FocusControls.areaLabel("local"))&&"区".equals(FocusControls.areaLabel("semi-multi"))&&"区".equals(FocusControls.areaLabel("semiwide")),"labels");
+        check(FocusTarget.resolve("semi-multi",0,0,null,null,null)==null,"no made-up idle frame for 区");
+        // A refused 区 leaves the list and the session follows the camera's real area.
+        ManualExposureTest.Camera camera=new ManualExposureTest.Camera("program-auto");
+        camera.values.put("focus-area-type-values",logged+",semi-multi");camera.values.put("focus-area-type","center");
+        camera.rejectAreas.add("semi-multi");
+        FocusControls controls=new FocusControls(camera,null,new FocusCameraInfo(new CameraEx("other"),null),0,4);
+        controls.open(new FocusControls.Memory());
+        camera.values.put("focus-area-type","multi"); // the refused write moved the body
+        String error=null;try{controls.setArea("semi-multi");}catch(java.io.IOException e){error=e.getMessage();}
+        check(error!=null&&error.contains("「区」")&&!controls.areas().contains("semi-multi")&&controls.area().equals("multi"),"refused 区 dropped, area follows camera: "+controls.area()+" "+controls.areas());
+        controls.setArea("center");check(camera.values.get("focus-area-type").equals("center"),"other areas still work");
     }
 }

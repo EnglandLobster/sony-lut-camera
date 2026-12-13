@@ -344,7 +344,8 @@ public final class ViewfinderControlsTest {
         ManualExposure exposure=new ManualExposure(cam,null);exposure.open(new ManualExposure.Memory(),true);
         FocusControls focus=new FocusControls(cam,null);focus.open(new FocusControls.Memory());
         check(focus.areas().equals(Arrays.asList("multi","center","flex-spot")),"independent-sensor areas hidden: "+focus.areas());
-        check(FocusControls.areaLabel("local").equals("区"),"local is the zone area");
+        check(FocusControls.areaLabel("local").equals("局部")&&FocusControls.areaLabel("semi-multi").equals("区")
+            &&FocusControls.areaLabel("semiwide").equals("区"),"local is the phase sensor's Local point; semi-multi/semiwide are 区");
         Host host=new Host();
         ViewfinderControls v=new ViewfinderControls(exposure,focus,two,true,host);host.controls=v;
         v.rotate(D1,1);check(cam.values.get("aperture").equals("630"),"top dial aperture in M");
