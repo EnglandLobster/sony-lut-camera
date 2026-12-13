@@ -77,8 +77,18 @@ final class FocusControls {
         if(csv!=null)for(String v:csv.split(",")){v=v.trim();if(v.length()>0&&!out.contains(v))out.add(v);}
         return out;
     }
-    private static final List<String> PHASE_AREAS=java.util.Arrays.asList("wide","spot","local");
-    private static final List<String> CONTRAST_AREAS=java.util.Arrays.asList("multi","center");
+    /** Sony Picture Effect+ FocusAreaController groups, with the firmware's
+     * zone values: the image sensor (contrast / on-sensor phase) offers
+     * multi, semi-multi (区 Zone), center and flexible spots; a separate phase
+     * sensor (LA-EA2/EA4 adapter, 15/19 points) offers wide, semiwide (区),
+     * spot and local. "local" is that sensor's 局部 (Local) point, not 区:
+     * every body with E-mount optics in the NAS logs refused it (A7, A7 II,
+     * A7R II, A7S II; A6300 2026-11-13). libcamera of all 20 firmwares knows
+     * semi-multi/semiwide and none knows "zone"; no logged body advertised
+     * either in focus-area-type-values, so 区 is offered only where the camera
+     * lists it. */
+    private static final List<String> PHASE_AREAS=java.util.Arrays.asList("wide","semiwide","spot","local");
+    private static final List<String> CONTRAST_AREAS=java.util.Arrays.asList("multi","semi-multi","center");
     /** UNKNOWN keeps the camera's current area and resolves to its group;
      * an area of neither group stays the only choice, so the row cannot
      * send an area this lens may not support. */
@@ -102,7 +112,7 @@ final class FocusControls {
     }
     private static List<String> areaValues(String csv,boolean independentSensor){
         List<String> advertised=values(csv),out=new ArrayList<String>();
-        String[] members=independentSensor?new String[]{"wide","spot","local"}:new String[]{"multi","center"};
+        List<String> members=independentSensor?PHASE_AREAS:CONTRAST_AREAS;
         for(String value:members)if(advertised.contains(value))out.add(value);
         if(!independentSensor)for(String value:advertised)if(FocusTarget.flexible(value))out.add(value);
         return out;
@@ -234,7 +244,15 @@ final class FocusControls {
                 throw new IOException("对焦区域已切换，对焦点未更新");
             }
             if(!value.equals(area))areas.remove(value);
-            log("focus_area_rejected",value+" "+root(e)+" areas="+areas);
+            // A refused write can still move the camera (NEX-6: wide refused,
+            // readback multi from local): follow what it holds, so the row,
+            // the idle target and the exit restore describe the real area.
+            if(actual!=null&&!actual.equals(value)&&!actual.equals(area)){
+                area=actual;notified=null;
+                if(!areas.contains(actual))areas.add(0,actual);
+                refreshTarget();
+            }
+            log("focus_area_rejected",value+" "+root(e)+" areas="+areas+" now="+actual);
             throw new IOException("相机不接受对焦区域「"+areaLabel(value)+"」，已从列表移除");
         }
     }
@@ -334,7 +352,8 @@ final class FocusControls {
     static String areaLabel(String value){
         if(value==null)return "--";
         if(value.equals("multi")||value.equals("wide"))return "广域";
-        if(value.equals("zone")||value.equals("local"))return "区";
+        if(value.equals("semi-multi")||value.equals("semiwide")||value.equals("zone"))return "区";
+        if(value.equals("local"))return "局部";
         if(FocusTarget.centered(value))return "中间";
         if(value.equals(FLEX))return "自由点";
         if(value.equals("flex-spot-s"))return "自由点 S";
