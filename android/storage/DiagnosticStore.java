@@ -21,7 +21,10 @@ final class DiagnosticStore implements Closeable {
         // Capture milestones: a process that dies mid-shot (momo A6000, whole
         // camera reboot) loses the 1 s buffer. These few lines per shot reach
         // SD synchronously (a few ms each) and bound where it died.
-        "prescale_done","lut_begin","lut_native_stage","lut_done","store_begin","store_accepted"));
+        "prescale_done","lut_begin","lut_native_stage","lut_done","store_begin","store_accepted",
+        // After a queued store: the filter-output quiet period and the first
+        // camera call (beta.7 A6000 died before the review that follows it).
+        "store_quiesce_begin","store_quiesced","preview_stop_begin","preview_stop_done"));
     /** Events written to the card immediately instead of after the 1 s batch. */
     static boolean durable(String event){return DURABLE.contains(event);}
     private final File directory;
