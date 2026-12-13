@@ -1,11 +1,11 @@
 # LUT Camera 新手安装与使用教程
 
-**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.2** 和测试版 **v0.12.3-beta.7**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
+**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.2** 和测试版 **v0.12.3-beta.8**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
 
 > **[直接下载 LUT Camera v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)**
 > [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
 
-测试版 [v0.12.3-beta.7](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.7) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.7/SonyLutCamera-v0.12.3-beta.7.apk)。修复取景时关机卡住与「＋原片」小尺寸保存卡住，改进曝光拨轮和对焦显示。
+测试版 [v0.12.3-beta.8](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.8) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.8/SonyLutCamera-v0.12.3-beta.8.apk)。修复 M／S 小尺寸或裁切画幅时，连续拍摄偶尔退出或重启的问题。
 
 **操作路线：准备 APK 和安装工具 → 相机设为 MTP → 连接电脑 → 选择本地 APK 安装 → 相机里打开 LUT Camera。**
 
@@ -258,6 +258,8 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 [提交问题](https://github.com/EnglandLobster/sony-lut-camera/issues) 时不要附 Wi-Fi 密码、未经许可的 LUT 或私人原片；可先提供文字和脱敏日志。
 
 ## 版本动态
+
+**v0.12.3-beta.8** 修复 M／S 小尺寸或裁切画幅时，连续拍摄偶尔退出或重启的问题。 等成片写入存储卡后再切换回看。若问题仍出现，可导出 `REPORT.ZIP` 帮助定位。包含 beta.1–beta.7，可从 v0.12.2 或本系列较早测试版直接覆盖升级。
 
 **v0.12.3-beta.7** 修复取景时直接关机偶尔卡住、镜头不回缩，以及「＋原片」在 M／S 或 16:9 下保存卡住的问题。沿用进 App 前在原生相机改过的曝光参数，识别实体光圈环接管光圈后自动调整拨轮功能。更新广域四角标、翻转屏对焦框和「区／局部」选项，修复老卡首次升级误报。包含 beta.1–beta.6，可从 v0.12.2 或本系列较早测试版直接覆盖升级。
 

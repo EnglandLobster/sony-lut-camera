@@ -1,3 +1,17 @@
+# v0.12.3-beta.8 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.8/SonyLutCamera-v0.12.3-beta.8.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.8) · [安装教程](USER_GUIDE.md)
+
+code151。最新正式版为 v0.12.2。
+
+- **修复 M／S 小尺寸与裁切画幅连续拍摄偶尔退出或重启。** 保存缩放或裁切后的成片时，先等照片写入存储卡，再切换回看并放行下一张，避免写入和停止取景重叠。全尺寸 L 档（未裁切）、「＋原片」和「＋RAW」沿用原有保存流程。
+- **补充保存与取景切换日志。** 如果老机型在小尺寸连续拍摄时仍遇异常，导出 `REPORT.ZIP` 即可帮助判断问题出在等待写入还是停止取景。
+- 包含 beta.1–beta.7 的全部更新，可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
+
+本版真机验证待用户试用反馈。
+
+## 历史发行记录
+
 # v0.12.3-beta.7 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.7/SonyLutCamera-v0.12.3-beta.7.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.7) · [安装教程](USER_GUIDE.md)
@@ -10,8 +24,6 @@ code150。最新正式版为 v0.12.2。
 - 包含 beta.1–beta.6 的全部更新。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
 
 本版真机验证待用户试用反馈。
-
-## 历史发行记录
 
 # v0.12.3-beta.6 测试包
 
