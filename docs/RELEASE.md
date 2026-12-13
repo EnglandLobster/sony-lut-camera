@@ -1,3 +1,18 @@
+# v0.12.3-beta.7 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.7/SonyLutCamera-v0.12.3-beta.7.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.7) · [安装教程](USER_GUIDE.md)
+
+code150。最新正式版为 v0.12.2。
+
+- **修复关机死机与「＋原片」小尺寸卡死。** 修复取景时拨电源开关关机偶尔卡住、镜头不回缩的问题，按 `MENU` 仍可快速返回 LUT 库。开启「＋原片」并使用 M／S 尺寸或 16:9 裁切时，原片和成片都按所选规格保存，修复卡在保存、无法出图的问题。
+- **沿用相机曝光设置，适配实体光圈环。** 进 App 前在原生相机改过的 ISO、白平衡、光圈和快门会直接沿用。识别到光圈由镜头控制（如 RX1R II 或带光圈环的 FE 镜头）后，M 档拨轮调快门，A 档调曝光补偿。
+- **改进对焦显示和老卡兼容。** 关闭人脸检测后，「广域」显示索尼风格的四角标，开启后自动隐藏。修复翻转屏对焦框错位、自由点单轴移动的判定和「区／局部」选项显示。老卡首次升级时不再误报「存储卡已更换或格式化」。应用自动记录更多保存和快门细节，便于排查个别老机型小尺寸连续拍摄退出、半按对焦等问题。
+- 包含 beta.1–beta.6 的全部更新。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
+
+本版真机验证待用户试用反馈。
+
+## 历史发行记录
+
 # v0.12.3-beta.6 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.6/SonyLutCamera-v0.12.3-beta.6.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.6) · [安装教程](USER_GUIDE.md)
@@ -10,8 +25,6 @@ code149。最新正式版为 v0.12.2。
 - 包含 beta.1–beta.5 的全部更新。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留导入的 LUT 和照片。
 
 机主已在 A7R II 试用功能分支 `700c2cea` 并批准发布。
-
-## 历史发行记录
 
 # v0.12.3-beta.5 测试包
 

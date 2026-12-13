@@ -14,7 +14,7 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.3-beta.6](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.6) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.6/SonyLutCamera-v0.12.3-beta.6.apk)。原色取景，半按直接对焦，对焦框和曝光补偿更好用。
+测试版 [v0.12.3-beta.7](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.7) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.7/SonyLutCamera-v0.12.3-beta.7.apk)。修复取景时关机卡住与「＋原片」小尺寸保存卡住，改进曝光拨轮和对焦显示。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -130,6 +130,13 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3-beta.7**（预发行测试版）
+
+- **修复关机死机与「＋原片」小尺寸卡死。** 修复取景时拨电源开关关机偶尔卡住、镜头不回缩的问题，按 `MENU` 仍可快速返回 LUT 库。开启「＋原片」并使用 M／S 尺寸或 16:9 裁切时，原片和成片都按所选规格保存，修复卡在保存、无法出图的问题。
+- **沿用相机曝光设置，适配实体光圈环。** 进 App 前在原生相机改过的 ISO、白平衡、光圈和快门会直接沿用。识别到光圈由镜头控制（如 RX1R II 或带光圈环的 FE 镜头）后，M 档拨轮调快门，A 档调曝光补偿。
+- **改进对焦显示和老卡兼容。** 关闭人脸检测后，「广域」显示索尼风格的四角标，开启后自动隐藏。修复翻转屏对焦框错位、自由点单轴移动的判定和「区／局部」选项显示。老卡首次升级时不再误报「存储卡已更换或格式化」。应用自动记录更多保存和快门细节，便于排查个别老机型小尺寸连续拍摄退出、半按对焦等问题。
+- 包含 beta.1–beta.6 的全部更新。可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
 
 **v0.12.3-beta.6**（预发行测试版）
 
