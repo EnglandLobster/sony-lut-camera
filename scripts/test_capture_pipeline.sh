@@ -10,10 +10,12 @@ python3 scripts/stage_capture_maps.py out/capture-pipeline/assets
     android/capture/PhotoFiles.java android/capture/PhotoIndex.java android/capture/ArwFile.java android/capture/CaptureStoreCompletion.java android/capture/CaptureIndexQueries.java android/capture/CaptureRecoveryFence.java \
     android/capture/CaptureStoreEvents.java android/capture/ShutterConfirmation.java android/capture/DirectShutter.java android/capture/ShutterAckWait.java android-tests/DirectShutterTest.java android-tests/ShutterAckWaitTest.java android-tests/CaptureReceiptPipelineTest.java \
     android-tests/JpegTailTest.java android-tests/ShutterConfirmationTest.java \
+    android/capture/FilterStoreQuiesce.java android-tests/FilterStoreQuiesceTest.java \
     android-tests/CapturePipelineTest.java android-tests/CaptureMemoryMapTest.java android-tests/CaptureStoreRpcTest.java android-tests/IndexedStoreTest.java android-tests/CapturePairCompletionTest.java \
     android-tests/LegacyDcfPredictionTest.java android-tests/PhotoFilesTest.java android-tests/CaptureJpegQualityTest.java
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.lutcamera.CaptureJpegQualityTest
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.lutcamera.CapturePipelineTest
+"$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.lutcamera.FilterStoreQuiesceTest
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.lutcamera.CaptureStoreRpcTest
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.lutcamera.IndexedStoreTest
 "$java_home/bin/java" -Xmx24m -cp out/capture-pipeline/classes io.github.englandlobster.lutcamera.CapturePairCompletionTest
