@@ -51,9 +51,13 @@ public final class CapturePrescaleTest {
             return "out_format=0 out_canvas=" + expected + " out_target=" + expected + "+0+0 out_mem=100";
         }
 
+        /** An injected failure leaves the image owned (not released). */
         public boolean releaseImage(Object image) {
+            if (image == developed && "release_source".equals(failure)) return false;
+            if (image != developed && "release_scaled".equals(failure) && !((Image) image).size.same(developed.size)
+                    && outputs.indexOf(image) == 0 && outputs.size() > 1) return false;
             check(++((Image) image).releases == 1, "double image release");
-            return image != developed || !"release_source".equals(failure);
+            return true;
         }
 
         void checkSlots(int expected) {
@@ -133,12 +137,12 @@ public final class CapturePrescaleTest {
     }
 
     private static void skipped(CaptureGeometry source, CaptureGeometry target, CaptureGeometry nativeTier,
-                                boolean raw, boolean keepOriginal, String reason) {
+                                boolean raw, String reason) {
         Camera camera = new Camera(source);
         Image developed = camera.developed;
-        CapturePrescale.Result result = CapturePrescale.apply(camera, developed, source, target, nativeTier, raw, keepOriginal);
+        CapturePrescale.Result result = CapturePrescale.apply(camera, developed, source, target, nativeTier, raw);
         check(result.image == developed && result.size.same(source), "unchanged " + reason);
-        check(!result.sourceConsumed && result.keepOrReleaseSource(camera, developed, keepOriginal) == null, "shared source");
+        check(!result.sourceConsumed, "shared source");
         check(camera.filters.isEmpty() && camera.clockReads == 0 && developed.releases == 0, "no filter work");
         check(camera.event.equals("prescale_skipped") && camera.detail.contains("reason=" + reason), reason);
         camera.checkSlots(1);
@@ -148,19 +152,13 @@ public final class CapturePrescaleTest {
 
     private static void transformed(CaptureGeometry source, CaptureGeometry target, CaptureGeometry nativeTier,
                                     boolean scale, boolean crop, int left, int top) {
-        transformed(source, target, nativeTier, scale, crop, left, top, false);
-    }
-
-    private static void transformed(CaptureGeometry source, CaptureGeometry target, CaptureGeometry nativeTier,
-                                    boolean scale, boolean crop, int left, int top, boolean keepOriginal) {
         Camera camera = new Camera(source);
         Image developed = camera.developed;
-        CapturePrescale.Result result = CapturePrescale.apply(camera, developed, source, target, nativeTier, false, keepOriginal);
+        CapturePrescale.Result result = CapturePrescale.apply(camera, developed, source, target, nativeTier, false);
         Image graded = (Image) result.image;
         check(graded != developed && graded.size.same(target) && result.size.same(target), "exact LUT/store target");
-        boolean twoStages = scale && crop;
-        check(result.sourceConsumed == twoStages && developed.releases == (twoStages ? 1 : 0)
-            && graded.releases == 0, "developed ownership and live result");
+        check(result.sourceConsumed && developed.releases == 1 && graded.releases == 0,
+            "developed released inside apply; one live result");
         check(camera.filters.size() == (scale && crop ? 2 : 1), "exact filter count");
         Image cropInput = developed;
         if (scale) {
@@ -180,11 +178,8 @@ public final class CapturePrescaleTest {
             && camera.detail.contains("jpeg=" + target), "actual output and JPEG size logged");
         check(camera.detail.contains("scale_ms=" + (scale ? 1 : 0)) && camera.detail.contains("crop_ms=" + (crop ? 1 : 0)),
             "both execution times logged");
-        Object original = result.keepOrReleaseSource(camera, developed, keepOriginal);
-        check(original == (keepOriginal ? developed : null), "caller retains an original only for paired single-stage");
-        check(developed.releases == (keepOriginal ? 0 : 1), "caller releases developed exactly once");
-        camera.checkSlots(keepOriginal ? 2 : 1);
-        if (original != null) camera.releaseImage(original);
+        check(camera.detail.contains("single_slot=true"), "single slot logged");
+        camera.checkSlots(1);
         camera.releaseImage(graded);
         camera.checkSlots(0);
         check(camera.peakLive == 2, "filters reached exactly two live slots");
@@ -194,43 +189,98 @@ public final class CapturePrescaleTest {
         Camera camera = new Camera();
         camera.failure = fault;
         camera.failCrop = crop;
-        CapturePrescale.Result result = CapturePrescale.apply(camera, camera.developed, FULL, target, nativeTier, false, false);
+        CapturePrescale.Result result = CapturePrescale.apply(camera, camera.developed, FULL, target, nativeTier, false);
         boolean releaseFailed = fault.equals("release_source");
-        boolean useScaled = releaseFailed || crop && !nativeTier.same(FULL);
+        // A developed image that could not be released stays the shot's only
+        // image: the scaled output is dropped instead, never two live slots.
+        boolean useScaled = !releaseFailed && crop && !nativeTier.same(FULL);
         CaptureGeometry fallbackSize = useScaled ? nativeTier : FULL;
         Image fallback = useScaled ? camera.filters.get(0).output : camera.developed;
         check(result.image == fallback && result.size.same(fallbackSize) && fallback.releases == 0,
             "grade and save the last validated buffer after " + fault);
         check(result.sourceConsumed == useScaled && camera.developed.releases == (useScaled ? 1 : 0), "fallback ownership");
         String stage = releaseFailed ? "release_source:" : crop ? "crop:" : "scale:";
+        check(camera.detail.contains("source_consumed=" + useScaled), "fallback ownership logged");
         check(camera.event.equals("prescale_fallback") && camera.detail.contains("reason=" + stage)
             && camera.detail.contains("dst=" + fallbackSize) && camera.detail.contains("jpeg=" + target), "fallback diagnostic");
         boolean executed = !releaseFailed && !fault.equals("missing") && !fault.equals("create") && !fault.equals("unsupported")
             && !fault.equals("configure") && !fault.equals("source");
-        boolean scaled = useScaled || !crop && executed;
+        boolean scaled = releaseFailed || useScaled || !crop && executed;
         check(camera.detail.contains("scale_ms=" + (scaled ? 1 : 0))
             && camera.detail.contains("crop_ms=" + (crop && executed ? 1 : 0)), "fallback timings include failed execute");
         if (releaseFailed) check(camera.filters.size() == 1, "unconfirmed release prevented opening crop");
         for (Camera.FakeFilter filter : camera.filters) check(filter.releases == 1, "released filter on " + fault);
         for (Image output : camera.outputs) if (output != fallback) check(output.releases == 1, "released output on " + fault);
-        check(result.keepOrReleaseSource(camera, camera.developed, false) == null, "fallback has no separate original");
         camera.checkSlots(1);
+        camera.failure = null;
         camera.releaseImage(fallback);
         camera.checkSlots(0);
     }
 
+    /** Two stages: the crop succeeded but the scaled intermediate could not
+     * be released. Keep that intermediate, drop the crop output: one slot. */
+    private static void releaseScaledFails() {
+        Camera camera = new Camera();
+        camera.failure = "release_scaled";
+        CapturePrescale.Result result = CapturePrescale.apply(camera, camera.developed, FULL, S_WIDE, S, false);
+        Image scaled = camera.outputs.get(0), cropped = camera.outputs.get(1);
+        check(result.image == scaled && result.size.same(S) && result.sourceConsumed, "scaled intermediate kept");
+        check(cropped.releases == 1 && camera.developed.releases == 1 && scaled.releases == 0, "crop output dropped");
+        check(camera.detail.contains("reason=release_scaled:"), "release failure logged");
+        camera.checkSlots(1);
+        camera.failure = null;
+        camera.releaseImage(scaled);
+        camera.checkSlots(0);
+    }
+
+    /** Crop only (L 16:9): the developed source could not be released after
+     * the crop; the developed image stays the only slot. */
+    private static void cropOnlyReleaseFails() {
+        Camera camera = new Camera();
+        camera.failure = "release_source";
+        CapturePrescale.Result result = CapturePrescale.apply(camera, camera.developed, FULL, WIDE, FULL, false);
+        check(result.image == camera.developed && result.size.same(FULL) && !result.sourceConsumed, "developed kept");
+        check(camera.outputs.get(0).releases == 1, "crop output dropped");
+        camera.checkSlots(1);
+        camera.failure = null;
+        camera.releaseImage(camera.developed);
+        camera.checkSlots(0);
+    }
+
+    /**
+     * One "+原片" shot as PreJpegProbeActivity.process runs it: prescale, the
+     * original stored from the result with release_source=false, graded in
+     * place, then stored with release_source=true. Each store must find a
+     * free Sony slot (one live image) and expect the buffer's own size.
+     */
+    private static void pairedShot(CaptureGeometry target, CaptureGeometry nativeTier, String label, String fault) {
+        Camera camera = new Camera();
+        camera.failure = fault;
+        CapturePrescale.Result result = CapturePrescale.apply(camera, camera.developed, FULL, target, nativeTier, false);
+        Image image = (Image) result.image;
+        camera.checkSlots(1);
+        check(image.releases == 0, label + ": live buffer for both stores");
+        // Original store, release_source=false: expected SOF is the buffer size.
+        CaptureGeometry originalGeometry = result.size;
+        check(originalGeometry.same(image.size), label + ": original verified against the stored buffer");
+        if (fault == null) check(image.size.same(target), label + ": original has the requested size");
+        camera.checkSlots(1);
+        // Graded in place, then the final store hands the slot to Sony.
+        camera.failure = null;
+        if (image == camera.developed && camera.developed.releases == 0) camera.releaseImage(image);
+        else if (image != camera.developed) camera.releaseImage(image);
+        camera.checkSlots(0);
+        check(camera.peakLive <= 2, label + ": never more than one extra slot");
+    }
+
     public static void main(String[] args) {
-        skipped(FULL, FULL, null, false, false, "already_target");
-        skipped(M, M, null, false, false, "already_target");
-        skipped(S, M, null, false, false, "no_same_aspect_scale");
-        skipped(FULL, null, null, false, false, "no_same_aspect_scale");
-        skipped(FULL, M_WIDE, M, true, false, "raw_store");
-        skipped(FULL, M_WIDE, null, false, false, "no_same_aspect_scale");
-        skipped(FULL, M_WIDE, S, false, false, "no_same_aspect_scale");
-        skipped(FULL, M_WIDE, M, false, true, "original_holds_slot");
-        skipped(FULL, S_WIDE, S, false, true, "original_holds_slot");
-        skipped(FULL, M_FOUR_THREE, M, false, true, "original_holds_slot");
-        skipped(FULL, M_SQUARE, M, false, true, "original_holds_slot");
+        skipped(FULL, FULL, null, false, "already_target");
+        skipped(M, M, null, false, "already_target");
+        skipped(S, M, null, false, "no_same_aspect_scale");
+        skipped(FULL, null, null, false, "no_same_aspect_scale");
+        skipped(FULL, M_WIDE, M, true, "raw_store");
+        skipped(FULL, M_WIDE, null, false, "no_same_aspect_scale");
+        skipped(FULL, M_WIDE, S, false, "no_same_aspect_scale");
 
         transformed(FULL, M, null, true, false, 0, 0);
         transformed(FULL, S, null, true, false, 0, 0);
@@ -240,9 +290,6 @@ public final class CapturePrescaleTest {
         transformed(FULL, S_WIDE, S, true, true, 0, 208);
         transformed(FULL, M_FOUR_THREE, M, true, true, 288, 0);
         transformed(FULL, M_SQUARE, M, true, true, 860, 0);
-        transformed(FULL, M, null, true, false, 0, 0, true);
-        transformed(FULL, S, null, true, false, 0, 0, true);
-        transformed(FULL, WIDE, FULL, false, true, 0, 416, true);
         transformed(FULL, new CaptureGeometry(7072,5304), FULL, false, true, 440, 0);
         transformed(FULL, new CaptureGeometry(5304,5304), FULL, false, true, 1324, 0);
         // Some native tiers and JPEG targets are independently rounded by Sony.
@@ -261,6 +308,22 @@ public final class CapturePrescaleTest {
         fallback("unsupported", true, M_SQUARE, M);
         fallback("execute_false", true, WIDE, FULL);
         fallback("release_source", true, M_WIDE, M);
-        System.out.println("PASS two-slot prescale, exact aligned crops, original preservation and validated-buffer fallback");
+        fallback("release_source", false, M_WIDE, M);
+        releaseScaledFails();
+        cropOnlyReleaseFails();
+        // "+原片" x {L, M, S} x {3:2, 16:9}, A7R II / RX1R II 42 MP tiers.
+        pairedShot(FULL, null, "L 3:2", null);
+        pairedShot(WIDE, FULL, "L 16:9", null);
+        pairedShot(M, null, "M 3:2", null);
+        pairedShot(M_WIDE, M, "M 16:9", null);
+        pairedShot(S, null, "S 3:2", null);
+        pairedShot(S_WIDE, S, "S 16:9", null);
+        for (String fault : new String[]{"release_source", "release_scaled"}) {
+            pairedShot(S, null, "S 3:2 " + fault, fault);
+            pairedShot(S_WIDE, S, "S 16:9 " + fault, fault);
+            pairedShot(M_WIDE, M, "M 16:9 " + fault, fault);
+            pairedShot(WIDE, FULL, "L 16:9 " + fault, fault);
+        }
+        System.out.println("PASS single-slot prescale, exact aligned crops, +原片 from the scaled buffer and validated-buffer fallback");
     }
 }

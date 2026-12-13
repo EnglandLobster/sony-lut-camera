@@ -26,20 +26,14 @@ final class CapturePrescale {
     static final class Result {
         final Object image;
         final CaptureGeometry size;
+        /** True when apply released the developed source: the result is the
+         * only Sony image slot this shot still holds. */
         final boolean sourceConsumed;
 
         Result(Object image, CaptureGeometry size, boolean sourceConsumed) {
             this.image = image;
             this.size = size;
             this.sourceConsumed = sourceConsumed;
-        }
-
-        /** Return a separate original for saving, or release the superseded source. */
-        Object keepOrReleaseSource(Camera camera, Object source, boolean keepOriginal) {
-            if (sourceConsumed || image == source) return null;
-            if (keepOriginal) return source;
-            camera.releaseImage(source);
-            return null;
         }
     }
 
@@ -73,9 +67,22 @@ final class CapturePrescale {
         return null;
     }
 
-    /** A different result is independently owned. Two stages consume the developed image. */
+    /**
+     * Scale (and crop) the developed image, holding at most one extra Sony
+     * slot at a time. A successful stage releases its input before the next
+     * stage or any store, so "+原片" saves the original from the same scaled
+     * buffer before grading it in place (RX1R II beta.6: keeping the developed
+     * original next to the scaled image left no slot for storeImage, which
+     * never returned). Sony encodes the buffer it is given (A7R II
+     * m-3x2.TXT), so skipping the prescale would save full-size files.
+     *
+     * Ownership: the returned image is owned by the caller. When it differs
+     * from the input, the input was released here; when release fails the
+     * input is kept and the stage output is released instead, so the caller
+     * never holds two slots and never sees a released image.
+     */
     static Result apply(Camera camera, Object image, CaptureGeometry source, CaptureGeometry target,
-                        CaptureGeometry nativeTier, boolean savesRaw, boolean keepOriginal) {
+                        CaptureGeometry nativeTier, boolean savesRaw) {
         Result fallback = new Result(image, source, false);
         CaptureGeometry scaleSize = scaleSize(source, target, nativeTier);
         if (savesRaw || scaleSize == null || target.same(source)) {
@@ -86,42 +93,49 @@ final class CapturePrescale {
 
         Step scale = scaleSize.same(source) ? null : new Step(false, source, scaleSize);
         Step crop = target.same(scaleSize) ? null : new Step(true, scaleSize, target);
-        if (scale != null && crop != null && keepOriginal) {
-            camera.event("prescale_skipped", "reason=original_holds_slot src=" + source + " dst=" + target);
-            return fallback;
-        }
 
         Object accepted = null;
         long start = camera.now();
         String stage = "scale";
         try {
-            if (scale != null) execute(camera, scale, image);
+            if (scale != null) {
+                execute(camera, scale, image);
+                // Sony needs a free slot even to attempt the crop, and the
+                // store needs one too. Only a successful release hands the
+                // shot over to the validated scale output.
+                stage = "release_source";
+                if (!camera.releaseImage(image)) throw new IOException("developed release failed");
+                fallback = new Result(scale.output, scaleSize, true);
+                image = null;
+            }
             if (crop != null) {
-                if (scale != null) {
-                    // Sony needs a free slot even to attempt the crop. The
-                    // validated scale output now provides the recovery image.
-                    fallback = new Result(scale.output, scaleSize, true);
-                    stage = "release_source";
-                    if (!camera.releaseImage(image)) throw new IOException("developed release failed");
-                    image = null;
-                }
                 stage = "crop";
                 execute(camera, crop, fallback.image);
+                if (scale != null) {
+                    stage = "release_scaled";
+                    if (!camera.releaseImage(scale.output)) throw new IOException("scaled release failed");
+                    scale.output = null;
+                } else {
+                    stage = "release_source";
+                    if (!camera.releaseImage(fallback.image)) throw new IOException("developed release failed");
+                }
             }
             Step last = crop == null ? scale : crop;
-            Result result = new Result(last.output, target, fallback.sourceConsumed);
+            Result result = new Result(last.output, target, true);
             camera.event("prescale_done", "src=" + source + " dst=" + target + " jpeg=" + target
-                + timings(camera, start, scale, crop) + " " + last.info);
+                + timings(camera, start, scale, crop) + " " + last.info + " single_slot=true");
             accepted = result.image;
             return result;
         } catch (Exception | LinkageError | OutOfMemoryError error) {
             Throwable cause = error instanceof InvocationTargetException && error.getCause() != null
                 ? error.getCause() : error;
             camera.event("prescale_fallback", "reason=" + stage + ":" + cause + " src=" + source
-                + " dst=" + fallback.size + " jpeg=" + target + timings(camera, start, scale, crop));
+                + " dst=" + fallback.size + " jpeg=" + target + timings(camera, start, scale, crop)
+                + " source_consumed=" + fallback.sourceConsumed);
             accepted = fallback.image;
             return fallback;
         } finally {
+            // Every stage output not handed to the caller is released exactly once.
             if (crop != null && crop.output != null && crop.output != accepted) camera.releaseImage(crop.output);
             if (scale != null && scale.output != null && scale.output != accepted) camera.releaseImage(scale.output);
         }

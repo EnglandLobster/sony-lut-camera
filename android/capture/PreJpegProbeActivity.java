@@ -1154,7 +1154,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void recoverySnapshot(String reason){
         if(recoveryFence==null)return;
         StringBuilder detail=new StringBuilder("reason=").append(reason).append(" uptime_ms=").append(SystemClock.elapsedRealtime())
-            .append(" stage=").append(storeCallStage).append(" shot=").append(gate.shot()).append(" state=").append(gate.state()).append(" rpc_active=").append(storeRpcActive)
+            .append(" stage=").append(storeCallStage)
+            .append(" wait=").append(storeRpcActive?"native_store_not_returned":"store_returned_awaiting_verification").append(" shot=").append(gate.shot()).append(" state=").append(gate.state()).append(" rpc_active=").append(storeRpcActive)
             .append(" disk_confirmed=").append(storeCompletion!=null&&storeCompletion.confirmed())
             .append(' ').append(storeCompletion==null?"confirmation=none":storeCompletion.diagnostics())
             .append(' ').append(storeIndex==null?"index_worker=none":storeIndex.diagnostics())
@@ -1178,7 +1179,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.post(new Runnable(){public void run(){
             if(destroyed||!active||closed||storeCompletion==null||!storeCompletion.pending())return;
             endProcessing();
-            if(productHud!=null){productHud.mode="error";productHud.detail=stopAfterStore?"正在结束此次拍摄":"正在核验照片保存";
+            if(productHud!=null){productHud.mode="error";
+                // A store call that has not returned is the camera's own save
+                // still running; after it returns the app is only verifying.
+                productHud.detail=stopAfterStore?"正在结束此次拍摄":storeRpcActive?"相机仍在保存照片":"正在核验照片保存";
                 String stage=storeCompletion.stage();
                 productHud.progress=storeRpcActive?"正在等待相机完成保存。"
                     :stage.equals("index_error")?"照片索引查询失败，正在重试。"
@@ -1352,13 +1356,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     +" matches_readback="+developed.same(captureGeometry));
                 reviewCrop=null;
                 if(productUi()&&lutSession()){
-                    // RAW saving is coupled to the developer's record.
-                    boolean keepOriginal=paired();
-                    CapturePrescale.Result prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired(),keepOriginal);
-                    Object source=image;
+                    // RAW saving is coupled to the developer's record. With or
+                    // without "+原片" the shot continues on one Sony slot: the
+                    // original is stored from this same buffer (release=false)
+                    // and then graded in place, as for the L tier.
+                    CapturePrescale.Result prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired());
                     image=prepared.image;
                     developedGeometry=prepared.size;
-                    originalImage=prepared.keepOrReleaseSource(prescale,source,keepOriginal);
                     String targetAspect=PhotoFormat.aspectOf(prescaleTarget);
                     if(nativeTier!=null&&targetAspect!=null&&prescaleTarget.fits(developedGeometry)
                             && !targetAspect.equals(PhotoFormat.aspectOf(developedGeometry)))reviewCrop=prescaleTarget;
@@ -1382,13 +1386,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     // Original preservation prepares grading; only the graded
                     // file's store is the final SAVE milestone in the product UI.
                     processing(CaptureProgress.Stage.GRADE,productUi()?"正在准备调色":"正在保存原片");
-                    // With two independent buffers, Sony can take ownership
-                    // of the untouched original during its first store.
+                    // The original is stored from the shot's only buffer and
+                    // kept (release_source=false) for in-place grading. The
+                    // source reference and review preview were sampled above.
                     boolean transferOriginal=originalImage!=null;
                     Object original=transferOriginal?originalImage:image;
                     event("store_begin","type=YC role=original release_source="+transferOriginal);
                     originalImage=null;
-                    storeToCamera(imageType,original,transferOriginal,developed);
+                    // The file Sony writes has the size of this buffer.
+                    storeToCamera(imageType,original,transferOriginal,developedGeometry);
                 }else if(lutSession()){
                     // No original: grade the developed buffer in place, then
                     // hand it to Sony as the session's single record.
