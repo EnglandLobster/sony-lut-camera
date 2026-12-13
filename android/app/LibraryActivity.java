@@ -80,12 +80,15 @@ public final class LibraryActivity extends Activity {
             long t6=SystemClock.elapsedRealtime();
             SupportDiagnostics.event("library_open","luts="+luts.size()+" since_create_ms="+(t0-createdAt)+" font_ms="+fontMs+" reference_ms="+(t1-t0)+" open_ms="+(t2-t1)
                 +" retire_ms="+(t3-t2)+" purge_ms="+(t4-t3)+" builtins_ms="+(t5-t4)+" select_ms="+(t6-t5)+" total_ms="+(t6-t0));
-        }},new Runnable(){public void run(){mode="library";refreshCategories();home.open(categories,selectedId);render();requestPreview();
+        }},new Runnable(){public void run(){mode="library";openRetried=false;refreshCategories();home.open(categories,selectedId);render();requestPreview();
             if(reopenNotice){reopenNotice=false;showNotice("LUT 库已重新打开","存储卡已更换或格式化，刚才的操作没有完成。内置 LUT 已恢复，请重新选择后再试。");}
             if(showingCaptureRecovery)requireReleasedCapture();}});
     }
     /** Shows why the library reopened once it is open again. */
     private boolean reopenNotice;
+    /** A real card change found while the library was opening reopens it
+     * once; the notice says so only after that open succeeded. */
+    private boolean openRetried;
     /** The card was formatted or replaced while this activity stayed alive:
      * Sony resumes the old LibraryActivity (onResume, no onCreate) after the
      * user formats the card in the native menu or swaps it. The cached list,
@@ -297,8 +300,11 @@ public final class LibraryActivity extends Activity {
     private void runTask(String label,final Task task,final Runnable complete){if(busy)return;busy=true;page.busy=true;page.home=null;page.title=label;page.subtitle="";page.rows=new ArrayList<CameraPage.Row>();page.empty=label;page.note="";page.footer="处理中";page.invalidate();
         io.execute(new Runnable(){public void run(){try{task.run();ui.post(new Runnable(){public void run(){if(destroyed)return;busy=false;page.busy=false;complete.run();}});}
             catch(final Exception e){SupportDiagnostics.failure("library_operation",e);android.util.Log.e("LutLibrary","operation_failed",e);ui.post(new Runnable(){public void run(){if(destroyed)return;busy=false;page.busy=false;
-                // Opening the library itself never loops: its notice retries on OK.
+                // Opening the library itself never loops: one automatic reopen,
+                // then its notice retries on OK.
                 if(LibraryChangedException.caused(e)&&!mode.equals("loading")){reopenLibrary("task",true);return;}
+                if(LibraryChangedException.caused(e)&&!openRetried){openRetried=true;reopenLibrary("loading",true);return;}
+                reopenNotice=false;
                 showNotice("操作未完成",explain(e));}});}}});
     }
     static String explain(Exception e){
@@ -480,7 +486,8 @@ public final class LibraryActivity extends Activity {
     private void gallery(){mode="gallery";selection=0;runTask("正在打开照片",new Task(){public void run()throws Exception{
         // The receipts folder goes with the library on a format; reopening
         // builds a new PhotoCatalog for the card in the camera now.
-        if(library==null||!library.current())throw new LibraryChangedException("photos");
+        if(library==null)throw new LibraryChangedException("photos");
+        library.verify();
         photos=catalog.list();}},new Runnable(){public void run(){render();}});}
     private void openGallery(String pairId){openGallery(pairId,0);}
     private boolean showingCaptureRecovery;
@@ -717,7 +724,7 @@ public final class LibraryActivity extends Activity {
 if(exiting&&page!=null){page.busy=false;exiting=false;render();}exiting=false;SonyAppPolicy.register(this);
         // Formatted or replaced card while this activity stayed alive, e.g.
         // 退出应用 → native format → open again (see reopenLibrary).
-        if(page!=null&&!busy&&!pendingExit&&library!=null&&!capturePending&&!library.current())reopenLibrary("resume",false);
+        if(page!=null&&!busy&&!pendingExit&&library!=null&&!capturePending&&library.cardChanged())reopenLibrary("resume",false);
         if(page!=null)try{page.startDisplayTracking();displayStarted=true;}catch(ClassNotFoundException e){android.util.Log.i("LutLibrary","non-Sony UI preview");}catch(Exception e){showNotice("屏幕初始化失败",explain(e));}
         if(captureMenuAt>=0&&page!=null&&!pendingExit)page.onNextDraw(new Runnable(){public void run(){
             if(captureMenuAt<0)return;

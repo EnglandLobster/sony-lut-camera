@@ -42,51 +42,128 @@ final class LutLibrary {
         return listing;
     }
     private static boolean has(Set<String> names,File dir,String name){return names==null?new File(dir,name).isFile():names.contains(name);}
-    /** FORMAT.INI is created once per card and never rewritten, so it names
-     * this library on this card. Its fingerprint is taken when the library
-     * opens; a format or another card gives a different one. New cards get a
-     * random id line, so their notes differ in content too. The time is
-     * compared within FAT's 2 s step: a card file system may keep finer
-     * times in memory than it stores, and a re-read must not look like a new
-     * card. */
+    /** FORMAT.INI is created once per card with a random id line; that id
+     * names this library on this card and is the only identity compared.
+     * Sony FuFsys may report a jittering time or a short/empty read right
+     * after the note is written (小叶 A7R II, first open: "FORMAT.INI
+     * changed" on a card nobody touched), so the time is ignored for notes
+     * with an id, and an unreadable note is retried briefly instead of
+     * being taken for another card. Notes from versions before the id get
+     * one appended on open; if that fails they keep the old content-and-time
+     * comparison (within FAT's 2 s step). */
     static final class Identity {
-        final long modified;final String content;
-        Identity(long modified,String content){this.modified=modified;this.content=content;}
-        boolean same(Identity other){return other!=null&&content.equals(other.content)&&Math.abs(modified-other.modified)<=2000;}
-        @Override public String toString(){return modified+":"+content;}
+        final String key;final long modified;
+        Identity(String key,long modified){this.key=key;this.modified=modified;}
+        boolean id(){return key.startsWith("id=");}
+        boolean same(Identity other){
+            if(other==null)return false;
+            if(id()||other.id())return key.equals(other.key);
+            return key.equals(other.key)&&Math.abs(modified-other.modified)<=2000;
+        }
+        @Override public String toString(){return key+(id()?"":"@"+modified);}
     }
+    enum Check { SAME, CHANGED, MISSING, UNREADABLE }
+    interface NoteReader { byte[] read(File note) throws IOException; }
+    interface Sleeper { void sleep(long ms); }
+    static final NoteReader FILES=new NoteReader(){public byte[] read(File note)throws IOException{
+        long length=note.length();
+        if(length<=0||length>4096)throw new IOException("note length "+length);
+        byte[] bytes=new byte[(int)length];InputStream in=new FileInputStream(note);
+        try{int read=0;while(read<bytes.length){int n=in.read(bytes,read,bytes.length-read);if(n<0)break;read+=n;}
+            if(read!=bytes.length)throw new IOException("short note read "+read+"/"+length);}
+        finally{in.close();}
+        return bytes;
+    }};
+    static final Sleeper THREAD_SLEEP=new Sleeper(){public void sleep(long ms){try{Thread.sleep(ms);}catch(InterruptedException e){Thread.currentThread().interrupt();}}};
+    /** Short, bounded: at most ~160 ms in total, also on the UI thread. */
+    static final long[] RETRY_MS={0,40,120};
+    static NoteReader reader=FILES;
+    static Sleeper sleeper=THREAD_SLEEP;
+    private static final java.util.regex.Pattern ID_LINE=java.util.regex.Pattern.compile("(?m)^id=([0-9a-f]{32})\\s*$");
+    static Identity identityOf(byte[] bytes,long modified){
+        try{
+            java.util.regex.Matcher m=ID_LINE.matcher(new String(bytes,"UTF-8"));
+            if(m.find())return new Identity("id="+m.group(1),modified);
+            return new Identity("sha="+bytes.length+":"+hex(MessageDigest.getInstance("SHA-256").digest(bytes)).substring(0,16),modified);
+        }catch(Exception e){throw new IllegalStateException(e);}
+    }
+    /** One read; null when missing, empty, oversized, short or unreadable. */
+    static Identity identity(File note){
+        if(!note.isFile())return null;
+        try{return identityOf(reader.read(note),note.lastModified());}catch(IOException e){return null;}
+    }
+    /** identity() with the short retry for transient FuFsys reads. */
+    static Identity readIdentity(File note){
+        Identity found=null;
+        for(int i=0;i<RETRY_MS.length&&found==null;i++){if(RETRY_MS[i]>0)sleeper.sleep(RETRY_MS[i]);found=identity(note);}
+        return found;
+    }
+
     private final Identity identity;
     static final String FORMAT_NOTE="FORMAT.INI";
     LutLibrary(File root)throws IOException {
         this.root=root.getCanonicalFile();
-        directoryNote(this.root,FORMAT_NOTE,"format=1\ncontent=LUT Camera managed LUTs\nid="+UUID.randomUUID().toString().replace("-","")+"\n");
-        identity=identity(new File(this.root,FORMAT_NOTE));
-        if(identity==null)throw new IOException("无法初始化存储目录");
+        File note=new File(this.root,FORMAT_NOTE);
+        String fresh="format=1\ncontent=LUT Camera managed LUTs\nid="+UUID.randomUUID().toString().replace("-","")+"\n";
+        Identity found;
+        // A note this instance just wrote is known: no read-back race.
+        if(createNote(this.root,FORMAT_NOTE,fresh))found=identityOf(fresh.getBytes("UTF-8"),note.lastModified());
+        else{
+            found=readIdentity(note);
+            if(found!=null&&!found.id())found=addId(note,found);
+        }
+        if(found==null)throw new IOException("无法初始化存储目录");
+        identity=found;
     }
-    /** Time plus "length:sha256-prefix" of a small note; null when it is
-     * missing or unreadable. */
-    static Identity identity(File note){
-        if(!note.isFile())return null;
-        long length=note.length(),modified=note.lastModified();
-        if(length<=0||length>4096)return new Identity(modified,Long.toString(length));
+    /** Gives a note from before the id line one; keeps the legacy identity if
+     * the card refuses the write. */
+    private static Identity addId(File note,Identity legacy){
         try{
-            byte[] bytes=new byte[(int)length];InputStream in=new FileInputStream(note);
-            try{int read=0;while(read<bytes.length){int n=in.read(bytes,read,bytes.length-read);if(n<0)break;read+=n;}if(read!=bytes.length)return null;}finally{in.close();}
-            return new Identity(modified,length+":"+hex(MessageDigest.getInstance("SHA-256").digest(bytes)).substring(0,16));
-        }catch(Exception e){return null;}
+            byte[] before=reader.read(note);
+            String line=(before.length>0&&before[before.length-1]!='\n'?"\n":"")+"id="+UUID.randomUUID().toString().replace("-","")+"\n";
+            OutputStream out=new FileOutputStream(note,true);
+            try{out.write(line.getBytes("UTF-8"));out.flush();}finally{out.close();}
+            Identity upgraded=readIdentity(note);
+            return upgraded!=null&&upgraded.id()?upgraded:legacy;
+        }catch(IOException e){return legacy;}
+    }
+    /** SAME, CHANGED (another id: formatted or replaced), MISSING (no
+     * library folder) or UNREADABLE (transient read failure after retries). */
+    Check check(){
+        Check result=Check.UNREADABLE;
+        for(int i=0;i<RETRY_MS.length;i++){
+            if(RETRY_MS[i]>0)sleeper.sleep(RETRY_MS[i]);
+            if(!root.isDirectory()){result=Check.MISSING;continue;}
+            File note=new File(root,FORMAT_NOTE);
+            Identity now=identity(note);
+            if(now!=null)return identity.same(now)?Check.SAME:Check.CHANGED;
+            result=note.exists()?Check.UNREADABLE:Check.MISSING;
+        }
+        return result;
     }
     /** Cheap check (stats and one read of a ~100 byte note) that the card
      * still holds the library this instance opened. False after the card was
-     * formatted or replaced: the cached entries and choice no longer apply. */
-    boolean current(){return root.isDirectory()&&identity.same(identity(new File(root,FORMAT_NOTE)));}
+     * formatted or replaced, or while the note cannot be read at all. */
+    boolean current(){return check()==Check.SAME;}
+    /** True only for a real change (other id, library gone), never for a read
+     * that failed: callers reopen the library on this. */
+    boolean cardChanged(){Check c=check();return c==Check.CHANGED||c==Check.MISSING;}
     /** Writers call this first; it never creates the root again. */
-    void verify()throws LibraryChangedException {if(!current())throw new LibraryChangedException(root.isDirectory()?"FORMAT.INI changed":"library folder missing");}
+    void verify()throws IOException {
+        Check c=check();
+        if(c==Check.SAME)return;
+        if(c==Check.UNREADABLE)throw new IOException("暂时无法读取存储卡，请重试");
+        throw new LibraryChangedException(c==Check.CHANGED?"FORMAT.INI changed":"library folder missing");
+    }
     File root(){return root;}
     static void ensureDirectory(File dir)throws IOException {if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("无法创建存储目录");}
-    static void directoryNote(File dir,String name,String text)throws IOException {
-        ensureDirectory(dir);File file=new File(dir,name);if(file.exists())return;
+    static void directoryNote(File dir,String name,String text)throws IOException {createNote(dir,name,text);}
+    /** True when this call created the note with the given text. */
+    static boolean createNote(File dir,String name,String text)throws IOException {
+        ensureDirectory(dir);File file=new File(dir,name);if(file.exists())return false;
         if(!file.createNewFile())throw new IOException("无法初始化存储目录");
         OutputStream out=new FileOutputStream(file);try{out.write(text.getBytes("UTF-8"));out.flush();}finally{out.close();}
+        return true;
     }
     static String label(String text){
         if(text==null)return "未命名 LUT";

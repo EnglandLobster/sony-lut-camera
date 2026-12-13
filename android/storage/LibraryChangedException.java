@@ -7,7 +7,9 @@ import java.io.IOException;
  * resumes the old LibraryActivity without onCreate). Writers refuse instead
  * of recreating an empty SONYLUT/LIBRARY; the activity reopens the library. */
 final class LibraryChangedException extends IOException {
-    static final String MESSAGE="存储卡已更换或格式化，LUT 库已重新打开";
+    /** The library is reopened afterwards; LibraryActivity says so only once
+     * that open succeeded. */
+    static final String MESSAGE="存储卡已更换或格式化";
     LibraryChangedException(){super(MESSAGE);}
     LibraryChangedException(String detail){super(MESSAGE+(detail==null||detail.length()==0?"":"（"+detail+"）"));}
     /** True when e or one of its causes is a LibraryChangedException. */

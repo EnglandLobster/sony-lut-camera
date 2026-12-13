@@ -31,16 +31,58 @@ public final class LutLibraryTest {
             formatted(base);
             replaced(base);
             legacyNote(base);
+            transientReads(base);
         }finally{delete(base);}
         System.out.println("PASS LUT library card change: format and card swap refused without recreating LIBRARY, favourites refused, reopened library selects again");
     }
 
-    /** FAT keeps 2 s: a re-read time within that step is the same note. */
+    /** Notes with an id compare by id only; legacy notes by content within FAT's 2 s. */
     private static void identityTolerance(){
-        LutLibrary.Identity a=new LutLibrary.Identity(1000000000000L,"80:abc");
-        require(a.same(new LutLibrary.Identity(1000000001998L,"80:abc"))&&a.same(new LutLibrary.Identity(999999998000L,"80:abc")),"within the 2 s FAT step");
-        require(!a.same(new LutLibrary.Identity(1000000002001L,"80:abc")),"a later note");
-        require(!a.same(new LutLibrary.Identity(1000000000000L,"81:abc"))&&!a.same(null),"other content or no note");
+        LutLibrary.Identity a=new LutLibrary.Identity("id=0123456789abcdef0123456789abcdef",1000000000000L);
+        require(a.same(new LutLibrary.Identity("id=0123456789abcdef0123456789abcdef",1000000600000L)),"FuFsys time jitter: same id, same card");
+        require(!a.same(new LutLibrary.Identity("id=fedcba9876543210fedcba9876543210",1000000000000L))&&!a.same(null),"another id: another card");
+        require(!a.same(new LutLibrary.Identity("sha=80:abc",1000000000000L)),"an id never equals a legacy note");
+        LutLibrary.Identity legacy=new LutLibrary.Identity("sha=80:abc",1000000000000L);
+        require(legacy.same(new LutLibrary.Identity("sha=80:abc",1000000001998L))&&!legacy.same(new LutLibrary.Identity("sha=80:abc",1000000002001L)),"legacy: within the 2 s FAT step");
+        byte[] note="format=1\ncontent=LUT Camera managed LUTs\nid=0123456789abcdef0123456789abcdef\n".getBytes();
+        require(LutLibrary.identityOf(note,1).key.equals("id=0123456789abcdef0123456789abcdef"),"id parsed");
+        require(LutLibrary.identityOf("format=1\n".getBytes(),1).key.startsWith("sha=9:"),"legacy key");
+    }
+
+    /** First open on a fresh card (小叶 A7R II): the new note reads back empty
+     * or short for a moment. That is a read to retry, never another card. */
+    private static void transientReads(File base)throws Exception{
+        File root=new File(base,"CARD4/LIBRARY");
+        final int[] failures={0};final List<Long> slept=new ArrayList<Long>();
+        LutLibrary.sleeper=new LutLibrary.Sleeper(){public void sleep(long ms){slept.add(ms);}};
+        LutLibrary.reader=new LutLibrary.NoteReader(){public byte[] read(File note)throws IOException{
+            if(failures[0]>0){failures[0]--;throw new IOException("short note read 0/80");}
+            return LutLibrary.FILES.read(note);
+        }};
+        try{
+            failures[0]=5; // the constructor knows the note it wrote: no read-back
+            LutLibrary library=new LutLibrary(root);
+            failures[0]=0;
+            File note=new File(root,LutLibrary.FORMAT_NOTE);
+            require(library.current()&&slept.isEmpty(),"fresh library current, no retry needed");
+            require(note.setLastModified(note.lastModified()+600000),"FuFsys moves the time");
+            require(library.current(),"time jitter is not a card change");
+            failures[0]=2;
+            require(library.current()&&slept.size()==2,"two short reads retried within the bound: "+slept);
+            failures[0]=3;slept.clear();
+            require(library.check()==LutLibrary.Check.UNREADABLE&&!library.cardChanged(),"persistent read failure: unreadable, not changed");
+            long total=0;for(long ms:slept)total+=ms;require(total<=200,"bounded retry "+total+" ms");
+            failures[0]=3;boolean io=false;
+            try{library.verify();}catch(LibraryChangedException e){throw new AssertionError("an unreadable note is not a card change");}
+            catch(IOException e){io=e.getMessage().contains("暂时无法读取");}
+            require(io,"writers see a retryable read error");
+            failures[0]=0;
+            LibraryChangedException changed=null;
+            String other=new String(LutLibrary.FILES.read(note),"UTF-8").replaceAll("id=[0-9a-f]{32}","id=fedcba9876543210fedcba9876543210");
+            write(note,other);
+            try{library.verify();}catch(LibraryChangedException e){changed=e;}
+            require(changed!=null&&library.cardChanged()&&!changed.getMessage().contains("已重新打开"),"a new id is a real change; the message does not claim a reopen");
+        }finally{LutLibrary.reader=LutLibrary.FILES;LutLibrary.sleeper=LutLibrary.THREAD_SLEEP;}
     }
 
     private static void formatted(File base)throws Exception{
@@ -104,16 +146,17 @@ public final class LutLibraryTest {
         require(changed&&!new File(root,"FAVS.DAT").exists(),"nor its favourites");
     }
 
-    /** Cards from earlier versions have FORMAT.INI without an id: the time tells them apart. */
+    /** Cards from earlier versions have FORMAT.INI without an id: opening
+     * one appends an id, which then identifies the card. */
     private static void legacyNote(File base)throws Exception{
         File root=new File(base,"CARD3/LIBRARY");require(root.mkdirs(),"legacy library");
         File note=new File(root,LutLibrary.FORMAT_NOTE);String text="format=1\ncontent=LUT Camera managed LUTs\n";
         long time=1700000000000L;write(note,text);require(note.setLastModified(time),"set note time");
         LutLibrary legacy=new LutLibrary(root);
-        require(legacy.current()&&!LutLibrary.readProperties(note).containsKey("id"),"an existing note is kept as is");
-        delete(root);require(root.mkdirs(),"same content written again later");write(note,text);require(note.setLastModified(time+60000),"later note");
-        require(!legacy.current(),"same content, another time: another card");
-        require(note.setLastModified(time),"restore the time");
-        require(legacy.current(),"same content and time: the same note");
+        Properties p=LutLibrary.readProperties(note);
+        require(legacy.current()&&p.getProperty("id","").matches("[0-9a-f]{32}")&&"1".equals(p.getProperty("format")),"an id line is appended, the rest kept");
+        require(note.setLastModified(time+600000)&&legacy.current(),"then the time no longer matters");
+        delete(root);require(root.mkdirs(),"same legacy content written again later");write(note,text);require(note.setLastModified(time),"same time");
+        require(!legacy.current()&&legacy.cardChanged(),"same legacy content and time, but not this library's id");
     }
 }
