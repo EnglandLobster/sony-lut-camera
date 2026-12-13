@@ -363,18 +363,34 @@ public final class PhotoHudMotionTest {
         hud.afTarget=null;hud.focusState=PhotoHud.FOCUS_LOCKED;
         f.full(hud,8);
         check(f.bitmap.getPixel(160,168)==PhotoHud.GREEN,"wide lock draws Sony's frame");
-        // Multi (广域) with face off: index 0 outline as a range layer. The
-        // lock draws Sony's frames inside it; the outline stays white.
+        // Multi (广域) with face off: index 0 as a range layer, drawn as
+        // Sony's four corner marks (box 64,132-544,348; arm 24 px). The lock
+        // draws Sony's frames inside it; the corners stay white.
+        check(PhotoHud.rangeCornerArm(480,216)==24&&PhotoHud.rangeCornerArm(100,80)==12
+            &&PhotoHud.rangeCornerArm(30,20)==6&&PhotoHud.rangeCornerArm(10,8)==4,"corner arm: 15% of the short side, 6..24 px, at most half a side");
         hud.afTarget=FocusTarget.resolve("multi",0,0,null,null,null,new FocusTarget.Rect(-800,-600,700,600),false);
         f.full(hud,9);
         check(f.bitmap.getPixel(160,168)==PhotoHud.GREEN,"multi lock draws Sony's frames inside the range layer");
-        check(f.bitmap.getPixel(64,240)==Color.WHITE,"the range outline stays white on lock");
+        rangeCorners(f.bitmap,"lock");
         save(f.bitmap,"multi-range-lock-16x9");
         hud.focusState=PhotoHud.FOCUS_NONE;
         f.full(hud,10);
-        check(f.bitmap.getPixel(64,240)==Color.WHITE&&f.bitmap.getPixel(160,168)!=PhotoHud.GREEN,"multi idle: outline only");
+        check(f.bitmap.getPixel(160,168)!=PhotoHud.GREEN,"multi idle: corners only");
+        rangeCorners(f.bitmap,"idle");
+        save(f.bitmap,"multi-range-idle-16x9");
         f.bitmap.recycle();
-        System.out.println("PASS_FOCUS_TARGET_GRAPHICS center/flex idle, lock and failure; editing, wide, grid, DISP and 16:9");
+        System.out.println("PASS_FOCUS_TARGET_GRAPHICS center/flex idle, lock and failure; editing, wide, multi corner marks, grid, DISP and 16:9");
+    }
+
+    /** The range layer is four white L marks with a dark edge; the sides
+     * between them, and the scene inside, are left alone. */
+    private static void rangeCorners(Bitmap b,String tag){
+        int[][] white={{64,140},{80,132},{544,140},{530,132},{64,340},{80,348},{544,340},{530,348}};
+        for(int[] q:white)check(b.getPixel(q[0],q[1])==Color.WHITE,tag+": corner mark at "+q[0]+","+q[1]);
+        int[][] clear={{64,240},{544,240},{304,132},{304,348},{64,170},{110,132},{544,170},{110,348}};
+        for(int[] q:clear)check(b.getPixel(q[0],q[1])!=Color.WHITE,tag+": side left open at "+q[0]+","+q[1]);
+        int edge=b.getPixel(62,140);
+        check(edge!=Color.WHITE&&Color.alpha(edge)>0,tag+": corner mark has a dark edge");
     }
 
     public static void main(String[] args){
