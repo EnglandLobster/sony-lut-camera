@@ -14,7 +14,7 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.3-beta.7](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.7) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.7/SonyLutCamera-v0.12.3-beta.7.apk)。修复取景时关机卡住与「＋原片」小尺寸保存卡住，改进曝光拨轮和对焦显示。
+测试版 [v0.12.3-beta.8](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.8) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.8/SonyLutCamera-v0.12.3-beta.8.apk)。修复 M／S 小尺寸或裁切画幅时，连续拍摄偶尔退出或重启的问题。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -130,6 +130,12 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3-beta.8**（预发行测试版）
+
+- **修复 M／S 小尺寸与裁切画幅连续拍摄偶尔退出或重启。** 保存缩放或裁切后的成片时，先等照片写入存储卡，再切换回看并放行下一张，避免写入和停止取景重叠。全尺寸 L 档（未裁切）、「＋原片」和「＋RAW」沿用原有保存流程。
+- **补充保存与取景切换日志。** 如果老机型在小尺寸连续拍摄时仍遇异常，导出 `REPORT.ZIP` 即可帮助判断问题出在等待写入还是停止取景。
+- 包含 beta.1–beta.7 的全部更新，可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
 
 **v0.12.3-beta.7**（预发行测试版）
 
