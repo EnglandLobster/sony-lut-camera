@@ -188,6 +188,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     private CaptureTelemetry telemetry;
     private final FocusFeedback focusFeedback=new FocusFeedback();
+    private final ShutterKeyTrace shutterKeys=new ShutterKeyTrace(new ShutterKeyTrace.Log(){
+        public void log(String name,String detail){event(name,detail);}
+    });
     private final FocusJournal focusJournal=new FocusJournal(new ControlLog());
     private FocusNotifications focusNotifications;
     /** Sony's live luminance analysis; see {@link HistogramGate} for when it is registered. */
@@ -377,7 +380,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         @Override protected boolean tracksVideoRect(){return productUi();}
         @Override protected void viewPatternChanged(int pattern){
             focusViewPattern=pattern;
+            focusFeedback.viewPattern(pattern);
             if(focus!=null){focus.viewPattern(pattern);refreshFocusTarget();}
+            showFocus();
         }
         @Override protected void videoRectChanged(int left,int top,int right,int bottom){
             if(productHud!=null)productHud.videoRect(left,top,right,bottom);
@@ -814,7 +819,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     },new ZoomTelemetry.Log(){public void log(String name,String detail){event(name,detail);}});
                     zoomTelemetry.open(cameraEx,current,captureModel);
                 }
-                focusFeedback.clear();
+                focusFeedback.clear();focusFeedback.viewPattern(focusViewPattern);
                 focusNotifications=new FocusNotifications(ui,focusFeedback,new FocusNotifications.Observer(){
                     public void changed(){showFocus();}
                     public void areasChanged(FocusCameraInfo.Areas areas){
@@ -2709,6 +2714,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }}
     @Override public boolean dispatchKeyEvent(KeyEvent e){int key=e.getKeyCode(),scan=e.getScanCode();
         if(productUi()&&(finishOnRelease!=null||closeAwaitingShutter))return true;
+        // Live view only, bounded, read-only: never changes how S1/S2 act.
+        if(productUi()&&!closed&&gallery==null&&shutterKeys!=null)
+            shutterKeys.key(key,scan,e.getAction()==KeyEvent.ACTION_DOWN,e.getRepeatCount(),SystemClock.uptimeMillis(),
+                String.valueOf(gate.state()),String.valueOf(focusFeedback.state()));
         // The shutter comes first: a half or full press lands every overlay
         // animation and removes its frame timer before anything else runs.
         if(productHud!=null&&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)){productHud.finishMotion();if(gallery!=null)gallery.finishMotion();}
