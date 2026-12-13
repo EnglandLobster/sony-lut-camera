@@ -15,6 +15,11 @@ final class FocusJournal {
 
     FocusJournal(FocusControls.Log log){this.log=log;}
 
+    /** Once per session: which Sony AF listeners this body accepted. */
+    void listeners(java.util.List<String> registered,java.util.List<String> unavailable){
+        log.log("af_listeners","registered="+registered+" unavailable="+unavailable);
+    }
+
     void areas(FocusCameraInfo.Areas value){
         if(value!=null&&modes.add(value.mode))log.log("af_areas",value.summary());
     }

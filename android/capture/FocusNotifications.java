@@ -30,9 +30,15 @@ final class FocusNotifications {
 
     void open(Object owner){
         cameraEx=owner;
-        for(String kind:new String[]{"AutoFocusStartListener","AutoFocusDoneListener","FocusAreaListener"})register(kind);
+        List<String> ok=new ArrayList<String>(),failed=new ArrayList<String>();
+        for(String kind:new String[]{"AutoFocusStartListener","AutoFocusDoneListener","FocusAreaListener"}){
+            String error=register(kind);
+            if(error==null)ok.add(kind);else failed.add(kind+":"+error);
+        }
+        if(journal!=null)journal.listeners(ok,failed);
     }
-    private void register(final String kind){
+    /** Null when registered, else the reason. */
+    private String register(final String kind){
         try{
             final Object owner=cameraEx;
             Class<?> type=Class.forName("com.sony.scalar.hardware.CameraEx$"+kind);
@@ -53,9 +59,11 @@ final class FocusNotifications {
             Method setter=owner.getClass().getMethod("set"+kind,type);
             setter.invoke(owner,listener);registered.add(setter);
             Log.i(TAG,"listening "+kind);
-        }catch(Exception e){Log.w(TAG,"notification_unavailable kind="+kind+" "+e);}
-        catch(LinkageError e){Log.w(TAG,"notification_unavailable kind="+kind+" "+e);}
+            return null;
+        }catch(Exception e){Log.w(TAG,"notification_unavailable kind="+kind+" "+e);return root(e);}
+        catch(LinkageError e){Log.w(TAG,"notification_unavailable kind="+kind+" "+e);return root(e);}
     }
+    private static String root(Throwable e){while(e.getCause()!=null)e=e.getCause();return e.getClass().getSimpleName();}
     private void deliver(String kind,final Object owner,Object[] args)throws Exception{
         final Runnable update;
         final long received=SystemClock.uptimeMillis();
