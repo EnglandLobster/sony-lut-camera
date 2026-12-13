@@ -96,8 +96,9 @@ public final class LibraryActivity extends Activity {
      * library opens again from the card (folders, built-in LUTs, lists). */
     private void reopenLibrary(String origin,boolean notify){
         SupportDiagnostics.restoreSd();
-        SupportDiagnostics.event("library_reopen","reason=card_changed origin="+origin+" mode="+mode);
-        android.util.Log.w("LutLibrary","library_reopen reason=card_changed origin="+origin);
+        String evidence=library==null?"none":library.evidence();
+        SupportDiagnostics.event("library_reopen","reason=card_changed origin="+origin+" mode="+mode+" "+evidence);
+        android.util.Log.w("LutLibrary","library_reopen reason=card_changed origin="+origin+" "+evidence);
         reopenNotice=notify;deleteEntry=null;importFocusId=null;
         imports=new ArrayList<File>();importResults=new ArrayList<String>();photos=new ArrayList<PhotoCatalog.Pair>();
         initializeLibrary();
@@ -303,7 +304,10 @@ public final class LibraryActivity extends Activity {
                 // Opening the library itself never loops: one automatic reopen,
                 // then its notice retries on OK.
                 if(LibraryChangedException.caused(e)&&!mode.equals("loading")){reopenLibrary("task",true);return;}
-                if(LibraryChangedException.caused(e)&&!openRetried){openRetried=true;reopenLibrary("loading",true);return;}
+                // A change seen while opening loses nothing of the user's, so
+                // the retry says "reopened" only when an earlier task's
+                // reopen already promised it (never on a first open).
+                if(LibraryChangedException.caused(e)&&!openRetried){openRetried=true;reopenLibrary("loading",reopenNotice);return;}
                 reopenNotice=false;
                 showNotice("操作未完成",explain(e));}});}}});
     }

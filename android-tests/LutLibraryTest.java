@@ -31,22 +31,123 @@ public final class LutLibraryTest {
             formatted(base);
             replaced(base);
             legacyNote(base);
+            legacyUpgrade(base);
             transientReads(base);
         }finally{delete(base);}
         System.out.println("PASS LUT library card change: format and card swap refused without recreating LIBRARY, favourites refused, reopened library selects again");
     }
 
+    private static final String LEGACY="format=1\ncontent=LUT Camera managed LUTs\n";
+    private static final String ID1="0123456789abcdef0123456789abcdef",ID2="fedcba9876543210fedcba9876543210";
+    private static LutLibrary.Identity of(String text,long time){try{return LutLibrary.identityOf(text.getBytes("UTF-8"),time);}catch(UnsupportedEncodingException e){throw new IllegalStateException(e);}}
     /** Notes with an id compare by id only; legacy notes by content within FAT's 2 s. */
     private static void identityTolerance(){
-        LutLibrary.Identity a=new LutLibrary.Identity("id=0123456789abcdef0123456789abcdef",1000000000000L);
-        require(a.same(new LutLibrary.Identity("id=0123456789abcdef0123456789abcdef",1000000600000L)),"FuFsys time jitter: same id, same card");
-        require(!a.same(new LutLibrary.Identity("id=fedcba9876543210fedcba9876543210",1000000000000L))&&!a.same(null),"another id: another card");
-        require(!a.same(new LutLibrary.Identity("sha=80:abc",1000000000000L)),"an id never equals a legacy note");
-        LutLibrary.Identity legacy=new LutLibrary.Identity("sha=80:abc",1000000000000L);
-        require(legacy.same(new LutLibrary.Identity("sha=80:abc",1000000001998L))&&!legacy.same(new LutLibrary.Identity("sha=80:abc",1000000002001L)),"legacy: within the 2 s FAT step");
-        byte[] note="format=1\ncontent=LUT Camera managed LUTs\nid=0123456789abcdef0123456789abcdef\n".getBytes();
-        require(LutLibrary.identityOf(note,1).key.equals("id=0123456789abcdef0123456789abcdef"),"id parsed");
-        require(LutLibrary.identityOf("format=1\n".getBytes(),1).key.startsWith("sha=9:"),"legacy key");
+        LutLibrary.Identity a=of(LEGACY+"id="+ID1+"\n",1000000000000L);
+        require(a.same(of(LEGACY+"id="+ID1+"\n",1000000600000L)),"FuFsys time jitter: same id, same card");
+        require(a.same(of(LEGACY.replace("\n","\r\n")+"id="+ID1+"\r\n",1000000000000L)),"CRLF: same id");
+        require(!a.same(of(LEGACY+"id="+ID2+"\n",1000000000000L))&&!a.same(null),"another id: another card");
+        require(!a.same(of(LEGACY,1000000000000L)),"a card created with an id: an old note without one is another card");
+        require(a.same(of(LEGACY+"id="+ID2+"\nid="+ID1+"\n",1)),"two instances upgraded at once: either id matches");
+        LutLibrary.Identity legacy=of(LEGACY,1000000000000L);
+        require(legacy.same(of(LEGACY,1000000001998L))&&!legacy.same(of(LEGACY,1000000002001L)),"legacy: within the 2 s FAT step");
+        require(legacy.same(of(LEGACY+"id="+ID1+"\n",1000000600000L)),"an old view against the upgraded note: same card (the 19e7247 false change)");
+        require(legacy.same(of("format=1\ncontent=LUT Camera managed LUTs"+"\nid="+ID1+"\n",5))&&legacy.same(of(LEGACY+"id=0123",1000000000000L)),"no trailing newline / partly visible id line: same base");
+        require(!legacy.same(of("format=1\ncontent=something else\nid="+ID1+"\n",1000000000000L)),"another text is another card");
+        require(of(LEGACY+"id="+ID1+"\n",1).ids.equals(Arrays.asList(ID1)),"id parsed");
+        require(of(LEGACY,1).ids.isEmpty()&&of(LEGACY,1).base.equals(of(LEGACY+"id="+ID1+"\n",1).base),"base ignores the id line");
+    }
+
+    /** FuFsys as the A7R II showed it: right after FORMAT.INI is appended,
+     * reads may still return the note as it was (old length, old time). */
+    private static final class StaleCard implements LutLibrary.NoteReader {
+        byte[] bytes;long time;int reads;boolean last;
+        void stale(String text,long time,int reads)throws UnsupportedEncodingException{this.bytes=text.getBytes("UTF-8");this.time=time;this.reads=reads;}
+        public byte[] read(File note)throws IOException{if(reads>0){reads--;last=true;return bytes.clone();}last=false;return LutLibrary.FILES.read(note);}
+        public long modified(File note){return last?time:note.lastModified();}
+    }
+
+    /** Owner's A7R II (fw 4.01), card from v0.12.3-beta.6 with an old
+     * FORMAT.INI: the first open of 19e7247 appended the id, read the note
+     * again in a mixed state and reported "LUT 库已重新打开 — 存储卡已更换或
+     * 格式化". Every order of old and new views is one card; real formats,
+     * swaps and id changes still are not. */
+    private static void legacyUpgrade(File base)throws Exception{
+        StaleCard card=new StaleCard();
+        final List<Long> slept=new ArrayList<Long>();
+        LutLibrary.sleeper=new LutLibrary.Sleeper(){public void sleep(long ms){slept.add(ms);}};
+        LutLibrary.reader=card;
+        try{
+            long time=1700000000000L;
+            // 1. The read-back after the append still shows the old note.
+            File root=new File(base,"CARD5/LIBRARY");require(root.mkdirs(),"legacy library");
+            File note=new File(root,LutLibrary.FORMAT_NOTE);write(note,LEGACY);require(note.setLastModified(time),"time");
+            card.stale(LEGACY,time,3); // the legacy read, the read before the append, the read-back
+            LutLibrary a=new LutLibrary(root);
+            require(LutLibrary.readProperties(note).getProperty("id","").matches("[0-9a-f]{32}"),"the id line is on the card");
+            require(a.check()==LutLibrary.Check.SAME&&a.current()&&!a.cardChanged(),"first check sees the id: same card "+a.evidence());
+            a.verify();
+            // onResume, open steps and a write in a row, alternating views.
+            for(int i=0;i<6;i++){card.stale(LEGACY,i%2==0?time:time+1000,i%3);require(!a.cardChanged(),"onResume, view "+i+": "+a.evidence());a.verify();}
+            File luts=new File(base,"CARD5/LUTS");require(luts.mkdirs(),"LUTS");File src=new File(luts,"WARM.CUB");write(src,"TITLE \"Warm\"\nLUT_3D_SIZE 33\n");
+            card.stale(LEGACY,time,1);
+            a.retireBuiltinSamples(new File(base,"CARD5/BUILTIN"));
+            try{a.purgeDeleted();}catch(IOException e){/* as LibraryActivity */}
+            card.stale(LEGACY,time,1);
+            LutLibrary.Entry warm=a.importFile(src,null,"custom",VALID).entry;
+            card.stale(LEGACY,time,1);
+            a.select(warm.id);
+            card.stale(LEGACY,time,1);
+            LutCollections lists=new LutCollections(a);lists.prune(Arrays.asList(warm.id));
+            require(lists.toggleFavorite(warm.id),"favourite on the upgraded card");
+            // Another instance (capture process) opens the upgraded card.
+            LutLibrary b=new LutLibrary(root);
+            require(b.current()&&a.current()&&b.find(warm.id)!=null,"a second instance reads the same id");
+            card.stale(LEGACY,time,1);require(a.current(),"the old view once more");
+            card.stale(LEGACY,time+3600000L,1);require(b.cardChanged(),"an instance that opened with the id: a note without one is a never-upgraded old card "+b.evidence());
+
+            // 2. The read-back sees the id; a later check sees the old note.
+            File root2=new File(base,"CARD6/LIBRARY");require(root2.mkdirs(),"legacy library 2");
+            File note2=new File(root2,LutLibrary.FORMAT_NOTE);write(note2,"format=1\ncontent=LUT Camera managed LUTs");require(note2.setLastModified(time),"time 2");
+            card.reads=0;
+            LutLibrary c=new LutLibrary(root2);
+            require(new String(LutLibrary.FILES.read(note2),"UTF-8").matches("format=1\ncontent=LUT Camera managed LUTs\nid=[0-9a-f]{32}\n"),"newline added before the id");
+            card.stale("format=1\ncontent=LUT Camera managed LUTs",time,3);
+            require(c.check()==LutLibrary.Check.SAME,"stale old view at the old time: same card");
+            card.stale("format=1\ncontent=LUT Camera managed LUTs",note2.lastModified(),3);
+            require(c.check()==LutLibrary.Check.SAME,"stale old content at the new time: same card");
+
+            // 3. Two instances upgrade at once: two id lines, both match.
+            String two=new String(LutLibrary.FILES.read(note2),"UTF-8")+"id="+ID2+"\n";write(note2,two);
+            LutLibrary d=new LutLibrary(root2);
+            require(c.current()&&d.current(),"two id lines: both instances current");
+            write(note2,LEGACY.trim()+"\nid="+ID2+"\n");
+            require(d.current()&&!c.current(),"only the other id left: c's id is gone");
+
+            // 4. An instance that could not write its id (card refused) and
+            //    another that upgraded the note: still one card.
+            File root3=new File(base,"CARD7/LIBRARY");require(root3.mkdirs(),"legacy library 3");
+            File note3=new File(root3,LutLibrary.FORMAT_NOTE);write(note3,LEGACY);require(note3.setLastModified(time),"time 3");
+            if(note3.setWritable(false)&&!note3.canWrite()){
+                LutLibrary refused=new LutLibrary(root3);
+                require(note3.setWritable(true),"writable again");
+                require(refused.current(),"refused upgrade keeps the legacy identity");
+                LutLibrary upgraded=new LutLibrary(root3);
+                require(upgraded.current()&&refused.current()&&!refused.cardChanged(),"the other instance's id is the same card for the refused one");
+            }else note3.setWritable(true);
+
+            // Real changes are still changes.
+            require(note.delete()&&a.cardChanged()&&b.cardChanged(),"FORMAT.INI deleted: changed");
+            write(note,LEGACY);require(note.setLastModified(time),"same old text and time");
+            require(a.current()&&a.evidence().contains("upgraded"),"same old text and time: the upgrading instance cannot tell it from its own note before the append");
+            require(note.setLastModified(time+3600000L)&&a.cardChanged()&&b.cardChanged(),"another old card (other time): changed");
+            write(note,LEGACY+"id="+ID2+"\n");
+            require(a.cardChanged()&&b.cardChanged(),"another id: changed");
+            LibraryChangedException changed=null;try{a.verify();}catch(LibraryChangedException e){changed=e;}
+            require(changed!=null,"verify refuses another id");
+            delete(new File(base,"CARD5"));
+            require(a.check()==LutLibrary.Check.MISSING&&a.cardChanged(),"formatted card: missing");
+            long total=0;for(long ms:slept)total+=ms;require(slept.isEmpty()||total>0,"retries only sleep");
+        }finally{LutLibrary.reader=LutLibrary.FILES;LutLibrary.sleeper=LutLibrary.THREAD_SLEEP;}
     }
 
     /** First open on a fresh card (小叶 A7R II): the new note reads back empty
@@ -58,7 +159,8 @@ public final class LutLibraryTest {
         LutLibrary.reader=new LutLibrary.NoteReader(){public byte[] read(File note)throws IOException{
             if(failures[0]>0){failures[0]--;throw new IOException("short note read 0/80");}
             return LutLibrary.FILES.read(note);
-        }};
+        }
+            public long modified(File note){return note.lastModified();}};
         try{
             failures[0]=5; // the constructor knows the note it wrote: no read-back
             LutLibrary library=new LutLibrary(root);
@@ -157,6 +259,7 @@ public final class LutLibraryTest {
         require(legacy.current()&&p.getProperty("id","").matches("[0-9a-f]{32}")&&"1".equals(p.getProperty("format")),"an id line is appended, the rest kept");
         require(note.setLastModified(time+600000)&&legacy.current(),"then the time no longer matters");
         delete(root);require(root.mkdirs(),"same legacy content written again later");write(note,text);require(note.setLastModified(time),"same time");
-        require(!legacy.current()&&legacy.cardChanged(),"same legacy content and time, but not this library's id");
+        require(legacy.current(),"same old text and time: indistinguishable from this card's note seen before the append");
+        require(note.setLastModified(time+3600000L)&&!legacy.current()&&legacy.cardChanged(),"same old text, another time: another old card");
     }
 }
