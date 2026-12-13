@@ -370,10 +370,11 @@ final class PhotoHud extends View {
             RectF f=videoFrame(w);
             int save=c.save();c.clipRect(f);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);
-            // Independent of the idle target/range layer: single-target modes
-            // report no frames (FocusFeedback), multi reports them inside
-            // its white outline.
-            for(int i=0;i<focusFrames.size();i++){int[] r=focusFrames.get(i);
+            // A single focus target is itself the confirmation (it turns
+            // green); a range layer (multi's outline) is not, so Sony's
+            // in-focus frames are drawn inside it.
+            boolean frames=afTarget==null||afTarget.range();
+            for(int i=0;frames&&i<focusFrames.size();i++){int[] r=focusFrames.get(i);
                 float l=ViewfinderGeometry.focusCoordinate(f.left,f.width(),r[0]);
                 float t=ViewfinderGeometry.focusCoordinate(f.top,f.height(),r[1]);
                 float rr=ViewfinderGeometry.focusCoordinate(f.left,f.width(),r[2]);
