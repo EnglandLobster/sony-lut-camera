@@ -27,9 +27,19 @@ final class Native {
     static native void releaseDeviceLut(long cache);
     static native String deviceLutCached(Object image,long cache);
     static String deviceLutReview(Object image,long cache,android.graphics.Bitmap bitmap) {
-        return deviceLutReviewRegion(image,cache,bitmap,null,0,0,1,null,null);
+        return deviceLutReviewRegion(image,cache,bitmap,null,0,0,1,null,null,null);
     }
+    /** descriptor: token from devicePrescaleInfo/deviceDescriptor ("desc=…");
+     * the image must still match it before it is mapped. Null checks layout only. */
     static native String deviceLutReviewRegion(Object image,long cache,android.graphics.Bitmap graded,
-        android.graphics.Bitmap source,int cropWidth,int cropHeight,int step,int[] gradedBins,int[] sourceBins);
+        android.graphics.Bitmap source,int cropWidth,int cropHeight,int step,int[] gradedBins,int[] sourceBins,String descriptor);
+    /** Descriptor summary without the physical address; validates the layout. */
+    static native String deviceDescriptor(Object image,int width,int height);
+    /** Last LUT sub-stage reached (readable while a worker is stuck). */
+    static native String deviceLutStage();
+    /** Called from native code at durable LUT milestones. */
+    static void lutStage(String stage,String detail){
+        SupportDiagnostics.event("lut_native_stage","stage="+stage+" "+detail);
+    }
     static native void devicePreview(Object image,android.graphics.Bitmap bitmap,int cropWidth,int cropHeight,int step,int[] bins);
 }

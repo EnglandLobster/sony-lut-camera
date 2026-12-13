@@ -4,8 +4,10 @@ cd "$(dirname "$0")/.."
 mkdir -p out/compatibility-tests
 clang++ -std=c++11 native/device_memory_api_tests.cpp -o out/compatibility-tests/memory-api
 clang++ -std=c++11 native/device_memory_span_tests.cpp -o out/compatibility-tests/memory-span
+clang++ -std=c++11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Inative native/device_memory_descriptor_tests.cpp -o out/compatibility-tests/memory-descriptor
 out/compatibility-tests/memory-api
 out/compatibility-tests/memory-span
+out/compatibility-tests/memory-descriptor
 bash scripts/test_legacy_capture.sh
 python3 scripts/generate_preview_fixture.py
 python3 - <<'PY'
