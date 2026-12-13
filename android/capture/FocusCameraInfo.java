@@ -8,20 +8,48 @@ import java.util.List;
 /** Optional Sony AF metadata. Reflection keeps CameraEx version differences
  * out of the controls and leaves the target usable on older firmware. */
 final class FocusCameraInfo {
+    /** AF sensor behind the lens: the camera's own contrast/imager AF
+     * (multi/center/flex-spot), an adapter's separate phase sensor
+     * (wide/spot/local), or not known (no LensInfo, "Unknown", a read
+     * failure or a value this app has not seen). */
+    enum Sensor { CONTRAST, PHASE, UNKNOWN }
     static final class Lens {
         final String type,phaseShiftSensor;
         Lens(String type,String phaseShiftSensor){this.type=type;this.phaseShiftSensor=phaseShiftSensor;}
-        boolean independentSensor(){return "15Points".equals(phaseShiftSensor)||"AF 19 points".equals(phaseShiftSensor);}
+        /** Picture Effect+ FocusAreaController: "15Points"/"AF 19 points"
+         * are separate phase sensors, "other" is the imager. */
+        Sensor sensor(){
+            if("15Points".equals(phaseShiftSensor)||"AF 19 points".equals(phaseShiftSensor))return Sensor.PHASE;
+            if("other".equals(phaseShiftSensor))return Sensor.CONTRAST;
+            return Sensor.UNKNOWN;
+        }
+        boolean independentSensor(){return sensor()==Sensor.PHASE;}
     }
     static final class Areas {
         final String mode;
         final int count;
-        final FocusTarget.Rect coverage,spotSize,centerByIndex;
+        final FocusTarget.Rect coverage,spotSize,centerByIndex,rangeByIndex;
         final List<int[]> enabled;
         Areas(String mode,int count,FocusTarget.Rect coverage,FocusTarget.Rect spotSize,FocusTarget.Rect centerByIndex,List<int[]> enabled){
-            this.mode=mode;this.count=count;this.coverage=coverage;this.spotSize=spotSize;this.centerByIndex=centerByIndex;this.enabled=enabled;
+            this(mode,count,coverage,spotSize,centerByIndex,null,enabled);
         }
-        String summary(){return "mode="+mode+" count="+count+" rect1="+coverage+" rect2="+spotSize+" index1="+centerByIndex;}
+        Areas(String mode,int count,FocusTarget.Rect coverage,FocusTarget.Rect spotSize,FocusTarget.Rect centerByIndex,
+              FocusTarget.Rect rangeByIndex,List<int[]> enabled){
+            this.mode=mode;this.count=count;this.coverage=coverage;this.spotSize=spotSize;this.centerByIndex=centerByIndex;
+            this.rangeByIndex=rangeByIndex;this.enabled=enabled;
+        }
+        String summary(){return "mode="+mode+" count="+count+" rect1="+coverage+" rect2="+spotSize+" index1="+centerByIndex+" index0="+rangeByIndex;}
+        /** These rectangles, read in NORMAL_VIEW, as the given view pattern
+         * shows them. Positioned rectangles mirror for the reversed
+         * (flipped) monitor; the flex size descriptor does not. The single
+         * conversion point for queried and notified areas alike. */
+        Areas inView(int viewPattern){
+            if(viewPattern!=FocusTarget.REVERSED_VIEW)return this;
+            List<int[]> mirrored=new ArrayList<int[]>();
+            for(int[] a:enabled)mirrored.add(new int[]{a[0],-a[3],a[2],-a[1],a[4]});
+            return new Areas(mode,count,reverse(coverage),spotSize,reverse(centerByIndex),reverse(rangeByIndex),mirrored);
+        }
+        private static FocusTarget.Rect reverse(FocusTarget.Rect r){return r==null?null:r.horizontalReverse();}
     }
 
     private final Object camera;
@@ -81,7 +109,7 @@ final class FocusCameraInfo {
         String mode=stringField(info,"focusAreaMode");
         Object rects=info.getClass().getField("rectInfos").get(info);
         int count=rects==null?0:Array.getLength(rects);
-        FocusTarget.Rect coverage=null,spotSize=null,centerByIndex=null;
+        FocusTarget.Rect coverage=null,spotSize=null,centerByIndex=null,rangeByIndex=null;
         List<int[]> enabled=new ArrayList<int[]>();
         for(int i=0;i<count;i++){
             Object entry=Array.get(rects,i);
@@ -94,9 +122,10 @@ final class FocusCameraInfo {
             if(viewPattern==FocusTarget.REVERSED_VIEW)frame=frame.horizontalReverse();
             if(i==1)coverage=frame;
             if(index==1)centerByIndex=frame;
+            if(index==0)rangeByIndex=frame;
             if(type.getField("enable").getBoolean(entry))enabled.add(new int[]{index,frame.left,frame.top,frame.right,frame.bottom});
         }
-        return new Areas(mode,count,coverage,spotSize,centerByIndex,enabled);
+        return new Areas(mode,count,coverage,spotSize,centerByIndex,rangeByIndex,enabled);
     }
 
     private static String stringField(Object o,String name)throws Exception{

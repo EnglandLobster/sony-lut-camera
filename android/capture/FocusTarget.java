@@ -27,9 +27,15 @@ final class FocusTarget {
     private final int width,height;
     private final Rect fixed;
 
-    private FocusTarget(Rect fixed,Rect bounds,int x,int y,int width,int height){
-        this.fixed=fixed;this.bounds=bounds;this.x=x;this.y=y;this.width=width;this.height=height;
+    /** A coverage outline (multi's index 0), never a focus point: drawn
+     * white and never turned green; Sony's in-focus frames draw inside it. */
+    private final boolean range;
+
+    private FocusTarget(Rect fixed,Rect bounds,int x,int y,int width,int height){this(fixed,bounds,x,y,width,height,false);}
+    private FocusTarget(Rect fixed,Rect bounds,int x,int y,int width,int height,boolean range){
+        this.fixed=fixed;this.bounds=bounds;this.x=x;this.y=y;this.width=width;this.height=height;this.range=range;
     }
+    boolean range(){return range;}
 
     static boolean flexible(String area){return area!=null&&(area.startsWith("flex-spot")
         ||"expand-flex-spot".equals(area)||"expanded-flex-spot".equals(area));}
@@ -41,6 +47,18 @@ final class FocusTarget {
     }
 
     static FocusTarget resolve(String area,int x,int y,Rect coverage,Rect spotSize,Rect notifiedCenter){
+        return resolve(area,x,y,coverage,spotSize,notifiedCenter,null,true);
+    }
+    /**
+     * @param range index 0 of the current area, already in view orientation
+     * @param face  the camera's face detection is on ("auto")
+     *
+     * Multi (广域) idles like Sony's AFMulti: the index 0 outline when face
+     * detection is off, nothing when it is on, and nothing rather than a
+     * made-up centred box when the metadata is missing or not frame space.
+     */
+    static FocusTarget resolve(String area,int x,int y,Rect coverage,Rect spotSize,Rect notifiedCenter,Rect range,boolean face){
+        if("multi".equals(area))return face||!valid(range)?null:new FocusTarget(range,null,0,0,0,0,true);
         if(centered(area)){
             Rect frame=valid(coverage)?coverage:valid(notifiedCenter)?notifiedCenter:CENTER;
             return new FocusTarget(frame,null,0,0,0,0);

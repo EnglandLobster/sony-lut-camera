@@ -77,6 +77,29 @@ final class FocusControls {
         if(csv!=null)for(String v:csv.split(",")){v=v.trim();if(v.length()>0&&!out.contains(v))out.add(v);}
         return out;
     }
+    private static final List<String> PHASE_AREAS=java.util.Arrays.asList("wide","spot","local");
+    private static final List<String> CONTRAST_AREAS=java.util.Arrays.asList("multi","center");
+    /** UNKNOWN keeps the camera's current area and resolves to its group;
+     * an area of neither group stays the only choice, so the row cannot
+     * send an area this lens may not support. */
+    static FocusCameraInfo.Sensor resolveSensor(FocusCameraInfo.Sensor sensor,String current){
+        if(sensor!=FocusCameraInfo.Sensor.UNKNOWN)return sensor;
+        if(PHASE_AREAS.contains(current))return FocusCameraInfo.Sensor.PHASE;
+        if(CONTRAST_AREAS.contains(current)||FocusTarget.flexible(current))return FocusCameraInfo.Sensor.CONTRAST;
+        return FocusCameraInfo.Sensor.UNKNOWN;
+    }
+    static List<String> areaValues(String csv,FocusCameraInfo.Sensor sensor,String current){
+        FocusCameraInfo.Sensor resolved=resolveSensor(sensor,current);
+        if(resolved==FocusCameraInfo.Sensor.UNKNOWN){
+            List<String> out=new ArrayList<String>();
+            if(current!=null&&values(csv).contains(current))out.add(current);
+            return out;
+        }
+        List<String> out=areaValues(csv,resolved==FocusCameraInfo.Sensor.PHASE);
+        if(current!=null&&!out.contains(current)&&values(csv).contains(current)
+                &&(resolved==FocusCameraInfo.Sensor.PHASE?PHASE_AREAS.contains(current):!PHASE_AREAS.contains(current)))out.add(0,current);
+        return out;
+    }
     private static List<String> areaValues(String csv,boolean independentSensor){
         List<String> advertised=values(csv),out=new ArrayList<String>();
         String[] members=independentSensor?new String[]{"wide","spot","local"}:new String[]{"multi","center"};
@@ -100,7 +123,8 @@ final class FocusControls {
         original=saved;restorePending=!adopted.isEmpty();
         area=p.get("focus-area-type");
         FocusCameraInfo.Lens lens=cameraInfo==null?new FocusCameraInfo.Lens(null,null):cameraInfo.lens();
-        areas.clear();areas.addAll(areaValues(p.get("focus-area-type-values"),lens.independentSensor()));
+        sensor=lens.sensor();lensType=lens.type;
+        areas.clear();areas.addAll(areaValues(p.get("focus-area-type-values"),sensor,area));
         hasPointCoordinates=p.get("focus-point-x")!=null&&p.get("focus-point-y")!=null;
         x=clamp(number(p.get("focus-point-x")));y=clamp(number(p.get("focus-point-y")));
         List<String> faces=values(p.get("face-detection-mode-values"));
@@ -118,7 +142,29 @@ final class FocusControls {
             try{commit(area,remembered.x,remembered.y);}catch(Exception e){skipped.add("point");log("focus_restore_skipped","point "+e);}
         if(queried==null)refreshTarget();
         log("focus_open",state()+" areas="+areas+" face_values="+faces+" skipped="+skipped
-            +" lens_type="+lens.type+" phase_shift_sensor="+lens.phaseShiftSensor);
+            +" lens_type="+lens.type+" phase_shift_sensor="+lens.phaseShiftSensor
+            +" sensor="+sensor+" resolved="+resolveSensor(sensor,area));
+    }
+    private FocusCameraInfo.Sensor sensor=FocusCameraInfo.Sensor.UNKNOWN;
+    private String lensType;
+    /** A lens or mode change can change the AF sensor and the advertised
+     * areas; re-read both before the area row is offered again. */
+    void refreshSensor(){
+        if(original==null||editing)return;
+        try{
+            Map<String,String> p=driver.read();
+            FocusCameraInfo.Lens lens=cameraInfo==null?new FocusCameraInfo.Lens(null,null):cameraInfo.lens();
+            String current=p.get("focus-area-type");
+            List<String> next=areaValues(p.get("focus-area-type-values"),lens.sensor(),current);
+            boolean changed=lens.sensor()!=sensor||!next.equals(areas)||(current!=null&&!current.equals(area));
+            if(!changed)return;
+            sensor=lens.sensor();lensType=lens.type;
+            areas.clear();areas.addAll(next);
+            if(current!=null&&!current.equals(area)){area=current;notified=null;}
+            refreshTarget();
+            log("focus_sensor_changed","lens_type="+lensType+" phase_shift_sensor="+lens.phaseShiftSensor
+                +" sensor="+sensor+" resolved="+resolveSensor(sensor,area)+" area="+area+" areas="+areas);
+        }catch(Exception e){log("focus_sensor_refresh_error",String.valueOf(e));}
     }
 
     /** The native settings exit restores; null outside a session. */
@@ -138,9 +184,11 @@ final class FocusControls {
     int y(){return editing?editY:y;}
     boolean flexible(){return FocusTarget.flexible(area);}
 
+    /** Areas are kept as Sony reports them (NORMAL_VIEW) and converted once,
+     * at target()/FocusFeedback, for the current view pattern. */
     private void refreshTarget(){
         String targetArea=editing?editArea:area;
-        queried=cameraInfo!=null&&targetArea!=null?cameraInfo.getFocusAreaInfos(aspect,viewPattern,targetArea):null;
+        queried=cameraInfo!=null&&targetArea!=null?cameraInfo.getFocusAreaInfos(aspect,FocusTarget.NORMAL_VIEW,targetArea):null;
     }
     void viewPattern(int pattern){
         if(viewPattern==pattern)return;
@@ -151,14 +199,18 @@ final class FocusControls {
         if(frames!=null&&frames.mode!=null&&frames.mode.equals(area))notified=frames;
         refreshTarget();
     }
+    /** AF frames of the current area in NORMAL_VIEW; FocusFeedback mirrors them. */
     List<int[]> frames(){
         if(notified!=null&&notified.mode.equals(area))return notified.enabled;
         return queried!=null&&queried.mode.equals(area)?queried.enabled:null;
     }
     FocusTarget target(){
-        FocusTarget.Rect listenerCenter=notified!=null&&notified.mode.equals(area)?notified.centerByIndex:null;
-        if(listenerCenter!=null&&viewPattern==FocusTarget.REVERSED_VIEW)listenerCenter=listenerCenter.horizontalReverse();
-        return FocusTarget.resolve(editing?editArea:area,x(),y(),queried==null?null:queried.coverage,queried==null?null:queried.spotSize,listenerCenter);
+        FocusCameraInfo.Areas listener=notified!=null&&notified.mode.equals(area)?notified.inView(viewPattern):null;
+        FocusCameraInfo.Areas query=queried==null?null:queried.inView(viewPattern);
+        FocusTarget.Rect range=query!=null&&query.rangeByIndex!=null&&query.rangeByIndex.inVideo()?query.rangeByIndex
+            :listener==null?null:listener.rangeByIndex;
+        return FocusTarget.resolve(editing?editArea:area,x(),y(),query==null?null:query.coverage,query==null?null:query.spotSize,
+            listener==null?null:listener.centerByIndex,range,face());
     }
 
     /** A camera that refuses an area for this session loses it from the

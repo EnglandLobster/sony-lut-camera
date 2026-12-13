@@ -30,6 +30,10 @@ final class FocusFeedback {
     private final List<int[]> held=new ArrayList<int[]>();
     private boolean started;
     private List<int[]> shown=new ArrayList<int[]>();
+    /** Frames are held as Sony reports them (NORMAL_VIEW) and mirrored here,
+     * once, for the current view pattern, like the idle target. */
+    private int viewPattern=FocusTarget.NORMAL_VIEW;
+    void viewPattern(int pattern){viewPattern=pattern;}
 
     void start(){state=State.WORKING;focused.clear();shown=new ArrayList<int[]>();started=true;}
     void done(int status,int[] indexes){
@@ -63,7 +67,10 @@ final class FocusFeedback {
      * {left,top,right,bottom}. Empty when Sony did not say which frames
      * focused or their coordinates are not frame space. */
     List<int[]> lockedFrames(){
-        return state==State.LOCKED?new ArrayList<int[]>(shown):new ArrayList<int[]>();
+        List<int[]> out=new ArrayList<int[]>();
+        if(state!=State.LOCKED)return out;
+        for(int[] r:shown)out.add(viewPattern==FocusTarget.REVERSED_VIEW?new int[]{-r[2],r[1],-r[0],r[3]}:r.clone());
+        return out;
     }
     // Single-target modes use the HUD target for confirmation.
     private boolean targetMode(){return FocusTarget.supported(mode);}
