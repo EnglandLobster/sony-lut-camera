@@ -659,6 +659,16 @@ public final class ViewfinderControlsTest {
             check(w.panel()==ViewfinderControls.Panel.SETTINGS&&w.rowCount()<=PanelMotion.VISIBLE_ROWS&&w.firstVisible()==0,"settings fit the card");
             w.closePanel();e.close();
         }
+        {   // RX1R II aperture ring in M: the top dial falls through to shutter.
+            ManualExposureTest.Camera rx=new ManualExposureTest.Camera("manual-exposure");rx.ring=true;rx.aperture("200");
+            ManualExposure ex=new ManualExposure(rx,null);ex.open(new ManualExposure.Memory(),true);
+            Host h=new Host();ViewfinderControls vc=new ViewfinderControls(ex,null,new ControlLayout(Arrays.asList(D1,D2)),true,h);h.controls=vc;
+            vc.rotate(D1,1);
+            check(rx.shutter().equals("1/125")&&h.hint.startsWith("光圈由镜头控制")&&h.hint.contains("拨轮 快门"),"first turn hands the dial to shutter: "+h.hint);
+            vc.rotate(D1,1);check(rx.shutter().equals("1/250"),"top dial now sets shutter in M");
+            vc.rotate(D2,1);check(rx.shutter().equals("1/500"),"wheel still sets shutter");
+            ex.close();
+        }
         System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, dial follow, memory, composition grid, trash-key exit, list window rule");
     }
 }

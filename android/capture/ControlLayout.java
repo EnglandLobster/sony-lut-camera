@@ -101,11 +101,22 @@ final class ControlLayout {
         return index;
     }
     /** True when one input must share two functions; centre switches them. */
-    boolean shared(ManualExposure.Mode mode){return order.size()==1&&mode!=ManualExposure.Mode.P;}
+    boolean shared(ManualExposure.Mode mode){return shared(mode,false);}
+    /** With the aperture owned by the lens, A and M keep one function. */
+    boolean shared(ManualExposure.Mode mode,boolean apertureOwned){
+        return order.size()==1&&mode!=ManualExposure.Mode.P&&!(apertureOwned&&(mode==ManualExposure.Mode.A||mode==ManualExposure.Mode.M));
+    }
 
-    Action action(ManualExposure.Mode mode,Input input,boolean alternate){
+    Action action(ManualExposure.Mode mode,Input input,boolean alternate){return action(mode,input,alternate,false);}
+    /** @param apertureOwned the lens ring or body sets the aperture (RX1R II,
+     * a lens without electronic aperture): a dial that would step it gets
+     * the other function of that mode instead: shutter in M, compensation
+     * in A (a third input keeps ISO). */
+    Action action(ManualExposure.Mode mode,Input input,boolean alternate,boolean apertureOwned){
         if(cameraOwns(input))return Action.NONE;
         int role=role(input);
+        if(apertureOwned&&mode==ManualExposure.Mode.M)return role>=2&&order.size()>1?Action.ISO:Action.SHUTTER;
+        if(apertureOwned&&mode==ManualExposure.Mode.A)return role>=2&&order.size()>1?Action.ISO:Action.EV;
         if(order.size()==1){
             switch(mode){
                 case A:return alternate?Action.EV:Action.APERTURE;
@@ -124,16 +135,17 @@ final class ControlLayout {
     }
 
     /** Short on-screen legend for the current mode. */
-    String hint(ManualExposure.Mode mode,boolean alternate,boolean softwareEvAvailable){
+    String hint(ManualExposure.Mode mode,boolean alternate,boolean softwareEvAvailable){return hint(mode,alternate,softwareEvAvailable,false);}
+    String hint(ManualExposure.Mode mode,boolean alternate,boolean softwareEvAvailable,boolean apertureOwned){
         StringBuilder text=new StringBuilder();
         String[] names=names();
         for(int i=0;i<order.size()&&i<3;i++){
-            Action action=action(mode,order.get(i),alternate);
+            Action action=action(mode,order.get(i),alternate,apertureOwned);
             if(action==Action.NONE||action==Action.EV&&!softwareEvAvailable)continue;
             if(text.length()>0)text.append(" · ");
             text.append(names[i]).append(' ').append(label(action));
         }
-        if(shared(mode)){
+        if(shared(mode,apertureOwned)){
             if(text.length()>0)text.append(" · ");
             text.append("● 切换");
         }

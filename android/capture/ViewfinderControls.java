@@ -281,7 +281,7 @@ final class ViewfinderControls {
     /** One rotary detent (or a coalesced burst). */
     void rotate(ControlLayout.Input input,int steps){
         if(steps==0)return;
-        ControlLayout.Action liveAction=panel==Panel.NONE?layout.action(exposure.mode(),input,alternate):ControlLayout.Action.NONE;
+        ControlLayout.Action liveAction=panel==Panel.NONE?layout.action(exposure.mode(),input,alternate,exposure.apertureOwned()):ControlLayout.Action.NONE;
         if(liveAction==ControlLayout.Action.EV){
             if(pendingRow!=Row.EV)settle();
             queueEv(exposure.stepEvTarget(shownEv(),steps));
@@ -290,8 +290,13 @@ final class ViewfinderControls {
         settle();
         try{
             switch(panel){
-                case NONE:
-                    exposure.step(liveAction,steps);host.changed();return;
+                case NONE:{
+                    boolean owned=exposure.apertureOwned();
+                    exposure.step(liveAction,steps);
+                    // The lens took the aperture: say what the dials do now.
+                    if(!owned&&exposure.apertureOwned()){alternate=false;host.hint("光圈由镜头控制 · "+dialHint());}
+                    host.changed();return;
+                }
                 case POINT:{
                     boolean horizontal=layout.role(input)==0;
                     if(focus.movePoint(horizontal?steps:0,horizontal?0:steps))host.changed();
@@ -333,7 +338,7 @@ final class ViewfinderControls {
         if(action==UiKeyActions.LEFT){open(Panel.WB);return true;}
         if(action==UiKeyActions.DOWN||action==UiKeyActions.FN){open(Panel.SETTINGS);return true;}
         if(action==UiKeyActions.OK){
-            if(layout.shared(exposure.mode())){alternate=!alternate;host.hint(dialHint());}
+            if(layout.shared(exposure.mode(),exposure.apertureOwned())){alternate=!alternate;host.hint(dialHint());}
             else if(directFocusPoint())enterPoint(true);
             else{
                 if(exposure.evAvailable()||exposure.evDialLocked())queueEv(0);
@@ -732,9 +737,9 @@ final class ViewfinderControls {
         pointFromLive=fromLive;
     }
     private boolean directFocusPoint(){
-        return !layout.shared(exposure.mode())&&focus!=null&&focus.flexible()&&focus.pointAvailable();
+        return !layout.shared(exposure.mode(),exposure.apertureOwned())&&focus!=null&&focus.flexible()&&focus.pointAvailable();
     }
-    private boolean liveEvReset(){return !layout.shared(exposure.mode())&&!directFocusPoint();}
+    private boolean liveEvReset(){return !layout.shared(exposure.mode(),exposure.apertureOwned())&&!directFocusPoint();}
 
     private boolean point(int action)throws Exception{
         int dx=0,dy=0;
@@ -825,7 +830,7 @@ final class ViewfinderControls {
         }
     }
     private boolean softwareEvAvailable(){return exposure.evAvailable()&&!exposure.evDialLocked();}
-    private String dialHint(){return layout.hint(exposure.mode(),alternate,softwareEvAvailable());}
+    private String dialHint(){return layout.hint(exposure.mode(),alternate,softwareEvAvailable(),exposure.apertureOwned());}
     String liveHint(){
         if(directFocusPoint())return softwareEvAvailable()?"● 对焦点 · ↓ EV":"● 对焦点";
         return softwareEvAvailable()?"↓ EV":"";
