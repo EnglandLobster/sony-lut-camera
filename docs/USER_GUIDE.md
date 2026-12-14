@@ -1,11 +1,11 @@
 # LUT Camera 新手安装与使用教程
 
-**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.2** 和测试版 **v0.12.3-beta.8**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
+**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.2** 和测试版 **v0.12.3-beta.9**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
 
 > **[直接下载 LUT Camera v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)**
 > [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
 
-测试版 [v0.12.3-beta.8](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.8) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.8/SonyLutCamera-v0.12.3-beta.8.apk)。修复 M／S 小尺寸或裁切画幅时，连续拍摄偶尔退出或重启的问题。
+测试版 [v0.12.3-beta.9](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.9/SonyLutCamera-v0.12.3-beta.9.apk)。老机身自动使用原生画幅和 L，避开缩图或裁切连拍重启。
 
 **操作路线：准备 APK 和安装工具 → 相机设为 MTP → 连接电脑 → 选择本地 APK 安装 → 相机里打开 LUT Camera。**
 
@@ -123,7 +123,7 @@ chmod +x ./pmca-console-v0.18-osx
 
 beta.4 起，在 LUT 库按 **MENU → 应用设置 → 照片规格**。选中「画幅比例」「照片像素」或「JPEG 画质」，按中央键打开档位，再按一次确认。按 MENU 返回。菜单显示机身支持的选项。L／M／S 对应机身提供的像素尺寸，设置会记住，取景栏显示实际拍摄规格。
 
-平台版本低于 2.10 的老机身（A7、A7R、A7S、A5000、A5100、A6000、RX100 III、HX60、HX400 等）只提供原生画幅和 L，菜单会显示「当前机身固件仅支持原生画幅与尺寸，已停用缩小/裁切以保证稳定」。这些机身做缩小或裁切存图时可能整机重启。JPEG 画质照常可选。
+beta.9 起，平台版本低于 2.10 的机身（如 A6000、A7、A7R、A7S、A5000、A5100、RX100 III、HX60／HX400）只提供原生画幅和 L，避开缩图或裁切时的固件保存问题。旧的 M／S 或裁切设置会自动退回原生 L，JPEG 画质仍可选。平台版本 2.10 及以上的机身继续支持 L／M／S、3:2／16:9／4:3／1:1 和「＋原片」单槽保存。
 
 ### 曝光、ISO、白平衡和对焦
 
@@ -261,7 +261,9 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 
 ## 版本动态
 
-**v0.12.3-beta.8** 修复 M／S 小尺寸或裁切画幅时，连续拍摄偶尔退出或重启的问题。 等成片写入存储卡后再切换回看。若问题仍出现，可导出 `REPORT.ZIP` 帮助定位。（更正：这项修复对 A6000 等老机型无效，下一版改为在这些机身上只提供原生画幅与 L。）包含 beta.1–beta.7，可从 v0.12.2 或本系列较早测试版直接覆盖升级。
+**v0.12.3-beta.9** 老机身自动用原生画幅和 L，避开缩图或裁切连拍重启。平台版本 2.10 及以上的机身仍可选完整照片规格，M／S 每张省回约 0.3–0.6 秒的额外等待。包含 beta.1–beta.8 的全部有效更新，可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
+
+**v0.12.3-beta.8** 增加了缩放或裁切后的写盘等待。A6000（固件 3.21，PF 2.4）实测在 beta.8 等待写卡期间仍发生缩图保存重启。建议直接升级到 [v0.12.3-beta.9](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9)。
 
 **v0.12.3-beta.7** 修复取景时直接关机偶尔卡住、镜头不回缩，以及「＋原片」在 M／S 或 16:9 下保存卡住的问题。沿用进 App 前在原生相机改过的曝光参数，识别实体光圈环接管光圈后自动调整拨轮功能。更新广域四角标、翻转屏对焦框和「区／局部」选项，修复老卡首次升级误报。包含 beta.1–beta.6，可从 v0.12.2 或本系列较早测试版直接覆盖升级。
 
