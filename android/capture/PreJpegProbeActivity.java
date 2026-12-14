@@ -315,6 +315,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private final int[] gradedReviewBins=new int[LumaHistogram.BINS],sourceReviewBins=new int[LumaHistogram.BINS];
     private PhotoFiles photoFiles;
     private Object retainedImage;private long lutCache;private Bitmap lutReview;
+    /** PROP_VERSION_PLATFORM rule for Scale/Crop outputs; unknown until read (= not allowed). */
+    private volatile FilterStorePolicy filterStore=FilterStorePolicy.forPlatform(null);
+    /** This shot's Sony filter output, if CapturePrescale produced one. */
+    private volatile Object filterOutputImage;
     private final SonyCapturePrescale prescale = new SonyCapturePrescale(){
         public boolean releaseImage(Object image){return PreJpegProbeActivity.this.release(image);}
         public long now(){return SystemClock.elapsedRealtime();}
@@ -636,8 +640,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         for(String field:new String[]{"PROP_MODEL_NAME","PROP_VERSION_PLATFORM"})try{
             String value=String.valueOf(get.invoke(null,props.getField(field).get(null)));
             if("PROP_MODEL_NAME".equals(field))captureModel=value;
+            if("PROP_VERSION_PLATFORM".equals(field))filterStore=FilterStorePolicy.forPlatform(value);
             event("platform_property",field+"="+value);
         }catch(Exception unavailable){event("platform_property",field+" unavailable="+cause(unavailable));}
+        event("filter_store_policy",filterStore.describe());
         try{captureFirmware=String.valueOf(props.getMethod("getFirmwareVersion").invoke(null));event("firmware",captureFirmware);}
         catch(Exception unavailable){event("firmware","unavailable="+cause(unavailable));}
         File map;
@@ -738,7 +744,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("camera_capabilities","drive="+p.get("drive-mode-values")+" sizes="+p.get("picture-size-values")
                 +" quality="+p.get("jpeg-quality-values")+" apsc="+apscParameters(p));
             if(productUi()){
-                PhotoFormat advertised=new PhotoFormat(initialCaptureSettings,null);
+                PhotoFormat advertised=new PhotoFormat(initialCaptureSettings,null,filterStore);
                 sensorMaximum=advertised.nativeMaximum;
                 if(sensorMaximum==null||sensorMaximum.area()>captureMap.entry.pixels*1100000L)
                     throw new IOException("picture-size: invalid sensor maximum "+sensorMaximum);
@@ -861,7 +867,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         PhotoFormat.Choice preference=product?new PhotoFormat.Choice(getIntent().getStringExtra(PhotoFormat.ASPECT),
             getIntent().getStringExtra(PhotoFormat.SIZE),getIntent().getStringExtra(PhotoFormat.QUALITY)):null;
         captureParameters=new CameraExposureDriver(camera);
-        captureSetup=new CaptureSetup(captureParameters,product?sensorMaximum:captureGeometry,journal,preference);
+        captureSetup=new CaptureSetup(captureParameters,product?sensorMaximum:captureGeometry,journal,preference,filterStore);
         captureSetup.open(product,pending);
         if(captureSetup.recoveryIssue()!=null)event("capture_settings_recovery_deferred",captureSetup.recoveryIssue());
     }
@@ -1069,6 +1075,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         final long token;
         final Method store;
         try{
+            // Last line of the platform rule: before PF 2.10 a Sony filter
+            // output never reaches storeImage (CapturePrescale never makes one).
+            filterStore.checkStore(image!=null&&image==filterOutputImage);
             store=sequenceType.getMethod("storeImage",type,boolean.class);
             if(recoveryFence!=null)recoveryFence.acquire();
             // Snapshot only at submission. The next shot can develop while
@@ -1311,6 +1320,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(!((Boolean)imageType.getMethod("isValid").invoke(image)).booleanValue()){
                 event("failure_records_skipped","where="+where+" image_invalid=true missing="+missing);return false;
             }
+            if(image==filterOutputImage&&!filterStore.allowed){
+                event("failure_records_skipped","where="+where+" filter_output=true "+filterStore.describe());return false;
+            }
             failureRecords=true;failureRecordsGraded=lutApplied;
             event("failure_records_begin","where="+where+" missing="+missing+" lut_applied="+lutApplied);
             Method store=sequenceType.getMethod("storeImage",imageType,boolean.class);
@@ -1326,7 +1338,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void process(Object raw,CaptureGeometry prescaleTarget,CaptureGeometry nativeTier){
         Object image=null, originalImage=null;
         boolean rawTransferred=false,imageTransferred=false,filterOutput=false;
-        storesIssued=0;
+        storesIssued=0;filterOutputImage=null;
         try{
             if(develops()){
                 Object f=filter;event("develop_begin","release_source=true raw_file_store="+rawPaired());long begin=SystemClock.elapsedRealtime();
@@ -1374,8 +1386,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     // without "+原片" the shot continues on one Sony slot: the
                     // original is stored from this same buffer (release=false)
                     // and then graded in place, as for the L tier.
-                    CapturePrescale.Result prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired());
-                    if(prepared.image!=image){lutDescriptor=prepared.descriptor;filterOutput=true;}
+                    CapturePrescale.Result prepared=CapturePrescale.apply(prescale,image,developed,prescaleTarget,nativeTier,rawPaired(),filterStore);
+                    if(prepared.image!=image){lutDescriptor=prepared.descriptor;filterOutput=true;filterOutputImage=prepared.image;}
                     image=prepared.image;
                     developedGeometry=prepared.size;
                     String targetAspect=PhotoFormat.aspectOf(prescaleTarget);
@@ -1470,20 +1482,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(!active)ui.post(new Runnable(){public void run(){close();}});
     }catch(Throwable e){failure("verify",e);}}
     /** Work thread, after storeImage returned: show the result and allow the
-     * next shot while Sony writes the card. A Sony filter output (M/S scale,
-     * cross-aspect crop) is first left alone until its file is written; see
-     * {@link FilterStoreQuiesce}. */
+     * next shot while Sony writes the card. */
     private void releaseQueued(final QueuedShot q,boolean filterOutput){
         long at=SystemClock.elapsedRealtime();
         event("store_accepted","call_ms="+(at-storeAt)+" queued=true token="+q.token+" from_press_ms="+(at-pressAt)+" written="+(q.file!=null)+" filter_output="+filterOutput);
-        if(FilterStoreQuiesce.required(filterOutput,true))quiesceFilterStore(q,at);
         gate.saved();
         ui.post(new Runnable(){public void run(){
             writingChanged();
             if(!active||destroyed){close();return;}
             try{endProcessing();long start=SystemClock.elapsedRealtime();
-                // Durable: the first camera call after a queued store (momo
-                // A6000 beta.7 never logged the review that follows it).
+                // Durable: the first camera call after a queued store.
                 event("preview_stop_begin","shot="+q.shot+" written="+(q.file!=null)+" handed_off="+q.handedOff);
                 camera.stopPreview();long stopped=SystemClock.elapsedRealtime();
                 event("preview_stop_done","ms="+(stopped-start));
@@ -1491,22 +1499,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped)+" queued=true");
             }catch(Throwable e){failure("show_review",e);}
         }});
-    }
-    /** Work thread: no camera call until Sony has written this filter output. */
-    private void quiesceFilterStore(final QueuedShot q,long returnedAt){
-        event("store_quiesce_begin","shot="+q.shot+" token="+q.token+" limit_ms="+FilterStoreQuiesce.LIMIT_MS);
-        String outcome;
-        try{
-            outcome=FilterStoreQuiesce.await(storeTurn,new FilterStoreQuiesce.Store(){
-                public boolean written(){return q.file!=null;}
-                public boolean handedOff(){return q.handedOff;}
-                public boolean failed(){return q.failed||gate.state()==PreJpegGate.State.FAILED;}
-                public boolean stopped(){return closed;}
-            },FilterStoreQuiesce.LIMIT_MS,new FilterStoreQuiesce.Clock(){
-                public long now(){return SystemClock.elapsedRealtime();}
-            });
-        }catch(InterruptedException e){Thread.currentThread().interrupt();outcome="interrupted";}
-        event("store_quiesced","outcome="+outcome+" ms="+(SystemClock.elapsedRealtime()-returnedAt)+" shot="+q.shot);
     }
     /** Work thread: one unconfirmed store at a time. The next shot has already
      * been captured, developed and graded; only its store waits. */

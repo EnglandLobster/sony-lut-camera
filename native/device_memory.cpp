@@ -19,6 +19,7 @@
 #include "device_memory_span.hpp"
 #include "device_memory_api.hpp"
 #include "device_memory_descriptor.hpp"
+#include "device_memory_mapping.hpp"
 namespace {
 void* library(){static void* lib=dlopen("libcameraseq.so",RTLD_NOW);if(!lib)throw std::runtime_error("libcameraseq unavailable");return lib;}
 template<class T>T symbol(const char* name){void* p=dlsym(library(),name);if(!p)throw std::runtime_error("required device-memory symbol unavailable");return reinterpret_cast<T>(p);}
@@ -73,25 +74,25 @@ sl::UyvyLayout uyvyLayout(void* m,unsigned span){
         number(m,"image-target-width"),number(m,"image-target-height"),number(m,"image-target-x-offset"),
         number(m,"image-target-y-offset"),number(m,"image-data-offset"),span);
 }
-class Mapping {
-    void* util;void* base=nullptr;unsigned mapped=0;int fd=-1;
-    typedef int(*Unmap)(void*,void*,unsigned,int);Unmap unmap;
+// Second read right before mapping: the image still has the handle, the
+// physical start and the span recorded in the validated descriptor. Only
+// that snapshot's span is mapped.
+const sl::ImageDescriptor& reread(void* m,const sl::ImageDescriptor& validated){
+    unsigned address=0;
+    const unsigned span=memorySpan(m,address);
+    sl::confirmSnapshot(validated,static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m)),address,span);
+    return validated;
+}
+void* mappingService(){
+    void* util=symbol<void*(*)()>("_ZN6scalar13CameraSeqUtil11getInstanceEv")();
+    if(!util)throw std::runtime_error("Sony image mapping service unavailable");
+    return util;
+}
+class Mapping:public sl::SharedMapping {
 public:
-    void* data=nullptr;unsigned size=0;
-    explicit Mapping(void* m){
-        unsigned address=0;
-        size=memorySpan(m,address);
-        util=symbol<void*(*)()>("_ZN6scalar13CameraSeqUtil11getInstanceEv")();
-        if(!util)throw std::runtime_error("Sony image mapping service unavailable");
-        unmap=symbol<Unmap>("_ZN6scalar13CameraSeqUtil17unmapSharedMemoryEPvji");
-        if(!symbol<int(*)(void*,unsigned,unsigned,void**,void**,unsigned*,int*)>("_ZN6scalar13CameraSeqUtil15mapSharedMemoryEjjPPvS2_PjPi")(util,address,size,&data,&base,&mapped,&fd))throw std::runtime_error("Sony image mapping failed");
-        if(!data||!base||mapped<size){
-            if(base)unmap(util,base,mapped,fd);
-            base=nullptr;
-            throw std::runtime_error("Sony image mapping returned an invalid span");
-        }
-    }
-    ~Mapping(){if(base)unmap(util,base,mapped,fd);}
+    Mapping(void* m,const sl::ImageDescriptor& validated):sl::SharedMapping(mappingService(),
+        symbol<sl::MapShared>("_ZN6scalar13CameraSeqUtil15mapSharedMemoryEjjPPvS2_PjPi"),
+        symbol<sl::UnmapShared>("_ZN6scalar13CameraSeqUtil17unmapSharedMemoryEPvji"),reread(m,validated)){}
 };
 void fail(JNIEnv* e,const char* msg){if(!e->ExceptionCheck())e->ThrowNew(e->FindClass("java/lang/IllegalStateException"),msg);}
 struct CachedLut {sl::Lut lut;sl::YuvLutTable table;int workers;std::string loadInfo;
@@ -166,8 +167,7 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
     const sl::UyvyLayout layout=descriptor.layout(descriptor.width,descriptor.height);
     lutStage(e,owner,LUT_DESCRIBED);
     {
-        Mapping map(m);mapTime=sl::milliseconds()-callStart;
-        if(map.size!=descriptor.span)throw std::runtime_error("mapped span differs from the image descriptor");
+        Mapping map(m,descriptor);mapTime=sl::milliseconds()-callStart;
         lutStage(e,owner,LUT_MAPPED,"desc="+descriptor.token()+" checked="+(expected.empty()?"layout":"descriptor"));
         const sl::UyvyRegion bounds{0,0,int(layout.width),int(layout.height)};
         const sl::UyvyRegion visible=cropWidth>0
@@ -271,8 +271,10 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native
         JNIEnv* e,jclass,jobject image,jobject bitmap,jint cropWidth,jint cropHeight,jint step,jintArray bins){
     try {
         void* m=memory(e,image);
-        Mapping map(m);
-        const sl::UyvyLayout layout=uyvyLayout(m,map.size);
+        // One snapshot for the bounds and the mapping, as for the LUT write.
+        const sl::ImageDescriptor d=describe(e,image);
+        Mapping map(m,d);
+        const sl::UyvyLayout layout(d.canvasWidth,d.canvasHeight,d.width,d.height,d.x,d.y,d.offset,map.size);
         const sl::UyvyRegion visible=cropWidth>0
             ?sl::UyvyRegion::centered(layout.width,layout.height,cropWidth,cropHeight)
             :sl::UyvyRegion{0,0,int(layout.width),int(layout.height)};
@@ -321,8 +323,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
         catch(const std::runtime_error&){throw std::runtime_error("pre-scale output and UYVY target dimensions differ");}
         unsigned inputAddress=0;
         const unsigned inputSpan=memorySpan(memory(e,input),inputAddress);
-        if(uint64_t(d.address)<uint64_t(inputAddress)+inputSpan
-                &&uint64_t(inputAddress)<uint64_t(d.address)+d.span)
+        if(sl::spansOverlap(d.address,d.span,inputAddress,inputSpan))
             throw std::runtime_error("pre-scale output aliases its input memory");
         std::ostringstream info;
         info<<"out_canvas="<<d.canvasWidth<<"x"<<d.canvasHeight<<" out_target="<<d.width<<"x"<<d.height<<"+"<<d.x<<"+"<<d.y

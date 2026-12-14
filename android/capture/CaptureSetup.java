@@ -45,6 +45,7 @@ final class CaptureSetup {
     private final CaptureGeometry geometry;
     private final Journal journal;
     private final PhotoFormat.Choice preference;
+    private final FilterStorePolicy filterStore;
     private final Map<String,String> requestedFormat = new LinkedHashMap<String,String>();
     private CaptureGeometry target;
     private String defaultAspect;
@@ -69,14 +70,19 @@ final class CaptureSetup {
     }
 
     CaptureSetup(ParameterDriver driver, CaptureGeometry geometry, Journal journal) {
-        this(driver, geometry, journal, null);
+        this(driver, geometry, journal, null, FilterStorePolicy.forPlatform(null));
     }
 
-    CaptureSetup(ParameterDriver driver, CaptureGeometry geometry, Journal journal, PhotoFormat.Choice preference) {
+    /** A product preference is resolved under the body's filter store rule:
+     * before PF 2.10 only the native aspect at L is ever written. */
+    CaptureSetup(ParameterDriver driver, CaptureGeometry geometry, Journal journal, PhotoFormat.Choice preference,
+                 FilterStorePolicy filterStore) {
+        if (filterStore == null) throw new IllegalArgumentException("filter store policy required");
         this.driver = driver;
         this.geometry = geometry;
         this.journal = journal;
         this.preference = preference;
+        this.filterStore = filterStore;
         target = geometry;
     }
 
@@ -135,7 +141,7 @@ final class CaptureSetup {
     }
 
     private void configureDimensions(Map<String,String> current) throws Exception {
-        PhotoFormat capabilities = new PhotoFormat(current, geometry);
+        PhotoFormat capabilities = new PhotoFormat(current, geometry, filterStore);
         PhotoFormat.Choice choice = capabilities.resolve(preference);
         defaultAspect = capabilities.resolve(new PhotoFormat.Choice(null, null, null)).aspect;
         Map<String,String> planned = capabilities.patch(choice);

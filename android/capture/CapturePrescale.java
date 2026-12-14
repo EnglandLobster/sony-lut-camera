@@ -90,14 +90,27 @@ final class CapturePrescale {
      * never returned). Sony encodes the buffer it is given (A7R II
      * m-3x2.TXT), so skipping the prescale would save full-size files.
      *
+     * A body whose platform may not store a filter output (before PF 2.10)
+     * never opens a Sony filter here: the developed image is returned as is
+     * (prescale_disabled). Its format menu offers the native aspect at L only.
+     *
      * Ownership: the returned image is owned by the caller. When it differs
      * from the input, the input was released here; when release fails the
      * input is kept and the stage output is released instead, so the caller
-     * never holds two slots and never sees a released image.
+     * never holds two slots and never sees a released image. Each Result is
+     * built before the release it follows, and the shot's live image changes
+     * by plain assignment right after a confirmed release, so no allocation
+     * failure can leave a consumed image as the fallback.
      */
     static Result apply(Camera camera, Object image, CaptureGeometry source, CaptureGeometry target,
-                        CaptureGeometry nativeTier, boolean savesRaw) {
+                        CaptureGeometry nativeTier, boolean savesRaw, FilterStorePolicy filterStore) {
         Result fallback = new Result(image, source, false, null);
+        if (filterStore == null || !filterStore.allowed) {
+            camera.event("prescale_disabled", "reason=" + (filterStore == null ? "platform_pf_unknown" : filterStore.reason())
+                + " platform=" + (filterStore == null ? null : filterStore.platform)
+                + " needed=" + (target != null && !target.same(source)) + " src=" + source + " dst=" + target);
+            return fallback;
+        }
         CaptureGeometry scaleSize = scaleSize(source, target, nativeTier);
         if (savesRaw || scaleSize == null || target.same(source)) {
             String reason = savesRaw ? "raw_store" : scaleSize == null ? "no_same_aspect_scale" : "already_target";
@@ -114,17 +127,19 @@ final class CapturePrescale {
         try {
             if (scale != null) {
                 execute(camera, scale, image);
+                Result scaled = new Result(scale.output, scaleSize, true, descriptor(scale.info));
                 // Sony needs a free slot even to attempt the crop, and the
                 // store needs one too. Only a successful release hands the
                 // shot over to the validated scale output.
                 stage = "release_source";
                 if (!camera.releaseImage(image)) throw new IOException("developed release failed");
-                fallback = new Result(scale.output, scaleSize, true, descriptor(scale.info));
+                fallback = scaled;
                 image = null;
             }
             if (crop != null) {
                 stage = "crop";
                 execute(camera, crop, fallback.image);
+                Result cropped = new Result(crop.output, target, true, descriptor(crop.info));
                 if (scale != null) {
                     stage = "release_scaled";
                     if (!camera.releaseImage(scale.output)) throw new IOException("scaled release failed");
@@ -133,20 +148,25 @@ final class CapturePrescale {
                     stage = "release_source";
                     if (!camera.releaseImage(fallback.image)) throw new IOException("developed release failed");
                 }
+                fallback = cropped;
             }
             Step last = crop == null ? scale : crop;
-            Result result = new Result(last.output, target, true, descriptor(last.info));
+            accepted = fallback.image;
+            stage = "report";
             camera.event("prescale_done", "src=" + source + " dst=" + target + " jpeg=" + target
                 + timings(camera, start, scale, crop) + " " + last.info + " single_slot=true");
-            accepted = result.image;
-            return result;
+            return fallback;
         } catch (Exception | LinkageError | OutOfMemoryError error) {
-            Throwable cause = error instanceof InvocationTargetException && error.getCause() != null
-                ? error.getCause() : error;
-            camera.event("prescale_fallback", "reason=" + stage + ":" + cause + " src=" + source
-                + " dst=" + fallback.size + " jpeg=" + target + timings(camera, start, scale, crop)
-                + " source_consumed=" + fallback.sourceConsumed);
             accepted = fallback.image;
+            try {
+                Throwable cause = error instanceof InvocationTargetException && error.getCause() != null
+                    ? error.getCause() : error;
+                camera.event("prescale_fallback", "reason=" + stage + ":" + cause + " src=" + source
+                    + " dst=" + fallback.size + " jpeg=" + target + timings(camera, start, scale, crop)
+                    + " source_consumed=" + fallback.sourceConsumed);
+            } catch (Throwable ignored) {
+                // The ownership result matters more than its log line.
+            }
             return fallback;
         } finally {
             // Every stage output not handed to the caller is released exactly once.
