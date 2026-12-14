@@ -1,16 +1,24 @@
-# v0.12.3-beta.8 测试包
+# v0.12.3-beta.9 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.8/SonyLutCamera-v0.12.3-beta.8.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.8) · [安装教程](USER_GUIDE.md)
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.9/SonyLutCamera-v0.12.3-beta.9.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9) · [安装教程](USER_GUIDE.md)
 
-code151。最新正式版为 v0.12.2。
+版本代码 152。最新正式版为 v0.12.2。
 
-- **修复 M／S 小尺寸与裁切画幅连续拍摄偶尔退出或重启。** 保存缩放或裁切后的成片时，先等照片写入存储卡，再切换回看并放行下一张，避免写入和停止取景重叠。全尺寸 L 档（未裁切）、「＋原片」和「＋RAW」沿用原有保存流程。
-- **补充保存与取景切换日志。** 如果老机型在小尺寸连续拍摄时仍遇异常，导出 `REPORT.ZIP` 即可帮助判断问题出在等待写入还是停止取景。
-- 包含 beta.1–beta.7 的全部更新，可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
+- **老机身自动使用原生画幅和 L，避开缩图或裁切连拍重启。** 第一代 BIONZ X 平台（PF 低于 2.10，如 A6000、A7、A7R、A7S、A5000、A5100、RX100 III、HX60／HX400 等）在「照片规格」中只提供原生画幅和 L。升级会把此前选过的 M／S 或裁切画幅自动退回原生 L，JPEG 画质仍可选。
+- **PF 2.10 及以上机身继续提供完整照片规格。** A7 II、A7R II、A7S II、A6300、A6500、RX1R II、RX100 IV／V、RX10 II 等仍可选 L／M／S、3:2／16:9／4:3／1:1，继续支持「＋原片」单槽保存。
+- **恢复 PF 2.10 及以上机身的 M／S 连拍速度。** 撤掉 beta.8 的额外写盘等待，每张省回约 0.3–0.6 秒的等待，保留保存和取景切换的关键诊断记录。
+- **加固内存映射和异常回退。** 映射前再次核对图像句柄、物理地址和内存范围，确保缩放流程在释放源图后遇到异常时使用仍有效的图像缓冲区。
+- 包含 beta.1–beta.8 的全部有效更新，可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
 
-本版真机验证待用户试用反馈。
+A6000（固件 3.21，PF 2.4）实测在 beta.8 等待写卡期间仍发生缩图保存重启。建议直接升级到 [v0.12.3-beta.9](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9)。 beta.9 的真机连拍表现仍待复测。
 
 ## 历史发行记录
+
+# v0.12.3-beta.8 测试包
+
+- beta.8 增加了缩放或裁切后的写盘等待和取景切换诊断。A6000（固件 3.21，PF 2.4）实测在 beta.8 等待写卡期间仍发生缩图保存重启。建议直接升级到 [v0.12.3-beta.9](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9)。
+
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.8)
 
 # v0.12.3-beta.7 测试包
 

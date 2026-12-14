@@ -14,7 +14,7 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.3-beta.8](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.8) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.8/SonyLutCamera-v0.12.3-beta.8.apk)。修复 M／S 小尺寸或裁切画幅时，连续拍摄偶尔退出或重启的问题。
+测试版 [v0.12.3-beta.9](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.9/SonyLutCamera-v0.12.3-beta.9.apk)。老机身自动使用原生画幅和 L，避开缩图或裁切连拍重启。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -131,12 +131,17 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 
 ## 版本动态
 
+**v0.12.3-beta.9**（预发行测试版）
+
+- **老机身自动使用原生画幅和 L，避开缩图或裁切连拍重启。** 第一代 BIONZ X 平台（PF 低于 2.10，如 A6000、A7、A7R、A7S、A5000、A5100、RX100 III、HX60／HX400 等）在「照片规格」中只提供原生画幅和 L。升级会把此前选过的 M／S 或裁切画幅自动退回原生 L，JPEG 画质仍可选。
+- **PF 2.10 及以上机身继续提供完整照片规格。** A7 II、A7R II、A7S II、A6300、A6500、RX1R II、RX100 IV／V、RX10 II 等仍可选 L／M／S、3:2／16:9／4:3／1:1，继续支持「＋原片」单槽保存。
+- **恢复 PF 2.10 及以上机身的 M／S 连拍速度。** 撤掉 beta.8 的额外写盘等待，每张省回约 0.3–0.6 秒的等待，保留保存和取景切换的关键诊断记录。
+- **加固内存映射和异常回退。** 映射前再次核对图像句柄、物理地址和内存范围，确保缩放流程在释放源图后遇到异常时使用仍有效的图像缓冲区。
+- 包含 beta.1–beta.8 的全部有效更新，可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
+
 **v0.12.3-beta.8**（预发行测试版）
 
-- **修复 M／S 小尺寸与裁切画幅连续拍摄偶尔退出或重启。** 保存缩放或裁切后的成片时，先等照片写入存储卡，再切换回看并放行下一张，避免写入和停止取景重叠。全尺寸 L 档（未裁切）、「＋原片」和「＋RAW」沿用原有保存流程。
-- **补充保存与取景切换日志。** 如果老机型在小尺寸连续拍摄时仍遇异常，导出 `REPORT.ZIP` 即可帮助判断问题出在等待写入还是停止取景。
-- 包含 beta.1–beta.7 的全部更新，可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
-- 更正（2026-12-13）：第一条的修复不成立。A6000 3.21 的 beta.8 日志里，两次整机重启都在等待照片写入时发生；下一版改为平台版本低于 2.10 的老机身只提供原生画幅与 L。
+- beta.8 增加了缩放和裁切后的写盘等待与诊断记录。A6000（固件 3.21，PF 2.4）实测在 beta.8 等待写卡期间仍发生缩图保存重启。建议直接升级到 [v0.12.3-beta.9](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9)。
 
 **v0.12.3-beta.7**（预发行测试版）
 
