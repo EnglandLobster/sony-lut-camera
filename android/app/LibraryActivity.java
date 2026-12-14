@@ -48,6 +48,7 @@ public final class LibraryActivity extends Activity {
         if(state!=null){capturePending=state.getBoolean("capture_pending");captureAway=state.getBoolean("capture_away");}
         try{UiFont.get(this);fontMs=SystemClock.elapsedRealtime()-createdAt;}catch(RuntimeException e){android.util.Log.e("LutLibrary","font_failed",e);android.widget.TextView error=new android.widget.TextView(this);error.setText("Font could not load. Please update LUT Camera.\nMENU: Exit");setContentView(error);return;}
         page=new CameraPage(this);setContentView(page);
+        dropFilterOnlyFormat("home");
         page.motion(motionEnabled());
         // Test switch: am start … --ez motion_probe true logs onDraw allocations per animation.
         if(getIntent().getBooleanExtra("motion_probe",false))page.probeAllocations();
@@ -214,10 +215,25 @@ public final class LibraryActivity extends Activity {
             prefs.getString(PhotoFormat.SIZE,null),prefs.getString(PhotoFormat.QUALITY,null));
     }
 
+    /** Before PF 2.10 only the native aspect at L is offered (M/S would need
+     * ScaleImageFilter, another aspect CropImageFilter). A size or aspect
+     * kept from beta.4–beta.8 is dropped so it resolves to native L; the
+     * capture process resolves under the same rule regardless. */
+    private void dropFilterOnlyFormat(String where){
+        FilterStorePolicy policy=FilterStorePolicy.current();
+        if(policy.allowed)return;
+        android.content.SharedPreferences prefs=getSharedPreferences(PhotoFormat.OPTIONS,0);
+        if(!prefs.contains(PhotoFormat.ASPECT)&&!prefs.contains(PhotoFormat.SIZE))return;
+        String aspect=prefs.getString(PhotoFormat.ASPECT,null),size=prefs.getString(PhotoFormat.SIZE,null);
+        boolean saved=prefs.edit().remove(PhotoFormat.ASPECT).remove(PhotoFormat.SIZE).commit();
+        SupportDiagnostics.event("photo_format_restricted","where="+where+" dropped_aspect="+aspect+" dropped_size="+size+" saved="+saved+" "+policy.describe());
+    }
+
     private void openPhotoFormat(){
         if(!requireReleasedCapture())return;
+        dropFilterOnlyFormat("photo_format");
         runTask("正在读取照片规格",new Task(){public void run()throws Exception{
-            try{formats=new PhotoFormat(CameraExposureDriver.readFormats(),null);}
+            try{formats=new PhotoFormat(CameraExposureDriver.readFormats(),null,FilterStorePolicy.current());}
             catch(Exception error){formats=null;SupportDiagnostics.failure("photo_format_capabilities",error);}
             catch(LinkageError error){formats=null;SupportDiagnostics.failure("photo_format_capabilities",error);}
         }},new Runnable(){public void run(){mode="photo_format";selection=0;render();}});
@@ -225,14 +241,20 @@ public final class LibraryActivity extends Activity {
 
     private List<FormatRow> formatRows(PhotoFormat.Choice choice){
         List<FormatRow> rows=new ArrayList<FormatRow>();
-        for(FormatRow row:FormatRow.values())if(row.values(formats,choice).size()>1)rows.add(row);
+        // Before PF 2.10 the fixed aspect and L size are listed with the notice.
+        boolean fixed=!formats.filterStore.allowed;
+        for(FormatRow row:FormatRow.values()){
+            int count=row.values(formats,choice).size();
+            if(count>1||fixed&&count==1&&row!=FormatRow.QUALITY)rows.add(row);
+        }
         return rows;
     }
 
     private void formatPage(List<CameraPage.Row> rows){
         page.section=PHOTO_FORMAT;page.title=PHOTO_FORMAT;page.subtitle="";page.note="";
         PhotoFormat.Choice choice=formats==null?null:formats.menuChoice(photoFormat());
-        if(choice==null||!formats.variable(choice)){
+        if(formats!=null&&!formats.filterStore.allowed)page.note=FilterStorePolicy.NOTICE;
+        if(choice==null||!formats.variable(choice)&&formatRows(choice).isEmpty()){
             page.empty=formats==null?"未能读取相机照片规格":"当前相机没有可选档位";
             page.footer="MENU 返回";return;
         }
@@ -527,6 +549,7 @@ public final class LibraryActivity extends Activity {
     private void launchCapture(LutLibrary.Entry entry){
         if(!requireReleasedCapture())return;
             capturePending=true;captureAway=false;
+        dropFilterOnlyFormat("capture");
         PhotoFormat.Choice format=photoFormat();
             // 常用 changed; the list shows the capture LUT on return.
             mode="library";rebuildHome(entry.id);home.reveal(entry.id);render();page.finishMotion();startActivityForResult(new Intent(LibraryActivity.this,PhotoActivity.class).putExtra("lut_id",entry.id).putExtra("lut_dir",entry.file.getParent())

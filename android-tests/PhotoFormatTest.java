@@ -11,6 +11,7 @@ public final class PhotoFormatTest {
     private static final String SIZE=PhotoFormat.SIZE, ASPECT=PhotoFormat.ASPECT;
     private static final String PICTURE=PhotoFormat.PICTURE, QUALITY=PhotoFormat.QUALITY;
     private static final String M=PhotoFormat.MEDIUM;
+    private static final FilterStorePolicy MODERN=FilterStorePolicy.forPlatform("2.15");
 
     private static void check(boolean yes,String message){
         if(!yes)throw new AssertionError(message);
@@ -58,7 +59,7 @@ public final class PhotoFormatTest {
             boolean compact=i>=11;
             boolean nativeFourThree=i>=17;
             boolean extraFine=i<6||i>=9&&i<17;
-            PhotoFormat f=new PhotoFormat(profile(compact,nativeFourThree,extraFine),null);
+            PhotoFormat f=new PhotoFormat(profile(compact,nativeFourThree,extraFine),null,MODERN);
             PhotoFormat.Choice choice=f.resolve(DEFAULTS);
             check(f.aspects.size()==(compact?4:2),bodies[i]+" aspect capabilities");
             check(choice.aspect.equals(nativeFourThree?"4:3":"3:2"),bodies[i]+" native aspect");
@@ -70,9 +71,9 @@ public final class PhotoFormatTest {
         }
         Map<String,String> p=profile(false,false,true);
         p.remove(SIZE+"-values");
-        check(new PhotoFormat(p,null).sizes("3:2").size()==1,"single size hidden");
+        check(new PhotoFormat(p,null,MODERN).sizes("3:2").size()==1,"single size hidden");
         p.remove(SIZE);p.remove(ASPECT);p.remove(ASPECT+"-values");p.remove(QUALITY+"-values");
-        PhotoFormat legacy=new PhotoFormat(p,null);
+        PhotoFormat legacy=new PhotoFormat(p,null,MODERN);
         check("5168x3448".equals(legacy.patch(legacy.resolve(new PhotoFormat.Choice("3:2",M,"25"))).get(PICTURE)),
             "legacy body writes an advertised picture-size");
         check(legacy.qualities.isEmpty(),"missing JPEG capability is preserved");
@@ -80,7 +81,7 @@ public final class PhotoFormatTest {
         stalePicture.put(ASPECT,"16:9");stalePicture.put(SIZE,M);
         check("5168x2912".equals(PhotoFormat.readbackDimensions(stalePicture).toString()),
             "logical readback recovers the advertised dimensions when picture-size is stale");
-        check("M (18M)".equals(new PhotoFormat(profile(false,false,true),null).sizeOption("3:2",M)),"A7R II dimensions label");
+        check("M (18M)".equals(new PhotoFormat(profile(false,false,true),null,MODERN).sizeOption("3:2",M)),"A7R II dimensions label");
     }
 
     private static final class Death extends Error {}
@@ -88,6 +89,7 @@ public final class PhotoFormatTest {
         final Map<String,String> values=profile(false,false,true);
         CaptureSetup.Recovery record;
         boolean death,underCrop,journalAvailable=true;
+        FilterStorePolicy policy=MODERN;
         int writes;
 
         public Map<String,String> read(){return new LinkedHashMap<String,String>(values);}
@@ -112,7 +114,7 @@ public final class PhotoFormatTest {
             if(death)throw new Death();
         }
         CaptureSetup enter(PhotoFormat.Choice choice)throws Exception{
-            CaptureSetup setup=new CaptureSetup(this,FULL,this,choice);
+            CaptureSetup setup=new CaptureSetup(this,FULL,this,choice,policy);
             setup.open(true,record);
             setup.configureQuality(false);
             return setup;
@@ -171,7 +173,7 @@ public final class PhotoFormatTest {
             String original=target.equals("50")?"25":"50";
             camera.values.put(QUALITY,original);
             PhotoFormat.Choice choice=new PhotoFormat.Choice(null,null,preference);
-            PhotoFormat menu=new PhotoFormat(camera.read(),null);
+            PhotoFormat menu=new PhotoFormat(camera.read(),null,MODERN);
             check(menu.qualityOptions().equals(Arrays.asList(PhotoFormat.HIGHEST_QUALITY,"95","50","25")),
                 "automatic highest and explicit tiers are separate options");
             String displayed=preference==null||preference.equals("unavailable")?PhotoFormat.HIGHEST_QUALITY:preference;
@@ -201,8 +203,97 @@ public final class PhotoFormatTest {
         }
     }
 
+    /** PROP_VERSION_PLATFORM per body: firmware backup id 0x01660024 of each
+     * official update (HX60/HX400 share the V firmware) and NAS session
+     * headers. RX10 III, HX90/HX90V and WX500 have neither; the capture reads
+     * the real value at run time, so they are listed with both outcomes. */
+    private static final String[][] PLATFORMS={
+        {"ILCE-7","2.3"},{"ILCE-7M2","2.10"},{"ILCE-7R","2.3"},{"ILCE-7RM2","2.14"},{"ILCE-7S","2.6"},{"ILCE-7SM2","2.14"},
+        {"ILCE-5000","2.3"},{"ILCE-5100","2.7"},{"ILCE-6000","2.4"},{"ILCE-6300","2.15"},{"ILCE-6500","2.17"},
+        {"DSC-RX100M3","2.6"},{"DSC-RX100M4","2.14"},{"DSC-RX100M5","2.16"},{"DSC-RX10M2","2.14"},{"DSC-RX10M3",null},{"DSC-RX1RM2","2.14"},
+        {"DSC-HX60","2.4"},{"DSC-HX60V","2.4"},{"DSC-HX90",null},{"DSC-HX90V",null},{"DSC-HX400","2.4"},{"DSC-HX400V","2.4"},{"DSC-WX500",null}
+    };
+
+    private static void platformRule()throws Exception{
+        int restricted=0,full=0;
+        for(int i=0;i<PLATFORMS.length;i++){
+            boolean compact=i>=11, nativeFourThree=i>=17, extraFine=i<6||i>=9&&i<17;
+            String body=PLATFORMS[i][0];
+            for(String platform:PLATFORMS[i][1]==null?new String[]{"2.4","2.14",null}:new String[]{PLATFORMS[i][1]}){
+                FilterStorePolicy policy=FilterStorePolicy.forPlatform(platform);
+                int[] v=FilterStorePolicy.parse(platform);
+                boolean expected=v!=null&&(v[0]>2||v[0]==2&&v[1]>=10);
+                check(policy.allowed==expected,body+" "+platform+" numeric platform rule");
+                Map<String,String> camera=profile(compact,nativeFourThree,extraFine);
+                // The body's own menu was left at 16:9 M by the user.
+                camera.put(ASPECT,"16:9");camera.put(SIZE,M);camera.put(PICTURE,camera.get("image-pixel-size-m-16-9"));
+                PhotoFormat f=new PhotoFormat(camera,null,policy);
+                String nativeAspect=nativeFourThree?"4:3":"3:2";
+                for(String aspect:new String[]{"16:9","4:3","1:1",null})
+                    for(String size:new String[]{M,"small","large",null}){
+                        PhotoFormat.Choice stale=new PhotoFormat.Choice(aspect,size,"25");
+                        PhotoFormat.Choice resolved=f.resolve(stale);
+                        Map<String,String> patch=f.patch(resolved);
+                        if(!policy.allowed){
+                            check(resolved.aspect.equals(nativeAspect)&&resolved.size.equals("large"),body+" "+platform+" old preference falls back to native L");
+                            check(nativeAspect.equals(patch.get(ASPECT))&&"large".equals(patch.get(SIZE)),body+" writes native L");
+                            check("25".equals(resolved.quality),body+" JPEG quality still offered");
+                            check(f.menuChoice(stale).aspect.equals(nativeAspect)&&f.menuChoice(stale).size.equals("large"),body+" menu shows native L");
+                        }
+                    }
+                if(!policy.allowed){
+                    restricted++;
+                    check(f.aspects.equals(Arrays.asList(nativeAspect)),body+" "+platform+" native aspect only");
+                    check(f.sizes(nativeAspect).equals(Arrays.asList("large")),body+" "+platform+" L only");
+                    check(f.qualities.size()==(extraFine?3:2),body+" quality tiers kept");
+                    check(f.variable(DEFAULTS)==(f.qualities.size()>1),body+" only quality is variable");
+                    check(f.dimensions(nativeAspect,"large").same(CaptureGeometry.parse(camera.get("image-pixel-size-l-"+nativeAspect.replace(':','-')))),body+" L dimensions");
+                }else{
+                    full++;
+                    check(f.aspects.size()==(compact?4:2)&&f.sizes("16:9").equals(Arrays.asList("large","midium","small")),body+" "+platform+" keeps L/M/S and aspects");
+                    PhotoFormat.Choice picked=f.resolve(new PhotoFormat.Choice("16:9","small","25"));
+                    check("16:9".equals(picked.aspect)&&"small".equals(picked.size),body+" "+platform+" keeps S 16:9");
+                }
+            }
+        }
+        check(restricted==11+8&&full==9+4,"platform outcomes counted: "+restricted+"/"+full);
+        // A body without logical keys writes picture-size: still the native L.
+        Map<String,String> p=profile(false,false,true);
+        p.remove(SIZE);p.remove(ASPECT);p.remove(ASPECT+"-values");p.remove(SIZE+"-values");
+        p.put(PICTURE,"5168x3448");
+        PhotoFormat legacy=new PhotoFormat(p,null,FilterStorePolicy.forPlatform("2.4"));
+        check("7952x5304".equals(legacy.patch(legacy.resolve(new PhotoFormat.Choice("3:2",M,"25"))).get(PICTURE)),
+            "picture-size body restricted to its largest native size");
+        check(legacy.sizes("3:2").equals(Arrays.asList("large"))&&legacy.aspects.equals(Arrays.asList("3:2")),"legacy list restricted");
+        try{new PhotoFormat(p,null,null);throw new AssertionError("policy is required");}catch(IllegalArgumentException expected){}
+    }
+
+    /** beta.4–beta.8 left S/16:9 in the preferences; the body's own menu is at M 16:9. */
+    private static void migration()throws Exception{
+        Camera camera=new Camera();
+        camera.policy=FilterStorePolicy.forPlatform("2.4");
+        Map<String,String> user=new LinkedHashMap<String,String>();
+        user.put(ASPECT,"16:9");user.put(SIZE,M);camera.write(user);
+        Map<String,String> original=camera.read();
+        CaptureSetup setup=camera.enter(new PhotoFormat.Choice("16:9","small","25"));
+        check(FULL.same(setup.target()),"PF 2.4 capture target is the native L, not S/16:9: "+setup.target());
+        check("3:2".equals(camera.values.get(ASPECT))&&"large".equals(camera.values.get(SIZE))&&"25".equals(camera.values.get(QUALITY)),
+            "native L written with the chosen JPEG quality");
+        check(setup.requestedFormat().contains("image-size=large")&&setup.requestedFormat().contains("image-aspect=3:2"),"requested format logged as native L");
+        setup.close();
+        check(camera.read().equals(original),"exit restores the body's own 16:9 M");
+        camera=new Camera();
+        camera.policy=FilterStorePolicy.forPlatform(null);
+        check(FULL.same(camera.enter(new PhotoFormat.Choice("1:1",M,null)).target()),"unknown platform: native L");
+        camera=new Camera();
+        camera.policy=FilterStorePolicy.forPlatform("2.10");
+        check("3984x2240".equals(camera.enter(new PhotoFormat.Choice("16:9","small","25")).target().toString()),"PF 2.10 keeps S 16:9");
+        try{new CaptureSetup(camera,FULL,camera,DEFAULTS,null);throw new AssertionError("policy is required");}catch(IllegalArgumentException expected){}
+    }
+
     public static void main(String[] args)throws Exception{
-        profiles();transactions();jpegChoices();geometry();
+        profiles();transactions();jpegChoices();geometry();platformRule();migration();
+        System.out.println("PASS platform rule: before PF 2.10 native aspect at L only (24 bodies), stale S/M/16:9 preferences resolve to native L, PF >= 2.10 unchanged");
         System.out.println("PASS photo format: 24 capability profiles, logical/legacy negotiation, APS-C, JPEG tiers, crash recovery and old journals");
     }
 }

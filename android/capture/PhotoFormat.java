@@ -34,6 +34,9 @@ final class PhotoFormat {
     }
 
     final boolean logicalAspect, logicalSize;
+    /** Platform rule for Scale/Crop outputs; when not allowed, only the native
+     * aspect at L is offered, so no capture ever needs a Sony filter. */
+    final FilterStorePolicy filterStore;
     final List<String> aspects, qualities;
     final String nativeAspect;
     final CaptureGeometry nativeMaximum;
@@ -42,8 +45,10 @@ final class PhotoFormat {
     private final Map<String,Map<String,CaptureGeometry>> tiers =
         new LinkedHashMap<String,Map<String,CaptureGeometry>>();
 
-    PhotoFormat(Map<String,String> parameters, CaptureGeometry sensorMaximum) {
+    PhotoFormat(Map<String,String> parameters, CaptureGeometry sensorMaximum, FilterStorePolicy filterStore) {
+        if (filterStore == null) throw new IllegalArgumentException("filter store policy required");
         this.parameters = parameters;
+        this.filterStore = filterStore;
         CaptureGeometry current = parse(parameters.get(PICTURE));
         for (String value : tokens(parameters.get(PICTURE+"-values"))) {
             CaptureGeometry candidate = parse(value);
@@ -98,6 +103,20 @@ final class PhotoFormat {
                     byTier.put(MEDIUM, matching.get(1));
                     byTier.put(SMALL, matching.get(2));
                 }
+            }
+        }
+        if (!filterStore.allowed) {
+            // M/S need ScaleImageFilter and another aspect needs CropImageFilter.
+            // Keep only the native aspect at L; old preferences resolve to it.
+            String kept = availableAspects.contains(nativeAspect) ? nativeAspect
+                : availableAspects.contains(originalAspect) ? originalAspect
+                : availableAspects.isEmpty() ? null : availableAspects.get(0);
+            availableAspects.clear();
+            tiers.keySet().retainAll(Collections.singleton(kept));
+            if (kept != null) {
+                availableAspects.add(kept);
+                Map<String,CaptureGeometry> byTier = tiers.get(kept);
+                if (byTier != null) byTier.keySet().retainAll(Collections.singleton(LARGE));
             }
         }
         aspects = Collections.unmodifiableList(availableAspects);
