@@ -217,7 +217,7 @@ public final class FocusTargetTest {
         int before=logged.size();controls.refreshSensor();check(logged.size()==before,"no change, no log");
     }
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         geometry();
         multiRange();
         reversedView();

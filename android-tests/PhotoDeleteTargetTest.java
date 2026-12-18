@@ -19,7 +19,7 @@ public final class PhotoDeleteTargetTest {
         try{PhotoDeleteTarget.settle(index,new int[]{100,143},jpeg,raw,7,0);}catch(IOException expected){return expected.getMessage();}
         throw new AssertionError("delete was not refused");
     }
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         File dir=File.createTempFile("photo-delete-","",args.length==0?null:new File(args[0]));check(dir.delete()&&dir.mkdir(),"scratch");
         File jpeg=new File(dir,"BJK00143.JPG");
         try{

@@ -298,7 +298,7 @@ public final class ViewfinderControlsTest {
         check("0".equals(camera.values.get(EV_PARAM)),"native EV is restored after memory is saved");
     }
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         modeSelectionAndFn();
         physicalEvDial();
         directFocusPoint();

@@ -9,7 +9,7 @@ import java.io.IOException;
 final class LibraryChangedException extends IOException {
     /** The library is reopened afterwards; LibraryActivity says so only once
      * that open succeeded. */
-    static final String MESSAGE="存储卡已更换或格式化";
+    static final String MESSAGE=I18n.t("存储卡已更换或格式化");
     LibraryChangedException(){super(MESSAGE);}
     LibraryChangedException(String detail){super(MESSAGE+(detail==null||detail.length()==0?"":"（"+detail+"）"));}
     /** True when e or one of its causes is a LibraryChangedException. */

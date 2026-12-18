@@ -9,7 +9,7 @@ import java.io.*;
 public final class FileIoProbeActivity extends Activity {
     private final Handler ui=new Handler();private TextView text;
     @Override public void onCreate(Bundle state){super.onCreate(state);
-        text=new TextView(this);text.setTextSize(20);text.setText("正在检查已有 JPEG 的文件读取开销…");setContentView(text);
+        text=new TextView(this);text.setTextSize(20);text.setText(I18n.t("正在检查已有 JPEG 的文件读取开销…"));setContentView(text);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         final String path=getIntent().getStringExtra("photo");
         new Thread(new Runnable(){public void run(){
@@ -26,7 +26,7 @@ public final class FileIoProbeActivity extends Activity {
                     if(!run.isDirectory()||!PhotoFiles.jpegHeader(photo,6000,4000))throw new IOException("missing saved diagnostic/photo");
                     File dest=RunFiles.exportAdb(run,photo);
                     android.util.Log.i("SonyFileIo","export_complete directory="+dest+" original="+photo+" camera_opened=false");
-                    show("已有诊断文件已导出 · 未拍照");return;
+                    show(I18n.t("已有诊断文件已导出 · 未拍照"));return;
                 }
                 StringBuilder result=new StringBuilder();
                 // Alternate order so page-cache/first-call warmup does not
@@ -40,8 +40,8 @@ public final class FileIoProbeActivity extends Activity {
                     if(!valid)throw new IOException("header rejected: "+row);
                 }
                 android.util.Log.i("SonyFileIo","complete camera_opened=false source_modified=false");
-                show("读取对照完成 · 未拍照、未改写照片\n结果已记录。");
-            }catch(Throwable e){android.util.Log.e("SonyFileIo","failed",e);show("读取对照失败："+e);}
+                show(I18n.t("读取对照完成 · 未拍照、未改写照片\n结果已记录。"));
+            }catch(Throwable e){android.util.Log.e("SonyFileIo","failed",e);show(I18n.t("读取对照失败：")+e);}
         }},"jpeg-io-probe").start();
     }
     private void show(final String value){ui.post(new Runnable(){public void run(){if(!isFinishing())text.setText(value);}});}

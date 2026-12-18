@@ -393,7 +393,7 @@ public final class PhotoHudMotionTest {
         check(edge!=Color.WHITE&&Color.alpha(edge)>0,tag+": corner mark has a dark edge");
     }
 
-    public static void main(String[] args){
+    public static void main(String[] args){I18n.force("zh");
         // An uncaught error in app_process ends in SIGKILL without a message: report it here.
         try{run(args);}catch(Throwable e){e.printStackTrace(System.out);System.out.println("FAIL_PHOTO_HUD_MOTION "+e);System.out.flush();System.exit(1);}
         System.exit(0);

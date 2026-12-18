@@ -22,7 +22,7 @@ public final class LutLibraryTest {
         require(!root.exists(),what+": the library folder is not recreated");
     }
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         identityTolerance();
         File parent=args.length>0?new File(args[0]):new File(System.getProperty("java.io.tmpdir"));
         File base=new File(parent,"LL"+Long.toHexString(0x100000L|(System.nanoTime()&0xfffffL)).substring(1).toUpperCase(Locale.US));

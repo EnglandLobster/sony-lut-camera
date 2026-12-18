@@ -25,7 +25,7 @@ final class JpegPreview {
         try{
             long length=in.length();
             byte[] head=new byte[(int)Math.min(HEADER_BYTES,length)];in.readFully(head);
-            if(head.length<4||(head[0]&0xff)!=0xff||(head[1]&0xff)!=0xd8)throw new IOException("不是 JPEG 照片");
+            if(head.length<4||(head[0]&0xff)!=0xff||(head[1]&0xff)!=0xd8)throw new IOException(I18n.t("不是 JPEG 照片"));
             int orientation=1;long previewAt=-1;int previewSize=0;
             int at=2;
             while(at+4<=head.length&&(head[at]&0xff)==0xff){
@@ -42,9 +42,9 @@ final class JpegPreview {
                 at=end;
             }
             if(previewAt<0||!preview)return new Found(null,orientation,-1);
-            if(previewSize<4||previewSize>MAX_PREVIEW_BYTES||previewAt+previewSize>length)throw new IOException("照片预览位置无效");
+            if(previewSize<4||previewSize>MAX_PREVIEW_BYTES||previewAt+previewSize>length)throw new IOException(I18n.t("照片预览位置无效"));
             byte[] jpeg=new byte[previewSize];in.seek(previewAt);in.readFully(jpeg);
-            if((jpeg[0]&0xff)!=0xff||(jpeg[1]&0xff)!=0xd8)throw new IOException("照片预览数据无效");
+            if((jpeg[0]&0xff)!=0xff||(jpeg[1]&0xff)!=0xd8)throw new IOException(I18n.t("照片预览数据无效"));
             return new Found(jpeg,orientation,previewAt);
         }finally{in.close();}
     }

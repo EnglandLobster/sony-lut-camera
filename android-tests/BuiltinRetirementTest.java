@@ -16,7 +16,7 @@ public final class BuiltinRetirementTest {
         Properties p=new Properties();p.setProperty("id",id);p.setProperty("name",name);p.setProperty("source","test");p.setProperty("size","33");
         LutLibrary.writeProperties(new File(dir,"ENTRY.DAT"),p);return dir;
     }
-    public static void main(String[] args)throws Exception {
+    public static void main(String[] args)throws Exception {I18n.force("zh");
         File base=Files.createTempDirectory("sony-retire-").toFile();
         try {
             File root=new File(base,"library"),cache=new File(base,"builtins");cache.mkdir();

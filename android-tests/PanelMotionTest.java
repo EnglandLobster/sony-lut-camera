@@ -15,7 +15,7 @@ public final class PanelMotionTest {
     private static final int MAX=UiMotion.PROGRESS_MAX;
     private static final float PITCH=PanelMotion.Layout.ROW_PITCH;
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         windowRule();
         geometry();
         durations();

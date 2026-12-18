@@ -18,7 +18,7 @@ final class LutPreview {
         try{byte[] buffer=new byte[8192];int n;while((n=input.read(buffer))!=-1)bytes.write(buffer,0,n);}finally{input.close();}
         byte[] encoded=bytes.toByteArray();BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(encoded,0,encoded.length,options);
-        if(options.outWidth<1||options.outHeight<1||(long)options.outWidth*options.outHeight>1280*720)throw new IOException("LUT 参考图无效");
+        if(options.outWidth<1||options.outHeight<1||(long)options.outWidth*options.outHeight>1280*720)throw new IOException(I18n.t("LUT 参考图无效"));
         width=options.outWidth;height=options.outHeight;jpeg=ByteBuffer.allocateDirect(encoded.length);jpeg.put(encoded);jpeg.position(0);
     }
     Bitmap cached(String id){return cache.get(id);}

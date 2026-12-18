@@ -6,7 +6,7 @@ import java.util.*;
 public final class ProductStorageTest {
     private static void require(boolean condition,String why){if(!condition)throw new AssertionError(why);}
     private static void write(File f,String text)throws Exception{Files.write(f.toPath(),text.getBytes("UTF-8"));}
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         File root=Files.createTempDirectory("sony-product-").toFile();
         try{
             File input=new File(root,"测试 LUT.cube");String source="TITLE \"暖色 测试\"\nLUT_3D_SIZE 33\n";write(input,source);

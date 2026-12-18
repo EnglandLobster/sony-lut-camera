@@ -56,7 +56,7 @@ public final class ExposureOptionsTest {
         public void log(String name,String detail){text.append(name).append(' ').append(detail).append('\n');}
     }
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         // ---- labels: Sony's own Chinese names -----------------------------------
         check(ExposureOptions.meteringLabel("multi").equals("多重")&&ExposureOptions.meteringLabel("center-weighted").equals("中心")
             &&ExposureOptions.meteringLabel("center-spot").equals("点测光")&&ExposureOptions.meteringLabel("highlight-weighted").equals("强光")

@@ -21,7 +21,7 @@ final class FilterStorePolicy {
     static final int MIN_MAJOR = 2, MIN_MINOR = 10;
     static final String MINIMUM = MIN_MAJOR + "." + MIN_MINOR;
     /** Shown on the photo format page where the body cannot shrink or crop. */
-    static final String NOTICE = "当前机身固件仅支持原生画幅与尺寸，已停用缩小/裁切以保证稳定";
+    static final String NOTICE = I18n.t("当前机身固件仅支持原生画幅与尺寸，已停用缩小/裁切以保证稳定");
 
     /** The raw PROP_VERSION_PLATFORM text, or null when unavailable. */
     final String platform;

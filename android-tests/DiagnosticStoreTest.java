@@ -109,7 +109,7 @@ public final class DiagnosticStoreTest {
         DiagnosticStore.remove(internal,"CAP");
         check(!new File(internal,"CAP0.TXT").exists()&&!new File(internal,"CAP5.TXT").exists()&&new File(internal,"UI0.TXT").exists()&&new File(internal,"PRIVATE.TXT").exists(),"remove clears only this role's journals");
     }
-    public static void main(String[] args)throws Exception {
+    public static void main(String[] args)throws Exception {I18n.force("zh");
         for(String event:new String[]{"lut_begin","store_begin","failed","uncaught","closed","store_wait","system_suspend"})
             if(!DiagnosticStore.durable(event))throw new AssertionError("durable capture milestone: "+event);
         for(String event:new String[]{"prescale_done","lut_native_stage","lut_done","store_accepted","preview_stop_begin","preview_stop_done","ui_motion","develop_done","af_done","histogram_closed","store_quiesce_begin","store_quiesced"})

@@ -329,7 +329,7 @@ public final class CapturePrescaleTest {
         camera.checkSlots(0);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) {I18n.force("zh");
         check("0123abcd".equals(CapturePrescale.descriptor("out_mem=1 desc=0123abcd")), "trailing token");
         check("ff".equals(CapturePrescale.descriptor("desc=ff canvas=1x1")), "leading token");
         check(CapturePrescale.descriptor("out_mem=1") == null && CapturePrescale.descriptor(null) == null

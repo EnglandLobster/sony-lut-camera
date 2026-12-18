@@ -14,11 +14,11 @@ public final class DevelopPreviewProbeActivity extends Activity {
     private boolean stopped;
     private long displayStart;
     private final Runnable tick=new Runnable(){public void run(){
-        if(stopped)return;hud.progress=((SystemClock.uptimeMillis()-displayStart)/100)/10f+" 秒";hud.update();ui.postDelayed(this,250);
+        if(stopped)return;hud.progress=((SystemClock.uptimeMillis()-displayStart)/100)/10f+I18n.t(" 秒");hud.update();ui.postDelayed(this,250);
     }};
     @Override public void onCreate(Bundle state){super.onCreate(state);
-        hud=new PhotoHud(this);hud.pixelAspect=4f/3;hud.mode="processing";hud.name="显影绘制测试";
-        hud.detail="正在显影";hud.processingStage=CaptureProgress.Stage.DEVELOP;hud.progress="测试";
+        hud=new PhotoHud(this);hud.pixelAspect=4f/3;hud.mode="processing";hud.name=I18n.t("显影绘制测试");
+        hud.detail=I18n.t("正在显影");hud.processingStage=CaptureProgress.Stage.DEVELOP;hud.progress=I18n.t("测试");
         setContentView(hud);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ui.post(new Runnable(){public void run(){test();}});
     }
@@ -70,14 +70,14 @@ public final class DevelopPreviewProbeActivity extends Activity {
                 hud.beginDeveloping(1,true);hud.sourceDeveloping(1,DevelopingPreview.createSource(fixture));hud.update();
                 displayStart=SystemClock.uptimeMillis();tick.run();
                 ui.postDelayed(new Runnable(){public void run(){if(!stopped){
-                    hud.detail="正在保存成片";hud.processingStage=CaptureProgress.Stage.SAVE;
+                    hud.detail=I18n.t("正在保存成片");hud.processingStage=CaptureProgress.Stage.SAVE;
                     hud.gradedDeveloping(1,DevelopingPreview.thumbnail(fixture));
                 }}},2000);
                 ui.postDelayed(new Runnable(){public void run(){if(!stopped){
-                    ui.removeCallbacks(tick);hud.endDeveloping();hud.endDeveloping();hud.mode="loading";hud.detail="显影绘制测试完成";hud.update();
+                    ui.removeCallbacks(tick);hud.endDeveloping();hud.endDeveloping();hud.mode="loading";hud.detail=I18n.t("显影绘制测试完成");hud.update();
                 }}},4000);
             }
-        }catch(Throwable e){android.util.Log.e("DevelopProbe","FAIL",e);if(!stopped){hud.mode="error";hud.detail="显影绘制测试失败";hud.update();}}
+        }catch(Throwable e){android.util.Log.e("DevelopProbe","FAIL",e);if(!stopped){hud.mode="error";hud.detail=I18n.t("显影绘制测试失败");hud.update();}}
         finally{render.end();DevelopingPreview.recycle(target);}
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event){if(event.getKeyCode()==KeyEvent.KEYCODE_MENU){if(event.getAction()==KeyEvent.ACTION_UP)finish();return true;}return super.dispatchKeyEvent(event);}

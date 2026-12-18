@@ -324,7 +324,7 @@ public final class CaptureJpegQualityTest {
         setup.close();
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws Exception {I18n.force("zh");
         selection();
         legacySession(1, false, "50");
         legacySession(1, true, "25");

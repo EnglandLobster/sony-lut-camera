@@ -3,11 +3,11 @@ package io.github.englandlobster.lutcamera;
 /** Composition guides over the live viewfinder. Drawing only: the camera,
  * capture and saved files are unaffected. */
 enum CompositionGrid {
-    OFF("off","关"),
-    THIRDS("thirds","九宫格"),
-    THIRDS_DIAGONAL("thirds-diagonal","九宫格＋对角线"),
-    SQUARE("square","方形网格"),
-    CENTER("center","中心十字");
+    OFF("off",I18n.t("关")),
+    THIRDS("thirds",I18n.t("九宫格")),
+    THIRDS_DIAGONAL("thirds-diagonal",I18n.t("九宫格＋对角线")),
+    SQUARE("square",I18n.t("方形网格")),
+    CENTER("center",I18n.t("中心十字"));
 
     /** Stable preference value. */
     final String key;

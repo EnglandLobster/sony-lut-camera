@@ -16,7 +16,7 @@ public final class FilterStorePolicyTest {
         policy.checkStore(false);
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws Exception {I18n.force("zh");
         // String order would put "2.4" after "2.10".
         check("2.4".compareTo("2.10") > 0, "the trap this rule avoids");
         for (String old : new String[]{"2.3", "2.4", "2.6", "2.7", "2.9", "1.1", "1.10", "0.99", "2.09"}) allowed(old, false);
