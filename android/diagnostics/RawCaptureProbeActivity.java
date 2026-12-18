@@ -30,12 +30,12 @@ public final class RawCaptureProbeActivity extends Activity implements SurfaceHo
         String token=getIntent().getStringExtra("probe_token");
         if(token==null||token.equals(getPreferences(0).getString("entered_probe",null))
                 ||!getPreferences(0).edit().putString("entered_probe",token).commit()){
-            TextView stopped=new TextView(this);stopped.setText("RAW 实验入口已暂停。需要新的显式测试标识。\n正常拍照请打开 LUT Camera。");setContentView(stopped);return;
+            TextView stopped=new TextView(this);stopped.setText(I18n.t("RAW 实验入口已暂停。需要新的显式测试标识。\n正常拍照请打开 LUT Camera。"));setContentView(stopped);return;
         }
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);FrameLayout frame=new FrameLayout(this);
         SurfaceView surface=new SurfaceView(this);holder=surface.getHolder();holder.setType(SurfaceHolder.SURFACE_TYPE_PUSH_BUFFERS);holder.addCallback(this);frame.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         review=new ImageView(this);review.setScaleType(ImageView.ScaleType.FIT_CENTER);review.setBackgroundColor(0xff000000);review.setVisibility(View.INVISIBLE);frame.addView(review,new FrameLayout.LayoutParams(-1,-1));
-        page.addView(frame,new LinearLayout.LayoutParams(-1,0,1));status=new TextView(this);status.setTextSize(18);status.setLines(2);status.setText("RAW 拍摄接口测试准备中");page.addView(status);setContentView(page);
+        page.addView(frame,new LinearLayout.LayoutParams(-1,0,1));status=new TextView(this);status.setTextSize(18);status.setLines(2);status.setText(I18n.t("RAW 拍摄接口测试准备中"));page.addView(status);setContentView(page);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         thread=new HandlerThread("raw-develop-probe");thread.start();io=new Handler(thread.getLooper());
         io.post(new Runnable(){public void run(){try{
@@ -65,7 +65,7 @@ public final class RawCaptureProbeActivity extends Activity implements SurfaceHo
             }});
             event("register_raw_start","begin");sequenceType.getMethod("setShutterSequenceCallback",callback).invoke(sequence,listener);event("register_raw_done","ok");
             camera.setPreviewDisplay(holder);camera.startPreview();type.getMethod("startDirectShutter").invoke(cameraEx);opened=true;
-            event("ready","raw callback registered");status.setText("RAW 接口测试：单次拍摄\n完成后保存原片及 LUT 成片");
+            event("ready","raw callback registered");status.setText(I18n.t("RAW 接口测试：单次拍摄\n完成后保存原片及 LUT 成片"));
             final String token=getIntent().getStringExtra("probe_token");
             if(getIntent().getBooleanExtra("auto_capture",false)&&token!=null&&!token.equals(getPreferences(0).getString("consumed_probe",null)))ui.postDelayed(new Runnable(){public void run(){try{
                 if(!active||busy||finished)return;started=SystemClock.elapsedRealtime();busy=true;event("trigger","CameraEx.burstableTakePicture");
@@ -106,7 +106,7 @@ public final class RawCaptureProbeActivity extends Activity implements SurfaceHo
             event("lut",Native.deviceLutReview(image,cache,bitmap));save(image,"graded_saved");
             final long elapsed=SystemClock.elapsedRealtime()-started;event("done",new JSONObject().put("shutter_to_saved_ms",elapsed));
             final Bitmap result=bitmap;bitmap=null;ui.post(new Runnable(){public void run(){
-                if(!active){result.recycle();return;}if(camera!=null)camera.stopPreview();displayed=result;review.setImageBitmap(result);review.setVisibility(View.VISIBLE);status.setText("RAW 测试完成："+(elapsed/1000.0)+" 秒\n原片与 LUT 成片均已保存");
+                if(!active){result.recycle();return;}if(camera!=null)camera.stopPreview();displayed=result;review.setImageBitmap(result);review.setVisibility(View.VISIBLE);status.setText(I18n.t("RAW 测试完成：")+(elapsed/1000.0)+I18n.t(" 秒\n原片与 LUT 成片均已保存"));
             }});
         }catch(Throwable e){
             if(!originalSaved)try{sequenceType.getMethod("storeImage",rawType,boolean.class).invoke(sequence,raw,true);transferred=true;event("original_fallback","raw handed back to Sony storeImage");}catch(Throwable saveError){event("original_save_error",root(saveError));}
@@ -118,7 +118,7 @@ public final class RawCaptureProbeActivity extends Activity implements SurfaceHo
         }
     }
     private static Throwable root(Throwable e){while(e.getCause()!=null)e=e.getCause();return e;}
-    private void failure(Throwable e){final String message=root(e).toString();event("error",message);android.util.Log.e("SonyRawProbe","probe failed",e);ui.post(new Runnable(){public void run(){status.setText("RAW 接口测试失败\n"+message);}});}
+    private void failure(Throwable e){final String message=root(e).toString();event("error",message);android.util.Log.e("SonyRawProbe","probe failed",e);ui.post(new Runnable(){public void run(){status.setText(I18n.t("RAW 接口测试失败\n")+message);}});}
     private void close(){for(Object value:new Object[]{sequence,cameraEx})if(value!=null)try{value.getClass().getMethod("release").invoke(value);}catch(Throwable e){event("close_error",root(e));}sequence=null;cameraEx=null;camera=null;opened=false;}
     @Override protected void onResume(){super.onResume();active=true;open();}
     @Override protected void onPause(){active=false;if(!busy)close();super.onPause();}

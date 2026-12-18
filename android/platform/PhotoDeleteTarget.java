@@ -23,7 +23,7 @@ final class PhotoDeleteTarget {
             if(attempt>=attempts)break;
             Thread.sleep(waitMs);
         }
-        if(ids.size()>1)throw new IOException("相机照片索引里 "+jpeg.getName()+" 有 "+ids.size()+" 条记录，请稍后再删");
-        throw new IOException("相机照片索引里找不到 "+jpeg.getName()+"，请稍后再删");
+        if(ids.size()>1)throw new IOException(I18n.t("相机照片索引里 ")+jpeg.getName()+I18n.t(" 有 ")+ids.size()+I18n.t(" 条记录，请稍后再删"));
+        throw new IOException(I18n.t("相机照片索引里找不到 ")+jpeg.getName()+I18n.t("，请稍后再删"));
     }
 }

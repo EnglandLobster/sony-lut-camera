@@ -58,7 +58,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         public void hint(String text){if(productHud!=null&&!closed){productHud.showLiveHint(text);}}
         public void failed(String where,Exception error){
             Throwable root=cause(error);event("control_error",where+" "+root);
-            if(productHud!=null&&!closed)productHud.showLiveHint("设置未生效："+(root.getMessage()==null?root.getClass().getSimpleName():root.getMessage()));
+            if(productHud!=null&&!closed)productHud.showLiveHint(I18n.t("设置未生效：")+(root.getMessage()==null?root.getClass().getSimpleName():root.getMessage()));
         }
         public void kelvinMoved(){
             if(productHud==null||closed)return;
@@ -178,7 +178,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private final Runnable unfiredPress=new Runnable(){public void run(){
         if(closed||fullPressHeld||shutterNoticed||gate.state()!=PreJpegGate.State.ARMED)return;
         event("shutter_not_released","since_press_ms="+(SystemClock.elapsedRealtime()-pressAt));
-        cancelShutter("相机没有释放快门 · 请重新按下快门");
+        cancelShutter(I18n.t("相机没有释放快门 · 请重新按下快门"));
     }};
     private void watchUnfiredPress(){
         ui.removeCallbacks(unfiredPress);
@@ -341,9 +341,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private final Runnable processingTick=new Runnable(){public void run(){
         if(!active||destroyed||!processingVisible)return;
         long tenths=(SystemClock.elapsedRealtime()-pressAt)/100;
-        if(productHud!=null){productHud.setVisibility(View.VISIBLE);productHud.mode="processing";productHud.detail=processingText;productHud.processingStage=processingProgress.stage();productHud.progress=(tenths/10)+"."+(tenths%10)+" 秒";
-            productHud.footer=(paired()?"正在保存原片与成片":rawPaired()?"正在保存成片与 RAW":"正在保存成片")+"，请保持相机开机";productHud.update();status.setVisibility(View.GONE);}
-        else status.setText(processingText+"\n"+(tenths/10)+"."+(tenths%10)+" 秒");
+        if(productHud!=null){productHud.setVisibility(View.VISIBLE);productHud.mode="processing";productHud.detail=processingText;productHud.processingStage=processingProgress.stage();productHud.progress=(tenths/10)+"."+(tenths%10)+I18n.t(" 秒");
+            productHud.footer=(paired()?I18n.t("正在保存原片与成片"):rawPaired()?I18n.t("正在保存成片与 RAW"):I18n.t("正在保存成片"))+I18n.t("，请保持相机开机");productHud.update();status.setVisibility(View.GONE);}
+        else status.setText(processingText+"\n"+(tenths/10)+"."+(tenths%10)+I18n.t(" 秒"));
         // Updating the hidden legacy TextView would request a new layout and
         // defeat the product HUD's partial redraw while the negative is still.
         ui.postDelayed(this,250);
@@ -400,7 +400,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(awaitFirstFrame&&getDrawable()!=null){
                 awaitFirstFrame=false;final long shownAt=SystemClock.elapsedRealtime();
                 final long shot=gate.shot();displayedAt=shownAt;
-                savedStatus("成片 "+seconds(shownAt-pressAt)+" 秒"+(continuous?" · 正在准备下一张":paired()?" · 已保存原片 + LUT":rawPaired()?" · 已保存 LUT 成片 + RAW":" · 已保存 LUT 成片"));
+                savedStatus(I18n.t("成片 ")+seconds(shownAt-pressAt)+I18n.t(" 秒")+(continuous?I18n.t(" · 正在准备下一张"):paired()?I18n.t(" · 已保存原片 + LUT"):rawPaired()?I18n.t(" · 已保存 LUT 成片 + RAW"):I18n.t(" · 已保存 LUT 成片")));
                 work.post(new Runnable(){public void run(){
                     if(closed||shot!=gate.shot())return;
                     event("first_frame","shutter_to_displayed_ms="+(shownAt-pressAt)+" journal_write_ms="+journalWriteMs()+" journal_shot_ms="+(journalWriteMs()-journalAtPress)+" original="+originalFile+" graded="+gradedFile);
@@ -463,7 +463,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.removeCallbacks(hideReviewStatus);status.setVisibility(View.VISIBLE);status.setSingleLine(false);status.setMaxLines(3);status.setText(value);
         if(productHud!=null){status.setVisibility(View.GONE);
             if(gate.state()==PreJpegGate.State.READY&&!reviewing)productLive();
-            else if(gate.busy()){productHud.mode="processing";productHud.detail=value.startsWith("接口等待")?"保存时间较长，请继续等待":value;productHud.progress="";productHud.update();}
+            else if(gate.busy()){productHud.mode="processing";productHud.detail=value.startsWith(I18n.t("接口等待"))?I18n.t("保存时间较长，请继续等待"):value;productHud.progress="";productHud.update();}
         }
     }}});}
     private void savedStatus(String value){
@@ -471,7 +471,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.removeCallbacks(hideReviewStatus);status.setSingleLine(true);status.setVisibility(View.VISIBLE);status.setText(value);
         if(productHud!=null){status.setVisibility(View.GONE);productHud.setVisibility(View.VISIBLE);productHud.mode="review";productHud.original=showingOriginal;
             productHud.detail="";
-            productHud.footer="←→ / 拨轮翻图  ● 对照  ↑ 信息  半按继续";productHud.progress="";productHud.update();
+            productHud.footer=I18n.t("←→ / 拨轮翻图  ● 对照  ↑ 信息  半按继续");productHud.progress="";productHud.update();
         }else ui.postDelayed(hideReviewStatus,3500);
     }
     private static Throwable cause(Throwable e){while(e.getCause()!=null)e=e.getCause();return e;}
@@ -485,20 +485,20 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productUi())SupportDiagnostics.failure(where,e);
         android.util.Log.e("SonyPreJpeg","failure stage="+where,e);
         if(productUi()&&gate.shot()==0){
-            startupFailure="阶段："+where+"\n"+cause(e).toString();
+            startupFailure=I18n.t("阶段：")+where+"\n"+cause(e).toString();
 
         }
-        event("failed",where+" "+cause(e));gate.fail();message("测试停止："+where+"\n请保留当前页面，读取日志。");
+        event("failed",where+" "+cause(e));gate.fail();message(I18n.t("测试停止：")+where+I18n.t("\n请保留当前页面，读取日志。"));
         ui.post(new Runnable(){public void run(){
             // A Java key filter cannot block the firmware's direct shutter.
             if(!closed&&sequence!=null&&directShutter.running())try{
                 sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,true);
             }catch(Exception lockError){event("failure_lock_error",cause(lockError).toString());}
             endProcessing();closeGallery();
-            if(productHud!=null){status.setVisibility(View.GONE);productHud.setVisibility(View.VISIBLE);productHud.mode="error";productHud.detail=startupFailure!=null?friendly.title:"拍摄未完成";
+            if(productHud!=null){status.setVisibility(View.GONE);productHud.setVisibility(View.VISIBLE);productHud.mode="error";productHud.detail=startupFailure!=null?friendly.title:I18n.t("拍摄未完成");
                 String[] outcome=startupFailure!=null?null:shotOutcome();
                 productHud.progress=startupFailure!=null?friendly.message():outcome[0];
-                productHud.footer=startupFailure!=null?"MENU 返回 → MENU 设置 → 导出诊断日志":"MENU 返回 LUT 库后重试";
+                productHud.footer=startupFailure!=null?I18n.t("MENU 返回 → MENU 设置 → 导出诊断日志"):I18n.t("MENU 返回 LUT 库后重试");
                 if(startupFailure!=null)setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("startup_failure",friendly.message()).putExtra("startup_title",friendly.title).putExtra("startup_diagnostic",true));
                 // Without a result the library showed 拍摄会话意外结束 with P-mode/HDR advice,
                 // which does not fit a shot that failed after develop (A6300 2026-11-29).
@@ -509,11 +509,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     /** What of a failed shot reached the card: {HUD line, library dialog text}. */
     private String[] shotOutcome(){
-        if(failureRecordsStored>0)return failureRecordsGraded?new String[]{"照片已存到卡上","照片已存到卡上。"}
-            :new String[]{"这张已存为未调色的照片","这张没能完成调色，已存为未调色的照片。"};
-        if(gradedFile!=null||gradedHandedOff)return new String[]{"照片已存到卡上","照片已存到卡上。"};
-        if(originalFile!=null||originalHandedOff)return new String[]{"原片已保存","原片已保存，成片没有保存。"};
-        return new String[]{"请返回 LUT 库重新进入拍摄","这张照片可能没有保存，请在回放中确认。"};
+        if(failureRecordsStored>0)return failureRecordsGraded?new String[]{I18n.t("照片已存到卡上"),I18n.t("照片已存到卡上。")}
+            :new String[]{I18n.t("这张已存为未调色的照片"),I18n.t("这张没能完成调色，已存为未调色的照片。")};
+        if(gradedFile!=null||gradedHandedOff)return new String[]{I18n.t("照片已存到卡上"),I18n.t("照片已存到卡上。")};
+        if(originalFile!=null||originalHandedOff)return new String[]{I18n.t("原片已保存"),I18n.t("原片已保存，成片没有保存。")};
+        return new String[]{I18n.t("请返回 LUT 库重新进入拍摄"),I18n.t("这张照片可能没有保存，请在回放中确认。")};
     }
     @Override public void onCreate(Bundle state){super.onCreate(state);
         if(productUi())try{
@@ -534,7 +534,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             phase="review";initOnly=true;reviewClearCheck=true;createPage();
             lutReview=Bitmap.createBitmap(30,20,Bitmap.Config.ARGB_8888);
             review.setImageBitmap(lutReview);review.setVisibility(View.VISIBLE);
-            message("显示组件检查 · 不打开拍摄接口");return;
+            message(I18n.t("显示组件检查 · 不打开拍摄接口"));return;
         }
         final String reviewPhoto=getIntent().getStringExtra("review_photo");
         if(reviewPhoto!=null){
@@ -561,16 +561,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         failAfterDevelop="fail_after_develop".equals(storeTest);
         if(!"legacy".equals(storeTest)&&!"unidentified".equals(storeTest))storeTest=null;
         if(saveRaw&&(!lutSession()||saveOriginal)){
-            status=new TextView(this);status.setText("RAW 只能和成片一起保存，不能同时保存原片 JPEG。");setContentView(status);return;
+            status=new TextView(this);status.setText(I18n.t("RAW 只能和成片一起保存，不能同时保存原片 JPEG。"));setContentView(status);return;
         }
         if(alternateOverlap&&(!continuous||!overlapOriginal)){
-            status=new TextView(this);status.setText("交替测速需要开启连续保存重叠测试。");setContentView(status);return;
+            status=new TextView(this);status.setText(I18n.t("交替测速需要开启连续保存重叠测试。"));setContentView(status);return;
         }
         if((overlapOriginal&&!lutSession())||(verifyPayloads&&lutSession()&&!paired())||(sourceReferenceEnabled&&(!paired()||!verifyPayloads||continuous))){
-            status=new TextView(this);status.setText("原片对照仅用于单张诊断；保存重叠仅用于双文件 LUT 流程。");setContentView(status);return;
+            status=new TextView(this);status.setText(I18n.t("原片对照仅用于单张诊断；保存重叠仅用于双文件 LUT 流程。"));setContentView(status);return;
         }
         if(continuous&&(!lutSession()||initOnly)){
-            status=new TextView(this);status.setText("连续拍摄仅用于已验证的双文件 LUT 流程。");setContentView(status);return;
+            status=new TextView(this);status.setText(I18n.t("连续拍摄仅用于已验证的双文件 LUT 流程。"));setContentView(status);return;
         }
         boolean freshEntry=!hasEnteredProbe;hasEnteredProbe=true;
         if(productUi()&&!freshEntry){restartStaleProcess();return;}
@@ -582,17 +582,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if((!"firmware00".equals(mapRevision)&&!"reference01".equals(mapRevision))||
                 (managedJpegQuality()&&!initOnly&&(!"reference01".equals(mapRevision)||
                 !freshEntry||!getIntent().getBooleanExtra("fresh_session",false)))){
-            status=new TextView(this);status.setText("此保存组合尚未开放测试。\n正常拍摄请打开 LUT Camera。");setContentView(status);return;
+            status=new TextView(this);status.setText(I18n.t("此保存组合尚未开放测试。\n正常拍摄请打开 LUT Camera。"));setContentView(status);return;
         }
         if(getIntent().getBooleanExtra("restore_smart_zoom",false)&&(!"preview".equals(phase)||!initOnly)){
-            status=new TextView(this);status.setText("设置恢复仅允许在无拍摄的预览检查中执行。");setContentView(status);return;
+            status=new TextView(this);status.setText(I18n.t("设置恢复仅允许在无拍摄的预览检查中执行。"));setContentView(status);return;
         }
         if((!"preview".equals(phase)&&!"handoff".equals(phase)&&!develops())||token==null||token.length()<8
                 ||(!"defaults".equals(initStage)&&!"configured".equals(initStage))
                 ||(!initOnly&&!"configured".equals(initStage))
                 ||token.equals(getPreferences(0).getString("entered",null))
                 ||!getPreferences(0).edit().putString("entered",token).commit()){
-            status=new TextView(this);status.setText("单次测试已结束或缺少测试标识。\n正常拍照请打开 LUT Camera。");setContentView(status);return;
+            status=new TextView(this);status.setText(I18n.t("单次测试已结束或缺少测试标识。\n正常拍照请打开 LUT Camera。"));setContentView(status);return;
         }
         createPage();
         // Display setup runs in onResume. Do not start allocating capture
@@ -605,7 +605,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         review=new ReviewView();review.setBackgroundColor(Color.BLACK);review.setVisibility(View.INVISIBLE);
         frame.addView(review,new FrameLayout.LayoutParams(-1,-1));
         status=new StatusView();status.setTextSize(17);status.setMaxLines(3);status.setTextColor(Color.WHITE);
-        status.setBackgroundColor(0xb0000000);status.setPadding(8,3,8,3);status.setText("检测相机拍摄接口…");
+        status.setBackgroundColor(0xb0000000);status.setPadding(8,3,8,3);status.setText(I18n.t("检测相机拍摄接口…"));
         frame.addView(status,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         if(productUi()){productHud=new PhotoHud(this);frame.addView(productHud,new FrameLayout.LayoutParams(-1,-1));status.setVisibility(View.GONE);
             // 界面动效 comes with the Intent (LibraryActivity.launchCapture); this process reads no preference file for it.
@@ -627,7 +627,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.post(new Runnable(){public void run(){
             if(destroyed||closed){bitmap.recycle();return;}
             lutReview=bitmap;review.setImageBitmap(bitmap);review.setVisibility(View.VISIBLE);
-            savedStatus("已保存的 LUT 成片");
+            savedStatus(I18n.t("已保存的 LUT 成片"));
             event("review_loaded","file="+file+" bitmap="+bitmap.getWidth()+"x"+bitmap.getHeight()+" camera_opened=false");
         }});
     }catch(Throwable e){failure("review_file",e);}
@@ -637,7 +637,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(closed||destroyed)return;
         if(productUi()){
             recoveryFence=CaptureRecoveryFence.local(getFilesDir());
-            if(recoveryFence.blocked())throw new IOException("上一张照片仍在保存核验，请先返回 LUT 库");
+            if(recoveryFence.blocked())throw new IOException(I18n.t("上一张照片仍在保存核验，请先返回 LUT 库"));
         }
         sd=Environment.getExternalStorageDirectory();run=productUi()?null:RunFiles.create(sd);event("prepare","phase="+phase+" save_original="+saveOriginal+" save_raw="+saveRaw+" init_only="+initOnly+" init_stage="+initStage+" run="+run+" pid="+android.os.Process.myPid()+" fresh_session="+getIntent().getBooleanExtra("fresh_session",false)+" continuous="+continuous+" verify_payloads="+verifyPayloads+" overlap_original="+overlapOriginal+" source_reference="+sourceReferenceEnabled+" probe_token="+getIntent().getStringExtra("probe_token"));
         if(!initOnly)photoFiles=new PhotoFiles(sd,"handoff".equals(phase)?PhotoFiles.Format.ARW:PhotoFiles.Format.JPEG,!develops());
@@ -665,13 +665,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("memory_map_selected","memory="+memory+" pixels="+pixels+" revision="+captureMap.entry.revision
                 +" source="+(captureMap.firmware?"firmware":"bundled")+" reviewed_fingerprint="+captureMap.reviewed+" sha256="+captureMap.entry.sha256);
         }else if("reference01".equals(mapRevision)){
-            if(!"ILDCSC_MUSASHI8Gb".equals(memory)||!"24".equals(pixels))throw new IOException("当前内存布局尚未适配：diagnostic "+memory+"/"+pixels);
+            if(!"ILDCSC_MUSASHI8Gb".equals(memory)||!"24".equals(pixels))throw new IOException(I18n.t("当前内存布局尚未适配：diagnostic ")+memory+"/"+pixels);
             // These bytes are the original exact-platform reference asset.
             // They are data consumed by Sony's map loader, not a shared library.
             map=Assets.extract(new File(getApplicationInfo().sourceDir),"MAP24R1.BIN",getCacheDir());
             if(map.length()!=1860)throw new IOException("reference map size mismatch");
         }else{
-            if(!"ILDCSC_MUSASHI8Gb".equals(memory)||!"24".equals(pixels))throw new IOException("当前内存布局尚未适配：diagnostic "+memory+"/"+pixels);
+            if(!"ILDCSC_MUSASHI8Gb".equals(memory)||!"24".equals(pixels))throw new IOException(I18n.t("当前内存布局尚未适配：diagnostic ")+memory+"/"+pixels);
             map=new File("/system/etc/memmap/libILDCSC_MUSASHI8Gb24m_PictureEffectPlus_00_00.so");
             if(!map.isFile()||map.length()!=1020)throw new IOException("validated firmware map unavailable");
         }
@@ -919,7 +919,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
 
     private String captureQualityDisplay(){
-        if(captureQuality==null)return "JPEG 跟随相机";
+        if(captureQuality==null)return I18n.t("JPEG 跟随相机");
         return formatTag.isEmpty()?captureQuality.display():formatTag+" · JPEG "+CaptureJpegQuality.label(captureQuality.actual);
     }
     private void onPreviewStarted(){
@@ -941,7 +941,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }});
     }
     private void initComplete(String scope){
-        event("init_done","scope="+scope+" shutter_enabled=false");message("初始化验证完成\n未触发拍摄，正在退出测试。");
+        event("init_done","scope="+scope+" shutter_enabled=false");message(I18n.t("初始化验证完成\n未触发拍摄，正在退出测试。"));
         ui.postDelayed(new Runnable(){public void run(){close();finish();}},1500);
     }
     private void configureSequence(){
@@ -999,7 +999,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 initialCaptureSettings=null;
                 // 拍摄底色: what the standard look changed for this session.
                 String baseNotice=captureBase==null?"":captureBase.notice();
-                if(baseNotice.length()>0)settingsNotice=settingsNotice.length()>0?settingsNotice+" · "+baseNotice:"已自动调整："+baseNotice;
+                if(baseNotice.length()>0)settingsNotice=settingsNotice.length()>0?settingsNotice+" · "+baseNotice:I18n.t("已自动调整：")+baseNotice;
                 // The footer ("restored on exit") only when something was adjusted.
                 settingsNoticeFooter=settingsNotice.length()>0?PhotoHud.SETTINGS_NOTICE_FOOTER:"";
                 String followHint=captureBase==null?"":captureBase.followHint();
@@ -1013,11 +1013,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,false);
             event("ready","phase="+phase+" continuous="+continuous+" direct_shutter="+directShutter.running());
             if(lutSession()){
-                String files=paired()?"原片与成片分别保存":rawPaired()?"保存成片与 RAW":"保存 LUT 成片";
-                message("按快门拍照 · "+files+" · "+captureGeometry+" · "+captureQualityDisplay());
-            }else message(("handoff".equals(phase)?"接口验证 1：RAW 交还相机保存":
-                (managedJpegQuality()?"单张 EXTRA FINE 保存验证":"接口验证 2：索尼显影后直接保存"))
-                +"\n请正常半按对焦、全按拍一张。\n本次不添加 LUT。");
+                String files=paired()?I18n.t("原片与成片分别保存"):rawPaired()?I18n.t("保存成片与 RAW"):I18n.t("保存 LUT 成片");
+                message(I18n.t("按快门拍照 · ")+files+" · "+captureGeometry+" · "+captureQualityDisplay());
+            }else message(("handoff".equals(phase)?I18n.t("接口验证 1：RAW 交还相机保存"):
+                (managedJpegQuality()?I18n.t("单张 EXTRA FINE 保存验证"):I18n.t("接口验证 2：索尼显影后直接保存")))
+                +I18n.t("\n请正常半按对焦、全按拍一张。\n本次不添加 LUT。"));
             maybeOpenGallery();
         }catch(Throwable e){failure("configure_sequence",e);close();}
     }
@@ -1032,7 +1032,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     int status=((Integer)args[0]).intValue();event("shutter","status="+status);
                     // CameraEx.ShutterListener: OK=0, CANCELED=1, ERROR=2.
                     if(status==0){arm("shutter_callback");shutterNoticed=true;ui.removeCallbacks(unfiredPress);}
-                    else if(status==1)cancelShutter("拍摄已取消 · 可重新半按对焦后拍摄");
+                    else if(status==1)cancelShutter(I18n.t("拍摄已取消 · 可重新半按对焦后拍摄"));
                     else failure("shutter",new IOException("status "+status));
                 }else onPreviewStarted();return null;
             }});
@@ -1206,15 +1206,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(productHud!=null){productHud.mode="error";
                 // A store call that has not returned is the camera's own save
                 // still running; after it returns the app is only verifying.
-                productHud.detail=stopAfterStore?"正在结束此次拍摄":storeRpcActive?"相机仍在保存照片":"正在核验照片保存";
+                productHud.detail=stopAfterStore?I18n.t("正在结束此次拍摄"):storeRpcActive?I18n.t("相机仍在保存照片"):I18n.t("正在核验照片保存");
                 String stage=storeCompletion.stage();
-                productHud.progress=storeRpcActive?"正在等待相机完成保存。"
-                    :stage.equals("index_error")?"照片索引查询失败，正在重试。"
-                    :stage.equals("file_error")?"照片读取失败，正在重试。"
-                    :stage.equals("await_notification")?"正在等待相机保存完成通知。"
-                    :stage.equals("await_index")||stage.equals("index_query")?"正在等待相机照片索引更新。"
-                    :"正在检查已保存照片的完整性。";
-                productHud.footer=storeCompletion.overdue(storeCompletion.token(),SystemClock.elapsedRealtime())?"MENU 返回 LUT 库，后台继续核验":"MENU 完成本次保存后返回";productHud.update();}
+                productHud.progress=storeRpcActive?I18n.t("正在等待相机完成保存。")
+                    :stage.equals("index_error")?I18n.t("照片索引查询失败，正在重试。")
+                    :stage.equals("file_error")?I18n.t("照片读取失败，正在重试。")
+                    :stage.equals("await_notification")?I18n.t("正在等待相机保存完成通知。")
+                    :stage.equals("await_index")||stage.equals("index_query")?I18n.t("正在等待相机照片索引更新。")
+                    :I18n.t("正在检查已保存照片的完整性。");
+                productHud.footer=storeCompletion.overdue(storeCompletion.token(),SystemClock.elapsedRealtime())?I18n.t("MENU 返回 LUT 库，后台继续核验"):I18n.t("MENU 完成本次保存后返回");productHud.update();}
         }});
     }
     private void cancelShutter(String hint){
@@ -1232,7 +1232,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(active)review.showGraphicsOutput();
             if(productHud!=null){status.setVisibility(View.GONE);productLive();
                 productHud.detail=hint;productHud.showLiveHint(productHud.detail);productHud.update();}
-            else{status.setText("拍摄已取消 · 可重新拍摄");status.setVisibility(View.VISIBLE);}
+            else{status.setText(I18n.t("拍摄已取消 · 可重新拍摄"));status.setVisibility(View.VISIBLE);}
             event("shutter_canceled","ready=true filter_preserved=true");
             maybeOpenGallery();
         }catch(Throwable e){failure("cancel_recovery",e);}
@@ -1254,13 +1254,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 &&(!getIntent().getBooleanExtra("develop_animation_alternate",false)||shot%2==1);
         if(productHud!=null){productHud.hideLiveHint();productHud.liveHistogram.clear();productHud.beginDeveloping(shot,developEnabledThisShot);}
         event("develop_animation_mode","enabled="+developEnabledThisShot);
-        processing(CaptureProgress.Stage.CAPTURE,"正在拍摄");
+        processing(CaptureProgress.Stage.CAPTURE,I18n.t("正在拍摄"));
         ui.postDelayed(new Runnable(){public void run(){if(gate.busyShot(shot)){
             if(stopAfterStore)return;
             if(storeCompletion!=null&&storeCompletion.pending()){showStoreRecovery();return;}
             endProcessing();
             if(active&&review!=null)try{review.showGraphicsOutput();}catch(Exception e){android.util.Log.e("SonyPreJpeg","timeout_graphics_restore_failed",e);}
-            event("timeout","state="+gate.state());message("接口等待超过 25 秒\n请保留当前页面，读取日志。");
+            event("timeout","state="+gate.state());message(I18n.t("接口等待超过 25 秒\n请保留当前页面，读取日志。"));
         }}},25000);
     }}
     private void receiveRaw(final Object raw){
@@ -1286,7 +1286,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 }catch(Exception error){event("photo_format_readback_unavailable",error.toString());}
                 event("photo_format","requested {"+captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
             }
-            processing(develops()?CaptureProgress.Stage.DEVELOP:CaptureProgress.Stage.SAVE,develops()?"正在显影":"正在保存原片");
+            processing(develops()?CaptureProgress.Stage.DEVELOP:CaptureProgress.Stage.SAVE,develops()?I18n.t("正在显影"):I18n.t("正在保存原片"));
             // RAW delivery confirms exposure is complete. Follow Sony's
             // progress-layout protocol: draw first, restore graphics 300ms later.
             ui.post(new Runnable(){public void run(){ui.removeCallbacks(restoreGraphics);ui.postDelayed(restoreGraphics,300);}});
@@ -1419,7 +1419,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     gate.savingOriginal();retainedImage=image;storeAt=SystemClock.elapsedRealtime();
                     // Original preservation prepares grading; only the graded
                     // file's store is the final SAVE milestone in the product UI.
-                    processing(CaptureProgress.Stage.GRADE,productUi()?"正在准备调色":"正在保存原片");
+                    processing(CaptureProgress.Stage.GRADE,productUi()?I18n.t("正在准备调色"):I18n.t("正在保存原片"));
                     // The original is stored from the shot's only buffer and
                     // kept (release_source=false) for in-place grading. The
                     // source reference and review preview were sampled above.
@@ -1435,7 +1435,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     retainedImage=image;applyRetainedLut("developed_no_original");retainedImage=null;
                     if(queuedStores)awaitPreviousStore();
                     gate.saving();storeAt=SystemClock.elapsedRealtime();
-                    processing(CaptureProgress.Stage.SAVE,rawPaired()?"正在保存成片与 RAW":"正在保存成片");
+                    processing(CaptureProgress.Stage.SAVE,rawPaired()?I18n.t("正在保存成片与 RAW"):I18n.t("正在保存成片"));
                     event("store_begin","type=YC role=graded release_source=true original=skipped raw_file_store="+rawPaired()+" queued="+queuedStores);
                     QueuedShot q=queuedStores?new QueuedShot(gate.shot(),pressAt,selectedLut):null;
                     if(q!=null)synchronized(storeTurn){queued=q;}
@@ -1445,7 +1445,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     if(q!=null){q.token=storeCompletion.token();releaseQueued(q,filterOutput);return;}
                 }else{
                     gate.saving();storeAt=SystemClock.elapsedRealtime();event("store_begin","type=YC release_source=true");
-                    processing(CaptureProgress.Stage.SAVE,"正在保存原片");
+                    processing(CaptureProgress.Stage.SAVE,I18n.t("正在保存原片"));
                     imageTransferred=true;
                     storeToCamera(imageType,image,true,developedGeometry);
                 }
@@ -1484,7 +1484,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         gate.saved();long total=SystemClock.elapsedRealtime()-pressAt;
         event("done","phase="+phase+" timing_origin="+timingOrigin+" total_ms="+total+" store_notification_ms="+(notifiedAt-pressAt)+" raw_ms="+(rawAt-pressAt)+" store_ms="+(notifiedAt-storeAt)+" bytes="+bytes+" file="+file);
         ui.post(new Runnable(){public void run(){endProcessing();}});
-        message("验证成功："+expected+" 原片已保存\n保存 "+((notifiedAt-pressAt)/1000.0)+" 秒；核验 "+(total/1000.0)+" 秒\n请保留此页，读取测试结果。");
+        message(I18n.t("验证成功：")+expected+I18n.t(" 原片已保存\n保存 ")+((notifiedAt-pressAt)/1000.0)+I18n.t(" 秒；核验 ")+(total/1000.0)+I18n.t(" 秒\n请保留此页，读取测试结果。"));
         // Keep the one-shot release lock until this probe exits; no second shot.
         if(!active)ui.post(new Runnable(){public void run(){close();}});
     }catch(Throwable e){failure("verify",e);}}
@@ -1512,7 +1512,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void awaitPreviousStore()throws InterruptedException,IOException{
         QueuedShot q=queued;if(q==null||q.file!=null||q.handedOff)return;
         long begin=SystemClock.elapsedRealtime();
-        processing(CaptureProgress.Stage.SAVE,"正在等待上一张写入");
+        processing(CaptureProgress.Stage.SAVE,I18n.t("正在等待上一张写入"));
         synchronized(storeTurn){while(!closed&&!q.failed&&q.file==null&&!q.handedOff&&gate.state()!=PreJpegGate.State.FAILED)storeTurn.wait(100);}
         event("store_turn_waited","ms="+(SystemClock.elapsedRealtime()-begin)+" previous_shot="+q.shot+" written="+(q.file!=null)+" handed_off="+q.handedOff);
         if(q.file==null&&!q.handedOff)throw new IOException("previous photo was not confirmed");
@@ -1575,7 +1575,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private boolean writing(){QueuedShot q=queued;return q!=null&&q.file==null&&!q.handedOff;}
     private void writingChanged(){
         if(productHud==null)return;
-        productHud.writing=writing()?(playbackRequested?"写入中 · 写完打开相册":"写入中"):"";productHud.invalidate();
+        productHud.writing=writing()?(playbackRequested?I18n.t("写入中 · 写完打开相册"):I18n.t("写入中")):"";productHud.invalidate();
     }
     private void finishAfterWrites(){
         if(closed||workerActive||gate.busy()||writing()||pendingReceipts!=0)return;
@@ -1595,7 +1595,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(stopAfterStore)event("capture_finishing_pair","stop requested; completing declared second record");
             if(!lutApplied)applyRetainedLut(file==null?"original_handed_off":"original_file_confirmed");
             gate.savingGraded();storeAt=SystemClock.elapsedRealtime();event("store_begin","type=YC role=graded release_source=true");
-            processing(CaptureProgress.Stage.SAVE,"正在保存成片");
+            processing(CaptureProgress.Stage.SAVE,I18n.t("正在保存成片"));
             Object image=retainedImage;retainedImage=null;
             storeToCamera(imageType,image,true,developedGeometry);
             event("store_accepted","role=graded call_ms="+(SystemClock.elapsedRealtime()-storeAt));
@@ -1622,7 +1622,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(retainedImage==null||!((Boolean)imageType.getMethod("isValid").invoke(retainedImage)).booleanValue())
             throw new IOException("retained YC invalid before LUT");
         event("lut_begin","trigger="+trigger+" original_confirmed="+(originalFile!=null)+" no_jpeg_decode=true");
-        long start=SystemClock.elapsedRealtime();processing(CaptureProgress.Stage.GRADE,"正在应用 LUT");
+        long start=SystemClock.elapsedRealtime();processing(CaptureProgress.Stage.GRADE,I18n.t("正在应用 LUT"));
         String stats=Native.deviceLutReviewRegion(retainedImage,lutCache,lutReview,
             fuseSourceReference?sourceReference:null,reviewCropWidth(),reviewCropHeight(),reviewSampleStep(),
             productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null,lutDescriptor);
@@ -1687,11 +1687,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             try{
                 File exported=RunFiles.exportAdb(run,originalFile);
                 event("source_reference_exported","directory="+exported+" original="+originalFile+" graded="+gradedFile);
-                message("诊断完成 · 已保存原片与 LUT 成片\n请保留此页，正在核对原片。");
+                message(I18n.t("诊断完成 · 已保存原片与 LUT 成片\n请保留此页，正在核对原片。"));
             }catch(IOException e){
                 android.util.Log.e("SonyPreJpeg","diagnostic_export_failed; photos already saved",e);
                 event("diagnostic_export_failed",e.toString());
-                message("原片与 LUT 成片均已保存\n诊断导出失败，可稍后重试。");
+                message(I18n.t("原片与 LUT 成片均已保存\n诊断导出失败，可稍后重试。"));
             }
         }
     }catch(Throwable e){failure("pair_payloads",e);}
@@ -1725,7 +1725,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(review.getDrawable()!=null)throw new IllegalStateException("clear retained a drawable");
             }
             review.setImageBitmap(lutReview);
-            event("review_clear_check_passed","cycles=8 camera_opened=false");message("显示组件检查通过 · 等待下一阶段");
+            event("review_clear_check_passed","cycles=8 camera_opened=false");message(I18n.t("显示组件检查通过 · 等待下一阶段"));
         }catch(Throwable e){failure("review_clear_check",e);}
     }
     private void rearm(final long shot){
@@ -1773,7 +1773,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             nextReadyAt=SystemClock.elapsedRealtime();
             event("next_ready","shutter_to_ready_ms="+(nextReadyAt-pressAt)+" displayed_ms="+(displayedAt-pressAt)
                 +" display_to_ready_ms="+(nextReadyAt-displayedAt)+" preview_resume_ms="+(nextReadyAt-rearmAt)+" cache_preserved=true");
-            savedStatus("成片 "+seconds(displayedAt-pressAt)+" 秒 · 下张可拍 "+seconds(nextReadyAt-pressAt)+" 秒");
+            savedStatus(I18n.t("成片 ")+seconds(displayedAt-pressAt)+I18n.t(" 秒 · 下张可拍 ")+seconds(nextReadyAt-pressAt)+I18n.t(" 秒"));
             QueuedShot q=queued;
             if(q!=null&&q.shot==shot){q.display=displayedAt-pressAt;q.ready=nextReadyAt-pressAt;recordQueued(q,false);}
             if(productUi())recordPair();
@@ -1783,7 +1783,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void showViewfinder(){
         if(!reviewing||gate.state()!=PreJpegGate.State.READY)return;
         reviewing=false;review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);
-        ui.removeCallbacks(hideReviewStatus);status.setVisibility(View.VISIBLE);status.setText("按快门拍照 · "+captureQualityDisplay());
+        ui.removeCallbacks(hideReviewStatus);status.setVisibility(View.VISIBLE);status.setText(I18n.t("按快门拍照 · ")+captureQualityDisplay());
         clearOriginalReview();if(productHud!=null){status.setVisibility(View.GONE);productLive();}
         event("viewfinder_revealed","since_ready_ms="+(SystemClock.elapsedRealtime()-nextReadyAt));
     }
@@ -1794,7 +1794,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(entering){focusFeedback.clear();productHud.focusState=PhotoHud.FOCUS_NONE;productHud.focusFrames=new java.util.ArrayList<int[]>();}
         productHud.setVisibility(View.VISIBLE);productHud.mode="live";
         productHud.qualityLabel=captureQualityDisplay();
-        productHud.liveExposure=controls==null?"自动曝光":controls.modeName();
+        productHud.liveExposure=controls==null?I18n.t("自动曝光"):controls.modeName();
         fillControls();
         productHud.detail=productHud.liveExposure;
         productHud.footer="";productHud.progress="";
@@ -2034,7 +2034,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void refreshReadouts(){
         if(productHud==null||closed)return;
         fillReadouts();
-        if(productHud.mode.equals("live")){productHud.liveExposure=controls==null?"自动曝光":controls.modeName();productHud.detail=productHud.liveExposure;}
+        if(productHud.mode.equals("live")){productHud.liveExposure=controls==null?I18n.t("自动曝光"):controls.modeName();productHud.detail=productHud.liveExposure;}
         productHud.update();
     }
     /** After a user change only: show the verified aperture/shutter before
@@ -2055,7 +2055,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void refreshControls(){
         if(productHud==null||closed)return;
         fillControls();
-        if(productHud.mode.equals("live")){productHud.liveExposure=controls==null?"自动曝光":controls.modeName();productHud.detail=productHud.liveExposure;}
+        if(productHud.mode.equals("live")){productHud.liveExposure=controls==null?I18n.t("自动曝光"):controls.modeName();productHud.detail=productHud.liveExposure;}
         productHud.update();
     }
     private final CameraHistogram.Host histogramHost=new CameraHistogram.Host(){
@@ -2243,7 +2243,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         reviewing=false;clearOriginalReview();review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);
         if(productHud!=null){productHud.hideLiveHint();productHud.setVisibility(View.INVISIBLE);}
         if(productHud!=null)productHud.finishMotion();
-        gallery=new GalleryBrowser(this,galleryHost,GALLERY_CACHE_BYTES,false,"MENU 返回 LUT 库",uiMotion());
+        gallery=new GalleryBrowser(this,galleryHost,GALLERY_CACHE_BYTES,false,I18n.t("MENU 返回 LUT 库"),uiMotion());
         page.addView(gallery.view(),new FrameLayout.LayoutParams(-1,-1));
         if(productHud!=null)gallery.pixelAspect(productHud.pixelAspect);
         GalleryBrowser.Seed seed=null;
@@ -2341,7 +2341,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             final PhotoCatalog.Pair pair=new PhotoCatalog(ProductFiles.photos(),sd).save(original,graded,lut.name,lut.size,display,ready,ReviewLoader.capturedAt(original!=null?original:graded));
             event("pair_catalogued","original="+original+" graded="+graded);
             ui.post(new Runnable(){public void run(){shotCatalogued(pair);}});
-        }catch(final IOException e){event("catalog_failed",e.toString());ui.post(new Runnable(){public void run(){lastShotFile=null;if(!destroyed&&productHud!=null){productHud.detail="照片已保存在 DCIM；回看记录保存失败";productHud.update();}}});}
+        }catch(final IOException e){event("catalog_failed",e.toString());ui.post(new Runnable(){public void run(){lastShotFile=null;if(!destroyed&&productHud!=null){productHud.detail=I18n.t("照片已保存在 DCIM；回看记录保存失败");productHud.update();}}});}
         finally{ui.post(new Runnable(){public void run(){pendingReceipts--;maybeOpenGallery();if(stopAfterStore||exitAfterWrites)finishAfterWrites();exitProductProcess();}});}}});
     }
     /** Set once a session in this process has released the camera and every receipt. */
@@ -2354,7 +2354,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void restartStaleProcess(){
         event("stale_capture_process","prior_released="+priorSessionReleased);
         if(!priorSessionReleased){
-            status=new TextView(this);status.setText("上次拍摄还没有结束。\n请返回 LUT 库，关机再开机后重试。");setContentView(status);return;
+            status=new TextView(this);status.setText(I18n.t("上次拍摄还没有结束。\n请返回 LUT 库，关机再开机后重试。"));setContentView(status);return;
         }
         setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("restart_capture",true).putExtra("lut_id",getIntent().getStringExtra("lut_id")));
         finish();
@@ -2667,8 +2667,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 &&!storeCompletion.overdue(storeCompletion.token(),SystemClock.elapsedRealtime())){
             if(!exitAfterWrites)event("exit_requested","writing="+writing()+" busy="+(workerActive||gate.busy()));
             exitAfterWrites=true;
-            if(productHud!=null&&!workerActive&&!gate.busy()){productHud.hideLiveHint();productHud.mode="error";productHud.detail="正在写入照片";
-                productHud.progress="写完后自动返回 LUT 库。";productHud.footer="请保持相机开机";productHud.update();}
+            if(productHud!=null&&!workerActive&&!gate.busy()){productHud.hideLiveHint();productHud.mode="error";productHud.detail=I18n.t("正在写入照片");
+                productHud.progress=I18n.t("写完后自动返回 LUT 库。");productHud.footer=I18n.t("请保持相机开机");productHud.update();}
             return;
         }
         if(storeCompletion!=null&&storeCompletion.pending()){
@@ -2679,8 +2679,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 // stay alive; the library's persistent fence blocks reopening.
                 setResult(Activity.RESULT_FIRST_USER,new android.content.Intent().putExtra("capture_recovery",true).putExtra("exit_app",exitApp));finish();return;
             }
-            if(productHud!=null){productHud.mode="error";productHud.detail="正在结束此次拍摄";
-                productHud.progress="正在确认已提交照片的保存。\n确认后返回 LUT 库。";productHud.footer="请保持相机开机";productHud.update();}
+            if(productHud!=null){productHud.mode="error";productHud.detail=I18n.t("正在结束此次拍摄");
+                productHud.progress=I18n.t("正在确认已提交照片的保存。\n确认后返回 LUT 库。");productHud.footer=I18n.t("请保持相机开机");productHud.update();}
             return;
         }
         if(!workerActive&&!gate.busy())finishCapture();
@@ -2711,7 +2711,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 ui.removeCallbacks(closeNow);ui.post(closeNow);
             }
         };
-        feedback.setText(exitApp?"正在退出应用…":"正在返回 LUT 库…");
+        feedback.setText(exitApp?I18n.t("正在退出应用…"):I18n.t("正在返回 LUT 库…"));
         feedback.setTextColor(Color.WHITE);feedback.setTextSize(17);
         feedback.setBackgroundColor(0xe0191b20);
         feedback.setPadding(12,6,12,6);

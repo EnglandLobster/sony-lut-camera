@@ -52,7 +52,7 @@ public final class CaptureActivity extends Activity implements SurfaceHolder.Cal
         }catch(Throwable e){fail("resume_preview",e);}
     }};
     private final Runnable tick=new Runnable(){public void run(){if(busy&&!destroyed){
-        status.setText((processing?"正在生成带 LUT 照片":"等待相机保存原片")+" · "+((SystemClock.elapsedRealtime()-shutterAt)/1000)+" 秒");
+        status.setText((processing?I18n.t("正在生成带 LUT 照片"):I18n.t("等待相机保存原片"))+" · "+((SystemClock.elapsedRealtime()-shutterAt)/1000)+I18n.t(" 秒"));
         ui.postDelayed(this,1000);
     }}};
     private final Runnable poll=new Runnable(){public void run(){
@@ -72,15 +72,15 @@ public final class CaptureActivity extends Activity implements SurfaceHolder.Cal
         frame.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         review=new ReviewView();review.setScaleType(ImageView.ScaleType.FIT_CENTER);review.setBackgroundColor(Color.BLACK);review.setVisibility(View.INVISIBLE);
         frame.addView(review,new FrameLayout.LayoutParams(-1,-1));page.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
-        status=new TextView(this);status.setTextSize(17);status.setLines(2);status.setText("正在准备拍照…");page.addView(status);
-        LinearLayout buttons=new LinearLayout(this);reviewButton=new Button(this);reviewButton.setText("查看成片");
+        status=new TextView(this);status.setTextSize(17);status.setLines(2);status.setText(I18n.t("正在准备拍照…"));page.addView(status);
+        LinearLayout buttons=new LinearLayout(this);reviewButton=new Button(this);reviewButton.setText(I18n.t("查看成片"));
         reviewButton.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
             if(busy||resuming)return;if(reviewing){resumeViewfinder();return;}
             if(retryPending){retry();return;}
             if(lastOutput!=null)loadReview(lastOutput);
             else if(lastSource!=null)retry();
         }});
-        buttons.addView(reviewButton,new LinearLayout.LayoutParams(0,-2,1));Button exit=new Button(this);exit.setText("退出");
+        buttons.addView(reviewButton,new LinearLayout.LayoutParams(0,-2,1));Button exit=new Button(this);exit.setText(I18n.t("退出"));
         exit.setOnClickListener(new View.OnClickListener(){public void onClick(View v){requestExit();}});
         buttons.addView(exit,new LinearLayout.LayoutParams(0,-2,1));page.addView(buttons);setContentView(page);
         ioThread=new HandlerThread("lut-capture-io");ioThread.start();io=new Handler(ioThread.getLooper());
@@ -254,11 +254,11 @@ public final class CaptureActivity extends Activity implements SurfaceHolder.Cal
                 processing=false;retryPending=false;
                 if(destroyed){if(image!=null)image.recycle();return;}
                 if(!active){busy=false;ui.removeCallbacks(tick);if(image!=null)image.recycle();return;}
-                status.setText("照片已保存，正在显示成片…");
+                status.setText(I18n.t("照片已保存，正在显示成片…"));
                 review.nextDraw=new ReviewDrawn(){public void rendered(final long at){
                     ui.post(new Runnable(){public void run(){
                         busy=false;ui.removeCallbacks(tick);
-                        status.setText("已显示带 LUT 照片 · 总耗时 "+((at-shotStart)/1000.0)+" 秒\n半按快门继续拍摄");
+                        status.setText(I18n.t("已显示带 LUT 照片 · 总耗时 ")+((at-shotStart)/1000.0)+I18n.t(" 秒\n半按快门继续拍摄"));
                         try {log("review_displayed",new JSONObject().put("output",output.getPath())
                             .put("shutter_to_saved_ms",elapsed).put("shutter_to_displayed_ms",at-shotStart)
                             .put("review_decode_ms",reviewDecodeMs).put("ui_queue_ms",receivedAt-postedAt).put("ui_draw_ms",at-receivedAt).toString());}catch(Exception ignored){}
@@ -308,7 +308,7 @@ public final class CaptureActivity extends Activity implements SurfaceHolder.Cal
     private void showReview(Bitmap image) {
         if(camera!=null)try{camera.stopPreview();}catch(Throwable e){log("stop_preview",root(e).toString());}
         review.setImageBitmap(image);if(displayed!=null&&displayed!=image)displayed.recycle();displayed=image;
-        review.setVisibility(View.VISIBLE);reviewing=true;reviewButton.setText("继续拍摄");
+        review.setVisibility(View.VISIBLE);reviewing=true;reviewButton.setText(I18n.t("继续拍摄"));
     }
     private void resumeViewfinder() {
         if(busy||resuming)return;
@@ -320,14 +320,14 @@ public final class CaptureActivity extends Activity implements SurfaceHolder.Cal
                 final Bitmap reusable=displayed;displayed=null;
                 io.post(new Runnable(){public void run(){if(hardware!=null)hardware.offerPreview(reusable);else reusable.recycle();}});
             }
-            reviewing=false;status.setText("正在恢复取景…\n请稍候");reviewButton.setEnabled(false);
+            reviewing=false;status.setText(I18n.t("正在恢复取景…\n请稍候"));reviewButton.setEnabled(false);
             review.afterDraw=resumeOpen;review.setVisibility(View.VISIBLE);review.invalidate();
         }catch(Throwable e){fail("resume_preview",e);}
     }
     private void finishResume(String reason) {
         if(!resuming)return;
         long elapsed=SystemClock.elapsedRealtime()-resumeAt;
-        cancelResume();reviewButton.setText("查看成片");readyMessage();
+        cancelResume();reviewButton.setText(I18n.t("查看成片"));readyMessage();
         log("viewfinder_visible","ms="+elapsed+" reason="+reason);
     }
     private void cancelResume() {
@@ -335,13 +335,13 @@ public final class CaptureActivity extends Activity implements SurfaceHolder.Cal
         if(resuming)review.setVisibility(View.INVISIBLE);
         resuming=false;resumeAt=0;reviewButton.setEnabled(true);
     }
-    private void readyMessage(){if(!busy&&!resuming&&cameraEx!=null)status.setText("按快门拍照 · "+(lutFile.getName().equals("CUSTOM.CUB")?"自定义 LUT":"测试色彩 LUT")+"\n原生取景，拍后自动生成成片");}
-    private void requestExit(){if(busy){status.setText("正在保存，请完成后退出");return;}finish();}
+    private void readyMessage(){if(!busy&&!resuming&&cameraEx!=null)status.setText(I18n.t("按快门拍照 · ")+(lutFile.getName().equals("CUSTOM.CUB")?I18n.t("自定义 LUT"):I18n.t("测试色彩 LUT"))+I18n.t("\n原生取景，拍后自动生成成片"));}
+    private void requestExit(){if(busy){status.setText(I18n.t("正在保存，请完成后退出"));return;}finish();}
     private static Throwable root(Throwable e){while(e.getCause()!=null&&e.getCause()!=e)e=e.getCause();return e;}
     private void fail(final String phase,Throwable e) {
         log("error",phase+": "+root(e));android.util.Log.e("SonyLutCapture",phase,e);
         ui.post(new Runnable(){public void run(){busy=false;processing=false;ui.removeCallbacks(tick);cancelResume();
-            if(!destroyed){status.setText(phase.equals("review")?"成片已保存，回看加载失败。可点击查看成片。":"操作失败，原照片保留。请查看日志。");retryPending=phase.equals("process")&&lastSource!=null;reviewButton.setText(retryPending?"重试处理":"查看成片");}
+            if(!destroyed){status.setText(phase.equals("review")?I18n.t("成片已保存，回看加载失败。可点击查看成片。"):I18n.t("操作失败，原照片保留。请查看日志。"));retryPending=phase.equals("process")&&lastSource!=null;reviewButton.setText(retryPending?I18n.t("重试处理"):I18n.t("查看成片"));}
         }});
         if(io!=null)io.post(new Runnable(){public void run(){flushLog();}});
     }

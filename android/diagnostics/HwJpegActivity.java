@@ -20,7 +20,7 @@ public final class HwJpegActivity extends Activity {
         if(run!=null)try{FileWriter w=new FileWriter(new File(run,"PROBE.JSN"),true);try{w.write(line+"\n");}finally{w.close();}}catch(IOException ignored){}
     }
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state);status=new TextView(this);status.setTextSize(18);status.setText("JPEG 硬件接口测试准备中…");setContentView(status);
+        super.onCreate(state);status=new TextView(this);status.setTextSize(18);status.setText(I18n.t("JPEG 硬件接口测试准备中…"));setContentView(status);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         running=true;new Thread(new Runnable(){public void run(){probe();}},"sony-hw-jpeg").start();
     }

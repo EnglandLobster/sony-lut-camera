@@ -75,7 +75,7 @@ final class GalleryBrowser {
         hud.histogramEnabled=HistogramGate.decode(context.getSharedPreferences("viewfinder_controls",0).getString(HistogramGate.PREFERENCE,null));image=new SonyReviewView(context){@Override protected void pixelAspectChanged(float value){hud.pixelAspect=value;hud.update();}
             @Override protected void onDraw(Canvas c){super.onDraw(c);if(drawKey!=null&&drawKey.equals(displayedKey)){android.util.Log.i("LutUI","gallery_frame file="+drawName+" request_to_draw_ms="+(SystemClock.elapsedRealtime()-drawAt)+" cache_hit="+drawHit+" cache_bytes="+cache.bytes());drawKey=null;}}};
         frame.addView(image,new FrameLayout.LayoutParams(-1,-1));frame.addView(hud,new FrameLayout.LayoutParams(-1,-1));
-        hud.detail="正在打开照片";
+        hud.detail=I18n.t("正在打开照片");
     }
     View view(){return frame;}
     boolean reading(){return reading;}
@@ -105,7 +105,7 @@ final class GalleryBrowser {
             }else{
                 // First open after an update: every receipt is read once (~45 ms each).
                 if(!new File(photosDir,PhotoCatalog.CACHE).exists()&&!new File(photosDir,PhotoCatalog.JOURNAL).exists())
-                    ui.post(new Runnable(){public void run(){if(destroyed||photos!=null)return;hud.detail="正在建立相册索引";hud.progress="只在第一次需要，照片多时要十几秒";hud.update();}});
+                    ui.post(new Runnable(){public void run(){if(destroyed||photos!=null)return;hud.detail=I18n.t("正在建立相册索引");hud.progress=I18n.t("只在第一次需要，照片多时要十几秒");hud.update();}});
                 loaded=catalog.list();
                 String timing="photos="+loaded.size()+" loader_ms="+(ready-begin)+" total_ms="+(SystemClock.elapsedRealtime()-begin)+" "+catalog.timing;
                 android.util.Log.i("LutUI","gallery_list "+timing);SupportDiagnostics.event("gallery_list",timing);
@@ -136,22 +136,22 @@ final class GalleryBrowser {
             drawAt=requestAt=SystemClock.elapsedRealtime();drawHit=true;
             image.setImageBitmap(bitmap);histogram(bitmap);
             hud.setVisibility(View.VISIBLE);hud.mode="review";hud.name=seed.lut;hud.tag="";hud.original=false;hud.hasOriginal=false;
-            hud.detail=drawName;hud.footer="正在读取照片列表  半按拍摄";hud.update();
+            hud.detail=drawName;hud.footer=I18n.t("正在读取照片列表  半按拍摄");hud.update();
             android.util.Log.i("LutUI","gallery_seeded file="+drawName+" orientation="+turned+" prepare_ms="+ms);
         }});
     }
     /** The capture process must survive a failed read: an OutOfMemoryError
      * here would otherwise end it with the camera open. */
-    private static Exception failure(Throwable e){return e instanceof Exception?(Exception)e:new IOException("内存不足，照片暂时打不开",e);}
-    private void error(Exception e){SupportDiagnostics.failure("gallery",e);if(destroyed)return;hud.mode="error";hud.detail=e.getMessage()==null?"照片读取失败":e.getMessage();hud.progress="";hud.footer=exitHint+"  半按拍摄";hud.update();}
+    private static Exception failure(Throwable e){return e instanceof Exception?(Exception)e:new IOException(I18n.t("内存不足，照片暂时打不开"),e);}
+    private void error(Exception e){SupportDiagnostics.failure("gallery",e);if(destroyed)return;hud.mode="error";hud.detail=e.getMessage()==null?I18n.t("照片读取失败"):e.getMessage();hud.progress="";hud.footer=exitHint+I18n.t("  半按拍摄");hud.update();}
     private File selectedFile(){PhotoCatalog.Pair p=photos.get(index);return original&&p.original!=null?p.original:p.graded;}
     private void load(){
-        if(photos==null||photos.isEmpty()){hud.mode="error";hud.name="照片";hud.detail="还没有照片";hud.progress="拍下第一张照片后，在这里回看";hud.footer=exitHint+"  半按拍摄";hud.update();return;}
+        if(photos==null||photos.isEmpty()){hud.mode="error";hud.name=I18n.t("照片");hud.detail=I18n.t("还没有照片");hud.progress=I18n.t("拍下第一张照片后，在这里回看");hud.footer=exitHint+I18n.t("  半按拍摄");hud.update();return;}
         desiredKey=selectedFile().getPath();requestAt=SystemClock.elapsedRealtime();drawKey=null;failedPrefetch.remove(desiredKey);attempted.clear();
         Bitmap hit=cache.get(desiredKey);
         if(hit!=null)show(hit,true);
         else{hud.setVisibility(View.VISIBLE);hud.mode=displayedKey==null?"loading":"review";hud.name=photos.get(index).lut;
-            hud.detail="正在打开"+(original?"原片":"LUT 成片");hud.tag="加载中";hud.progress="";hud.update();}
+            hud.detail=I18n.t("正在打开")+(original?I18n.t("原片"):I18n.t("LUT 成片"));hud.tag=I18n.t("加载中");hud.progress="";hud.update();}
         schedule();
     }
     private void show(Bitmap bitmap,boolean hit){
@@ -168,16 +168,16 @@ final class GalleryBrowser {
     /** Review footer: the normal key hints, or the clean zoom overlay while
      * enlarged. The HUD also needs the current pan edges for its arrows. */
     private void footer(){
-        if(photos==null||photos.isEmpty()){hud.reviewZoom=false;hud.panEdges=0;hud.footer=exitHint+"  半按拍摄";hud.update();return;}
+        if(photos==null||photos.isEmpty()){hud.reviewZoom=false;hud.panEdges=0;hud.footer=exitHint+I18n.t("  半按拍摄");hud.update();return;}
         int percent=image.zoomPercent();
         hud.reviewZoom=percent>ReviewZoom.MIN;
         hud.panEdges=image.panEdges();
         if(hud.reviewZoom){
             hud.zoomLabel=percent+"%";
-            hud.zoomHint=zoomByKey?"再按放大  ● 恢复":"● 恢复";
+            hud.zoomHint=zoomByKey?I18n.t("再按放大  ● 恢复"):I18n.t("● 恢复");
         }else{
             PhotoCatalog.Pair pair=photos.get(index);
-            hud.footer=pair.original!=null?"←→ / 拨轮翻图  ● 对照  ↑ 信息  ↓ 删除  半按拍摄":"←→ / 拨轮翻图  ↑ 信息  ↓ 删除  半按拍摄 · 未保存原片";
+            hud.footer=pair.original!=null?I18n.t("←→ / 拨轮翻图  ● 对照  ↑ 信息  ↓ 删除  半按拍摄"):I18n.t("←→ / 拨轮翻图  ↑ 信息  ↓ 删除  半按拍摄 · 未保存原片");
         }
         hud.update();
     }
@@ -321,7 +321,7 @@ final class GalleryBrowser {
                     else if(cache.put(key,loaded,(long)loaded.getRowBytes()*loaded.getHeight())){
                         android.util.Log.i("LutUI","gallery_cached file="+file.getName()+" cache_bytes="+cache.bytes());
                         if(key.equals(desiredKey))show(loaded,false);
-                    }else{failedPrefetch.add(key);if(key.equals(desiredKey))error(new IOException("照片预览超过缓存容量"));}
+                    }else{failedPrefetch.add(key);if(key.equals(desiredKey))error(new IOException(I18n.t("照片预览超过缓存容量")));}
                 }
                 schedule();
             }});
@@ -334,7 +334,7 @@ final class GalleryBrowser {
         // pipeline. No abandoned prefetch work crosses that boundary. A zoom
         // copy's decode is always awaited: it is the largest allocation here.
         if(!reading||(capture&&!drainBeforeCapture&&!zoomReading))notifyLeft();
-        else{hud.footer=capture?"正在返回拍摄…":"正在返回 LUT 库…";hud.update();}
+        else{hud.footer=capture?I18n.t("正在返回拍摄…"):I18n.t("正在返回 LUT 库…");hud.update();}
     }
     private void notifyLeft(){if(leftNotified||destroyed)return;leftNotified=true;host.left(leaveCapture);}
     private void turnPage(int delta){
@@ -410,8 +410,8 @@ final class GalleryBrowser {
     // centre press never deletes. RAW and original go with the graded photo.
     private void confirmDelete(){
         PhotoCatalog.Pair p=photos.get(index);
-        hud.panelTitle="删除这张照片？";hud.panelRows=new String[]{"取消","删除"};hud.panelValues=null;hud.panelSelected=0;
-        hud.panelHint=p.original!=null?"成片与原片一起删除，不能恢复":PhotoDelete.raw(p.graded)!=null?"成片与同编号 RAW 一起删除，不能恢复":"删除后不能恢复";
+        hud.panelTitle=I18n.t("删除这张照片？");hud.panelRows=new String[]{I18n.t("取消"),I18n.t("删除")};hud.panelValues=null;hud.panelSelected=0;
+        hud.panelHint=p.original!=null?I18n.t("成片与原片一起删除，不能恢复"):PhotoDelete.raw(p.graded)!=null?I18n.t("成片与同编号 RAW 一起删除，不能恢复"):I18n.t("删除后不能恢复");
         confirming=true;hud.setVisibility(View.VISIBLE);hud.update();
         android.util.Log.i("LutUI","gallery_delete_confirm file="+p.graded.getName());
     }
@@ -422,21 +422,21 @@ final class GalleryBrowser {
         if(drainBeforeCapture){delete(p);return;}
         // Over the open camera: the host releases it first. Keys stay
         // swallowed meanwhile; the post runs after this HUD is drawn.
-        deleting=true;hud.setVisibility(View.VISIBLE);hud.detail="准备删除 "+p.graded.getName();hud.footer="正在关闭相机，请稍候";hud.update();
+        deleting=true;hud.setVisibility(View.VISIBLE);hud.detail=I18n.t("准备删除 ")+p.graded.getName();hud.footer=I18n.t("正在关闭相机，请稍候");hud.update();
         android.util.Log.i("LutUI","gallery_delete_release file="+p.graded.getName());
         ui.post(new Runnable(){public void run(){
             if(destroyed||host.deleteWithoutCamera(p))return;
             deleting=false;load();
-            hud.setVisibility(View.VISIBLE);hud.detail="删除失败：相机正忙，请稍后重试";hud.update();
+            hud.setVisibility(View.VISIBLE);hud.detail=I18n.t("删除失败：相机正忙，请稍后重试");hud.update();
         }});
     }
     private void delete(final PhotoCatalog.Pair p){
         deleting=true;
-        hud.setVisibility(View.VISIBLE);hud.detail="正在删除 "+p.graded.getName();hud.footer="请稍候，不要关机";hud.update();
+        hud.setVisibility(View.VISIBLE);hud.detail=I18n.t("正在删除 ")+p.graded.getName();hud.footer=I18n.t("请稍候，不要关机");hud.update();
         // Keys stay with the delete, so say how to get out if Sony never returns
         // (field logs: only releasing the camera, by the power switch, ended it).
         final Runnable stalled=new Runnable(){public void run(){if(deleting&&!destroyed){
-            hud.footer="相机一直没有完成删除，请关机再开机";hud.update();
+            hud.footer=I18n.t("相机一直没有完成删除，请关机再开机");hud.update();
             SupportDiagnostics.event("photo_delete_stalled","graded="+p.graded.getName());}}};
         ui.postDelayed(stalled,10000);
         io.execute(new Runnable(){public void run(){
@@ -458,7 +458,7 @@ final class GalleryBrowser {
                 index=Math.max(0,Math.min(photos.size()-1,index));original=false;
                 // Never leave the deleted photograph on screen while the next one loads.
                 displayedKey=null;image.setImageBitmap(null);releaseZoomPreview();load();
-                if(error!=null){hud.setVisibility(View.VISIBLE);hud.detail="删除失败："+(error.getMessage()==null?"请重试":error.getMessage());hud.update();}
+                if(error!=null){hud.setVisibility(View.VISIBLE);hud.detail=I18n.t("删除失败：")+(error.getMessage()==null?I18n.t("请重试"):error.getMessage());hud.update();}
             }});
         }});
     }

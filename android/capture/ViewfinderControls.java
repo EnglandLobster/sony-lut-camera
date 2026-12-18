@@ -61,8 +61,8 @@ final class ViewfinderControls {
     enum Panel { NONE, ISO, WB, WB_KELVIN, WB_KELVIN_SHIFT, WB_SHIFT, SETTINGS, CHOICE, POINT }
     private enum Row { POINT, AREA, FACE, MODE, EV, METERING, ISO_MIN, ISO_MAX, MIN_SHUTTER, GRID, HISTOGRAM }
 
-    private static final String EV_DIAL_CONTROL="由机身转盘控制";
-    private static final String USE_EV_DIAL="请使用机身曝光补偿转盘";
+    private static final String EV_DIAL_CONTROL=I18n.t("由机身转盘控制");
+    private static final String USE_EV_DIAL=I18n.t("请使用机身曝光补偿转盘");
     private final ManualExposure exposure;
     private final FocusControls focus;
     private final ControlLayout layout;
@@ -294,7 +294,7 @@ final class ViewfinderControls {
                     boolean owned=exposure.apertureOwned();
                     exposure.step(liveAction,steps);
                     // The lens took the aperture: say what the dials do now.
-                    if(!owned&&exposure.apertureOwned()){alternate=false;host.hint("光圈由镜头控制 · "+dialHint());}
+                    if(!owned&&exposure.apertureOwned()){alternate=false;host.hint(I18n.t("光圈由镜头控制 · ")+dialHint());}
                     host.changed();return;
                 }
                 case POINT:{
@@ -418,7 +418,7 @@ final class ViewfinderControls {
                 editorShift=shift.snapshot();shiftTarget=shift.value();panel=Panel.WB_SHIFT;
             }else if(!shift.value().zero()){
                 shift.set(WhiteBalanceShift.Value.ZERO);
-                host.hint(ManualExposure.whiteBalanceLabel(shift.preset())+" 偏移已归零");
+                host.hint(ManualExposure.whiteBalanceLabel(shift.preset())+I18n.t(" 偏移已归零"));
             }
             host.changed();return true;
         }
@@ -652,7 +652,7 @@ final class ViewfinderControls {
     private int shownEv(){return pendingRow==Row.EV?Integer.parseInt(pendingOption):exposure.evTarget();}
     private void queueEv(int target){
         if(exposure.evDialLocked()){host.hint(USE_EV_DIAL);return;}
-        if(!exposure.evAvailable()){host.hint("M 档固定 ISO 时不使用 EV");return;}
+        if(!exposure.evAvailable()){host.hint(I18n.t("M 档固定 ISO 时不使用 EV"));return;}
         if(target==shownEv()){
             if(pendingRow==Row.EV)host.selectionMoved();
             return;
@@ -776,7 +776,7 @@ final class ViewfinderControls {
                 :exposure.follow(ControlLayout.dialMode(position),ControlLayout.dialName(position));
             alternate=false;whiteBalanceMoved();
             String fallback=exposure.fallbackFrom();
-            if(fallback!=null)host.hint("转盘档位 "+fallback+" 不可用 · 按 P 档拍摄");
+            if(fallback!=null)host.hint(I18n.t("转盘档位 ")+fallback+I18n.t(" 不可用 · 按 P 档拍摄"));
             else if(changed){
                 String dials=dialHint();
                 host.hint(dials.isEmpty()?modeName():modeName()+" · "+dials);
@@ -807,38 +807,38 @@ final class ViewfinderControls {
     String modeLabel(){return exposure.modeLabel();}
     private static String rowName(Row r){
         switch(r){
-            case POINT:return "移动对焦点";
-            case AREA:return "对焦区域";
-            case FACE:return "人脸优先";
-            case EV:return "曝光补偿";
-            case METERING:return "测光模式";
-            case ISO_MIN:return "ISO AUTO 下限";
-            case ISO_MAX:return "ISO AUTO 上限";
-            case MIN_SHUTTER:return "ISO AUTO 最低快门";
-            case GRID:return "网格线";
-            case HISTOGRAM:return "直方图";
-            default:return "曝光模式";
+            case POINT:return I18n.t("移动对焦点");
+            case AREA:return I18n.t("对焦区域");
+            case FACE:return I18n.t("人脸优先");
+            case EV:return I18n.t("曝光补偿");
+            case METERING:return I18n.t("测光模式");
+            case ISO_MIN:return I18n.t("ISO AUTO 下限");
+            case ISO_MAX:return I18n.t("ISO AUTO 上限");
+            case MIN_SHUTTER:return I18n.t("ISO AUTO 最低快门");
+            case GRID:return I18n.t("网格线");
+            case HISTOGRAM:return I18n.t("直方图");
+            default:return I18n.t("曝光模式");
         }
     }
     String modeName(){return modeName(exposure.mode());}
     static String modeName(ManualExposure.Mode mode){
         switch(mode){
-            case A:return "A 光圈优先";
-            case S:return "S 快门优先";
-            case M:return "M 手动曝光";
-            default:return "P 程序自动";
+            case A:return I18n.t("A 光圈优先");
+            case S:return I18n.t("S 快门优先");
+            case M:return I18n.t("M 手动曝光");
+            default:return I18n.t("P 程序自动");
         }
     }
     private boolean softwareEvAvailable(){return exposure.evAvailable()&&!exposure.evDialLocked();}
     private String dialHint(){return layout.hint(exposure.mode(),alternate,softwareEvAvailable(),exposure.apertureOwned());}
     String liveHint(){
-        if(directFocusPoint())return softwareEvAvailable()?"● 对焦点 · ↓ EV":"● 对焦点";
+        if(directFocusPoint())return softwareEvAvailable()?I18n.t("● 对焦点 · ↓ EV"):I18n.t("● 对焦点");
         return softwareEvAvailable()?"↓ EV":"";
     }
     String hint(){
-        String point=directFocusPoint()?"● 对焦点 · ":"";
+        String point=directFocusPoint()?I18n.t("● 对焦点 · "):"";
         String dials=dialHint();
-        return point+(dials.isEmpty()?"":dials+" · ")+"← 白平衡 · → ISO · "+(softwareEvAvailable()?"↓ EV":"↓ 设置");
+        return point+(dials.isEmpty()?"":dials+" · ")+I18n.t("← 白平衡 · → ISO · ")+(softwareEvAvailable()?"↓ EV":I18n.t("↓ 设置"));
     }
     /** The ISO the HUD shows: a pending value first (UI ahead of camera). */
     private int shownIso(){
@@ -899,11 +899,11 @@ final class ViewfinderControls {
     String title(){
         switch(panel){
             case ISO:return "ISO";
-            case WB:return "白平衡";
-            case WB_KELVIN:return "色温";
-            case WB_KELVIN_SHIFT:return "白平衡偏移 · 色温";
-            case WB_SHIFT:return "白平衡偏移 · "+ManualExposure.whiteBalanceLabel(shift.preset());
-            case SETTINGS:return "拍摄设置";
+            case WB:return I18n.t("白平衡");
+            case WB_KELVIN:return I18n.t("色温");
+            case WB_KELVIN_SHIFT:return I18n.t("白平衡偏移 · 色温");
+            case WB_SHIFT:return I18n.t("白平衡偏移 · ")+ManualExposure.whiteBalanceLabel(shift.preset());
+            case SETTINGS:return I18n.t("拍摄设置");
             case CHOICE:return rowName(choiceRow);
             default:return null;
         }
@@ -934,8 +934,8 @@ final class ViewfinderControls {
                 String[] out=new String[choices.size()];
                 for(int i=0;i<out.length;i++){
                     String v=choices.get(i);
-                    out[i]=choiceRow==Row.AREA?FocusControls.areaLabel(v):choiceRow==Row.FACE?("auto".equals(v)?"开":"关")
-                        :choiceRow==Row.HISTOGRAM?("on".equals(v)?"开":"关")
+                    out[i]=choiceRow==Row.AREA?FocusControls.areaLabel(v):choiceRow==Row.FACE?("auto".equals(v)?I18n.t("开"):I18n.t("关"))
+                        :choiceRow==Row.HISTOGRAM?("on".equals(v)?I18n.t("开"):I18n.t("关"))
                         :optionRow(choiceRow)?optionLabel(choiceRow,v)
                         :choiceRow==Row.GRID?CompositionGrid.decode(v).label:modeName(ManualExposure.Mode.valueOf(v));
                 }
@@ -951,10 +951,10 @@ final class ViewfinderControls {
             Row r=rows.get(i);
             if(r==Row.POINT)out[i]="";
             else if(r==Row.AREA)out[i]=FocusControls.areaLabel(focus.area());
-            else if(r==Row.FACE)out[i]=focus.face()?"开":"关";
+            else if(r==Row.FACE)out[i]=focus.face()?I18n.t("开"):I18n.t("关");
             else if(r==Row.EV)out[i]=exposure.evDialLocked()?EV_DIAL_CONTROL:compensationText();
             else if(r==Row.GRID)out[i]=grid.label;
-            else if(r==Row.HISTOGRAM)out[i]=histogram?"开":"关";
+            else if(r==Row.HISTOGRAM)out[i]=histogram?I18n.t("开"):I18n.t("关");
             else if(optionRow(r))out[i]=optionLabel(r,shownOption(r));
             else out[i]=modeName();
         }
@@ -973,25 +973,25 @@ final class ViewfinderControls {
     int rowCount(){return size();}
     String panelHint(){
         switch(panel){
-            case ISO:return "↑↓ 实时预览 · ● 确认 · MENU 取消";
-            case WB_KELVIN:return shiftAvailable()?"↑↓／拨轮调节 · → 偏移":"↑↓／拨轮调节";
-            case WB_KELVIN_SHIFT:return "方向键／拨轮调节 · ● 确认 · MENU 取消";
-            case WB:if(selectedKelvin())return "↑↓ 预览 · → 色温 · MENU 取消";
-                return shiftAvailable()?"↑↓ 预览 · → 偏移 · ← 归零 · MENU 取消":"↑↓ 实时预览 · ● 确认 · MENU 取消";
+            case ISO:return I18n.t("↑↓ 实时预览 · ● 确认 · MENU 取消");
+            case WB_KELVIN:return shiftAvailable()?I18n.t("↑↓／拨轮调节 · → 偏移"):I18n.t("↑↓／拨轮调节");
+            case WB_KELVIN_SHIFT:return I18n.t("方向键／拨轮调节 · ● 确认 · MENU 取消");
+            case WB:if(selectedKelvin())return I18n.t("↑↓ 预览 · → 色温 · MENU 取消");
+                return shiftAvailable()?I18n.t("↑↓ 预览 · → 偏移 · ← 归零 · MENU 取消"):I18n.t("↑↓ 实时预览 · ● 确认 · MENU 取消");
             // The axes are labelled on the grid itself; the longer "←→ B-A · ↑↓ G-M · …" was cut at the card's edge.
-            case WB_SHIFT:return "方向键／拨轮调整 · ● 确认 · MENU 取消";
+            case WB_SHIFT:return I18n.t("方向键／拨轮调整 · ● 确认 · MENU 取消");
             case SETTINGS:{
                 if(rows.isEmpty())return "";
                 Row row=rows.get(selected);
-                if(row==Row.POINT)return "● 移动对焦点 · MENU 返回";
-                if(row==Row.EV)return exposure.evDialLocked()?"MENU 返回":"←→ 调节 · ● 归零 · MENU 返回";
-                return "● 选择 · ←→ 快速切换 · MENU 返回";
+                if(row==Row.POINT)return I18n.t("● 移动对焦点 · MENU 返回");
+                if(row==Row.EV)return exposure.evDialLocked()?I18n.t("MENU 返回"):I18n.t("←→ 调节 · ● 归零 · MENU 返回");
+                return I18n.t("● 选择 · ←→ 快速切换 · MENU 返回");
             }
             case CHOICE:{
                 boolean flex=choiceRow==Row.AREA&&FocusTarget.flexible(choices.get(selected))&&focus.pointAvailable();
-                return flex?"↑↓ 选择 · ● 确认并移动对焦点 · MENU 返回":"↑↓ 选择 · ● 确认 · MENU 返回";
+                return flex?I18n.t("↑↓ 选择 · ● 确认并移动对焦点 · MENU 返回"):I18n.t("↑↓ 选择 · ● 确认 · MENU 返回");
             }
-            case POINT:return "方向键／拨轮移动 · ● 确认 · MENU 取消";
+            case POINT:return I18n.t("方向键／拨轮移动 · ● 确认 · MENU 取消");
             default:return "";
         }
     }

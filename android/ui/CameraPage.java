@@ -42,8 +42,8 @@ final class CameraPage extends SonyReviewView {
          * LUT is highlighted, so they can fade out after actionsFocus ends. */
         List<Row> actions=new ArrayList<Row>();
     }
-    String section="LUT 库",title="选择你的色彩",subtitle="",note="",footer="",empty="",emptyDetail="MENU → 导入 LUT";
-    List<Row> rows=new ArrayList<Row>();int selected;boolean busy,previewLoading;String previewMessage="效果参考";Tap tap;Home home;HomeTap homeTap;
+    String section=I18n.t("LUT 库"),title=I18n.t("选择你的色彩"),subtitle="",note="",footer="",empty="",emptyDetail=I18n.t("MENU → 导入 LUT");
+    List<Row> rows=new ArrayList<Row>();int selected;boolean busy,previewLoading;String previewMessage=I18n.t("效果参考");Tap tap;Home home;HomeTap homeTap;
     /** Reference photo, and the one it is fading in over (never recycled
      * here: both belong to LutPreview's cache). */
     private Bitmap preview,previewFrom;
@@ -187,7 +187,7 @@ final class CameraPage extends SonyReviewView {
         for(int i=first;i<last;i++){float y=HomeMotion.ROWS_TOP+(i-first)*HomeMotion.ROWS_PITCH;round(c,28,y,w-28,y+HomeMotion.ROWS_HEIGHT,PANEL);outline(c,28,y,w-28,y+HomeMotion.ROWS_HEIGHT,false);}
         if(!rows.isEmpty())drawFocus(c);
         for(int i=first;i<last;i++)row(c,rows.get(i),i==selected,28,HomeMotion.ROWS_TOP+(i-first)*HomeMotion.ROWS_PITCH,w-28,w-190);
-        if(rows.isEmpty()){round(c,28,157,w-28,335,PANEL);outline(c,28,157,w-28,335,false);text(c,fit(empty,w-104,23),50,222,23,TEXT);text(c,fit(busy?"请稍候，正在处理…":emptyDetail,w-104,17),50,265,17,MUTED);}
+        if(rows.isEmpty()){round(c,28,157,w-28,335,PANEL);outline(c,28,157,w-28,335,false);text(c,fit(empty,w-104,23),50,222,23,TEXT);text(c,fit(busy?I18n.t("请稍候，正在处理…"):emptyDetail,w-104,17),50,265,17,MUTED);}
         if(note.length()>0)text(c,fit(note,w-118,15),28,422,15,MUTED);
         if(rows.size()>4)right(c,position(selected,rows.size()),w-28,422,15,ACCENT);
         paint.setColor(LINE);c.drawRect(28,437,w-28,438,paint);
@@ -231,7 +231,7 @@ final class CameraPage extends SonyReviewView {
             round(c,l.listX,top,l.listRight,l.cardBottom,PANEL);outline(c,l.listX,top,l.listRight,l.cardBottom,false);
             float mid=(top+l.cardBottom)/2;
             text(c,fit(h.empty,l.listRight-l.listX-28,20),l.listX+14,mid-6,20,TEXT);
-            text(c,fit(busy?"请稍候，正在处理…":h.emptyDetail,l.listRight-l.listX-28,13),l.listX+14,mid+20,13,MUTED);
+            text(c,fit(busy?I18n.t("请稍候，正在处理…"):h.emptyDetail,l.listRight-l.listX-28,13),l.listX+14,mid+20,13,MUTED);
         }else{
             // A gliding window is clipped to the list column.
             c.save();c.clipRect(l.listX,top,l.listRight,l.cardBottom);
@@ -276,7 +276,7 @@ final class CameraPage extends SonyReviewView {
             int fade=motion.fade();
             if(previewFrom!=null&&fade<255)photo(c,previewFrom,ix,iy,iw,ih,255);
             photo(c,preview,ix,iy,iw,ih,fade);
-        }else if(!h.luts.isEmpty()){text(c,fit(previewLoading?"正在生成效果参考":previewMessage,iw-12,14),ix+8,iy+ih/2,14,MUTED);}
+        }else if(!h.luts.isEmpty()){text(c,fit(previewLoading?I18n.t("正在生成效果参考"):previewMessage,iw-12,14),ix+8,iy+ih/2,14,MUTED);}
         float cw=l.previewRight-l.previewX-24;
         if(h.info!=null&&cardAlpha>0){
             text(c,fit(h.info.title,cw,17),l.previewX+12,l.cardTop+27,17,alpha(TEXT,cardAlpha));

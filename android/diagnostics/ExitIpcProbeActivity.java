@@ -13,15 +13,15 @@ public final class ExitIpcProbeActivity extends Activity {
     private TextView status;
     private final Runnable timeout=new Runnable(){public void run(){
         if(request!=null)request.cancel();
-        android.util.Log.e("ExitIpcProbe","FAIL timeout");status.setText("退出回执检查超时 · 网络未主动关闭");
+        android.util.Log.e("ExitIpcProbe","FAIL timeout");status.setText(I18n.t("退出回执检查超时 · 网络未主动关闭"));
     }};
     @Override public void onCreate(Bundle state){super.onCreate(state);
-        status=new TextView(this);status.setTextSize(22);status.setText("正在检查退出回执 · 不关闭网络");setContentView(status);
+        status=new TextView(this);status.setTextSize(22);status.setText(I18n.t("正在检查退出回执 · 不关闭网络"));setContentView(status);
         request=new SonyAppPolicy.ExitRequest(this,new SonyAppPolicy.ExitListener(){public void failed(Exception e){
-            ui.removeCallbacks(timeout);android.util.Log.e("ExitIpcProbe","FAIL",e);status.setText("回执检查失败："+e);
+            ui.removeCallbacks(timeout);android.util.Log.e("ExitIpcProbe","FAIL",e);status.setText(I18n.t("回执检查失败：")+e);
         }},new Runnable(){public void run(){
             ui.removeCallbacks(timeout);android.util.Log.i("ExitIpcProbe","PASS real_cross_package_callback=true network_unchanged=true");
-            status.setText("退出回执检查通过 · 网络保持连接\nMENU 返回");
+            status.setText(I18n.t("退出回执检查通过 · 网络保持连接\nMENU 返回"));
         }});
         ui.postDelayed(timeout,8000);request.start();
     }

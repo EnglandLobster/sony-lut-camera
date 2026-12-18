@@ -37,7 +37,7 @@ final class SonyPhotoPreview {
         screenNail=Class.forName("com.sony.scalar.graphics.AvindexGraphics").getMethod("getScreenNail",String.class);
         index=new PhotoIndex(new PhotoIndex.Query(){public List<PhotoIndex.Entry> read(String selection,String order,int limit)throws IOException{
             Cursor cursor=context.getContentResolver().query(external,new String[]{"_data","rec_order","dcf_folder_number","dcf_file_number"},selection,null,order);
-            if(cursor==null)throw new IOException("相机照片索引不可用");
+            if(cursor==null)throw new IOException(I18n.t("相机照片索引不可用"));
             List<PhotoIndex.Entry> rows=new ArrayList<PhotoIndex.Entry>();
             try{while(rows.size()<limit&&cursor.moveToNext())rows.add(new PhotoIndex.Entry(cursor.getString(0),cursor.getLong(1),cursor.getInt(2),cursor.getInt(3)));}
             finally{cursor.close();}return rows;
@@ -45,7 +45,7 @@ final class SonyPhotoPreview {
     }
     Bitmap load(final File file)throws Exception{
         long begin=SystemClock.elapsedRealtime();
-        if(!file.isFile())throw new IOException("照片已移动或 SD 卡不可用");
+        if(!file.isFile())throw new IOException(I18n.t("照片已移动或 SD 卡不可用"));
         JpegPreview.Found embedded=null;
         try{embedded=JpegPreview.read(file);}catch(IOException e){android.util.Log.w("LutUI","gallery_embedded_unreadable file="+file.getName()+" "+e.getMessage());}
         if(embedded!=null&&embedded.jpeg!=null){
@@ -60,21 +60,21 @@ final class SonyPhotoPreview {
             // No embedded preview and no Sony decoder: subsample the photo itself.
             BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
             BitmapFactory.decodeFile(file.getPath(),options);
-            if(options.outWidth<=0||options.outHeight<=0)throw new IOException("照片尺寸无效");
+            if(options.outWidth<=0||options.outHeight<=0)throw new IOException(I18n.t("照片尺寸无效"));
             options.inSampleSize=sample(options,PREVIEW_MAX_SIDE);options.inJustDecodeBounds=false;
             Bitmap bitmap=BitmapFactory.decodeFile(file.getPath(),options);
-            if(bitmap==null)throw new IOException("照片读取失败");
+            if(bitmap==null)throw new IOException(I18n.t("照片读取失败"));
             android.util.Log.i("LutUI","gallery_decode file="+file.getName()+" source=photo sample="+options.inSampleSize+" ms="+(SystemClock.elapsedRealtime()-begin));
             return ReviewLoader.rotate(bitmap,embedded==null?1:embedded.orientation);
         }
         PhotoIndex.Entry entry=new IndexReady().await(new IndexReady.Lookup(){public PhotoIndex.Entry read()throws IOException{return index.source(file);}},3000);
         long indexed=SystemClock.elapsedRealtime();
-        Object info=imageInfo.invoke(null,entry.uri);if(info==null)throw new IOException("照片信息暂不可用");int orientation;
+        Object info=imageInfo.invoke(null,entry.uri);if(info==null)throw new IOException(I18n.t("照片信息暂不可用"));int orientation;
         try{orientation=((Integer)info.getClass().getMethod("getAttributeInt",String.class,int.class).invoke(info,"Orientation",1)).intValue();}
         finally{info.getClass().getMethod("recycle").invoke(info);}
         long metadata=SystemClock.elapsedRealtime();
         byte[] jpeg=(byte[])screenNail.invoke(null,entry.uri);
-        if(jpeg==null||jpeg.length==0)throw new IOException("相机预览暂不可用，请重新打开照片");
+        if(jpeg==null||jpeg.length==0)throw new IOException(I18n.t("相机预览暂不可用，请重新打开照片"));
         long read=SystemClock.elapsedRealtime();
         Bitmap bitmap=decode(jpeg);
         long decoded=SystemClock.elapsedRealtime();Bitmap result=ReviewLoader.rotate(bitmap,orientation);
@@ -95,13 +95,13 @@ final class SonyPhotoPreview {
      * the capture process has a 24 MiB heap with the camera open, so the
      * zoom stays on the navigation copy rather than risk an OutOfMemoryError. */
     static Full loadFull(final File file)throws Exception{
-        if(!file.isFile())throw new IOException("照片已移动或 SD 卡不可用");
+        if(!file.isFile())throw new IOException(I18n.t("照片已移动或 SD 卡不可用"));
         JpegPreview.Found embedded=JpegPreview.read(file);
         if(embedded==null||embedded.jpeg==null)return null;
         long begin=SystemClock.elapsedRealtime();
         BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(embedded.jpeg,0,embedded.jpeg.length,options);
-        if(options.outWidth<=0||options.outHeight<=0)throw new IOException("照片预览尺寸无效");
+        if(options.outWidth<=0||options.outHeight<=0)throw new IOException(I18n.t("照片预览尺寸无效"));
         int sample=ReviewZoom.sample(options.outWidth,options.outHeight,ZOOM_MAX_SIDE,ZOOM_MAX_BYTES,2);
         long needed=ReviewZoom.bytes(options.outWidth,options.outHeight,sample,2);
         long headroom=heapHeadroom();
@@ -117,7 +117,7 @@ final class SonyPhotoPreview {
             android.util.Log.w("LutUI","gallery_zoom_skipped file="+file.getName()+" reason=oom needed="+needed+" headroom="+headroom);
             return new Full(null,embedded.orientation,"oom needed="+needed);
         }
-        if(bitmap==null)throw new IOException("照片预览读取失败");
+        if(bitmap==null)throw new IOException(I18n.t("照片预览读取失败"));
         android.util.Log.i("LutUI","gallery_zoom_source file="+file.getName()+" size="+bitmap.getWidth()+"x"+bitmap.getHeight()+" config="+bitmap.getConfig()
             +" orientation="+embedded.orientation+" headroom="+headroom+" ms="+(SystemClock.elapsedRealtime()-begin));
         return new Full(bitmap,embedded.orientation,null);
@@ -150,10 +150,10 @@ final class SonyPhotoPreview {
     private static Bitmap decode(byte[] jpeg)throws IOException{
         BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,options);
-        if(options.outWidth<=0||options.outHeight<=0)throw new IOException("照片预览尺寸无效");
+        if(options.outWidth<=0||options.outHeight<=0)throw new IOException(I18n.t("照片预览尺寸无效"));
         options.inJustDecodeBounds=false;options.inSampleSize=sample(options,PREVIEW_MAX_SIDE);
         Bitmap bitmap=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,options);
-        if(bitmap==null)throw new IOException("照片预览读取失败");
+        if(bitmap==null)throw new IOException(I18n.t("照片预览读取失败"));
         return bitmap;
     }
 }

@@ -14,8 +14,8 @@ final class LutCategories {
     /** The catalog's "group": blank means 预装; the filter names are reserved. */
     static String builtinGroup(String raw)throws IOException {
         String group=raw==null?"":raw.trim();if(group.length()==0)return BUILTIN;
-        if(group.length()>12||!group.equals(group.replaceAll("[\\p{Cntrl}]","")))throw new IOException("内置 LUT 分组无效");
-        if(RESERVED.contains(group))throw new IOException("内置 LUT 分组名称保留");
+        if(group.length()>12||!group.equals(group.replaceAll("[\\p{Cntrl}]","")))throw new IOException(I18n.t("内置 LUT 分组无效"));
+        if(RESERVED.contains(group))throw new IOException(I18n.t("内置 LUT 分组名称保留"));
         return group;
     }
     private final List<LutLibrary.Entry> entries;
