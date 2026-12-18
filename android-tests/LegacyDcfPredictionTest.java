@@ -433,7 +433,7 @@ public final class LegacyDcfPredictionTest {
             System.out.println("PASS legacy prediction not used "+(named?"with a named receipt protocol":"without an index base"));
         }finally{s.close();}
     }
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         File root=File.createTempFile("legacy-dcf-","",args.length==0?null:new File(args[0]));check(root.delete()&&root.mkdir(),"scratch");
         try{
             pairs(new File(root,"never"),false);

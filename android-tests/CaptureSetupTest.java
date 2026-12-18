@@ -21,7 +21,7 @@ public final class CaptureSetupTest {
         }
     }
     static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
-    public static void main(String[] args)throws Exception {
+    public static void main(String[] args)throws Exception {I18n.force("zh");
         Driver d=new Driver();Map<String,String> baseline=d.read();CaptureSetup setup=new CaptureSetup(d);
         for(String hdr:new String[]{"on","auto"}){
             d.values.put("hdr-mode",hdr);boolean blocked=false;try{setup.open();}catch(IOException expected){blocked=expected.getMessage().contains("HDR");}

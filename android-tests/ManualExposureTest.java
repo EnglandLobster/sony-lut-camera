@@ -114,7 +114,7 @@ public final class ManualExposureTest {
     static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
     static ManualExposure.Memory none(){return new ManualExposure.Memory();}
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         Camera untouched=new Camera(ManualExposure.SCENE_P);
         ManualExposure idleExposure=new ManualExposure(untouched,null);
         idleExposure.open(new ManualExposure.Memory(),true,null);

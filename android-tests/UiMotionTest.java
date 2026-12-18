@@ -14,7 +14,7 @@ public final class UiMotionTest {
     }
     private static final int MAX=UiMotion.PROGRESS_MAX;
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         clamp();
         easing();
         spring();

@@ -8,7 +8,7 @@ public final class CaptureSettingsNoticeTest {
         if (!value) throw new AssertionError(message);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) {I18n.force("zh");
         Map<String,String> before = new HashMap<String,String>(), after = new HashMap<String,String>();
         before.put("storage-fmt", "rawjpeg");
         before.put("drive-mode", "burst");

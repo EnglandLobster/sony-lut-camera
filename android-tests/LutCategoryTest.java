@@ -20,7 +20,7 @@ public final class LutCategoryTest {
     private static List<String> list(String... values){return Arrays.asList(values);}
     private static void delete(File f){File[] children=f.listFiles();if(children!=null)for(File c:children)delete(c);f.delete();}
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         builtinGroups();
         categories();
         File parent=args.length>0?new File(args[0]):new File(System.getProperty("java.io.tmpdir"));

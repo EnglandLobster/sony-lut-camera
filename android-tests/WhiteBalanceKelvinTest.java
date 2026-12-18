@@ -222,7 +222,7 @@ public final class WhiteBalanceKelvinTest {
             "restore repairs K and the reset axes after partial application");
     }
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         capabilities();
         missingReadback();interaction();recovery();
         System.out.println("WhiteBalanceKelvinTest PASS: capability, detent burst, offsets, cancel, commit, persistence and native recovery");

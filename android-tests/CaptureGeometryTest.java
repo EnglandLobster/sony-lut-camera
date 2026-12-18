@@ -8,7 +8,7 @@ public final class CaptureGeometryTest {
     private static boolean refused(CaptureGeometry requested,int w,int h,String sizes){
         try{requested.developed(w,h,sizes);return false;}catch(IOException expected){return expected.getMessage().contains("capture geometry changed");}
     }
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         // NAS 298007, ILCE-7M2 4.01: picture-size 6000x4000, developed 3936x2624 in APS-C.
         String a7m2="6000x4000,6000x3376,3936x2624,3936x2216,3008x2000,3008x1688";
         CaptureGeometry full=new CaptureGeometry(6000,4000);

@@ -127,7 +127,7 @@ public final class CaptureBaseLookTest {
         return NativeSettings.Pending.decode(NativeSettings.encode(b.original()),NativeSettings.encode(b.left(c.read())));
     }
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         // ---- setting: default standard, two values, carried by Intent -------------
         check(CaptureBaseLook.mode(null).equals("standard")&&CaptureBaseLook.mode("junk").equals("standard")&&CaptureBaseLook.mode("follow").equals("follow"),"default 标准");
         check(CaptureBaseLook.next("standard").equals("follow")&&CaptureBaseLook.next("follow").equals("standard")&&CaptureBaseLook.next(null).equals("follow"),"two values cycle");
@@ -141,7 +141,7 @@ public final class CaptureBaseLookTest {
         else{
             check(library.contains(".putExtra(CaptureBaseLook.EXTRA,captureBase())"),"LUT library passes 拍摄底色 into the capture Intent");
             check(library.contains("getSharedPreferences(CaptureBaseLook.OPTIONS,0).getString(CaptureBaseLook.OPTION_KEY,null)"),"LUT library reads the saved setting");
-            check(library.contains("row.equals(\"拍摄底色\")){cycleCaptureBase()"),"centre key cycles the setting");
+            check(library.contains("row.equals(I18n.t(\"拍摄底色\"))){cycleCaptureBase()"),"centre key cycles the setting");
             check(capture.contains("CaptureBaseLook.mode(getIntent().getStringExtra(CaptureBaseLook.EXTRA))"),"capture process reads the extra (missing = 标准)");
             // Entry after ManualExposure.open, before viewfinder startup; exit before the exposure restore.
             int exposureOpen=capture.indexOf("exposure.open(ManualExposure.Memory.decode"),baseOpen=capture.indexOf("captureBase.open(baseMode");

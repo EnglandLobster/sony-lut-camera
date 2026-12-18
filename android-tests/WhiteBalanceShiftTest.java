@@ -72,7 +72,7 @@ public final class WhiteBalanceShiftTest {
         return s;
     }
 
-    public static void main(String[] args)throws Exception{
+    public static void main(String[] args)throws Exception{I18n.force("zh");
         // ---- values and labels: Sony's letters and signs ----------------------
         check(v(2,-1).label().equals("A2 G1")&&v(-1,2).label().equals("B1 M2"),"A>0 B<0, M>0 G<0");
         check(v(3,0).label().equals("A3")&&v(0,-7).label().equals("G7")&&v(0,0).label().equals(""),"zero axes omitted");

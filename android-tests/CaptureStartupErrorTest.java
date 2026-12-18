@@ -3,7 +3,7 @@ import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 public final class CaptureStartupErrorTest {
     static void check(boolean yes){if(!yes)throw new AssertionError();}
-    public static void main(String[] args){
+    public static void main(String[] args){I18n.force("zh");
         CaptureStartupError map=CaptureStartupError.from(new IOException("当前内存布局尚未适配：unknown/24"));
         check(map.title.equals("当前机型尚未适配"));
         check(CaptureStartupError.from(new IOException("camera memory map missing: example/42")).title.equals("未找到机内拍摄配置"));

@@ -24,7 +24,7 @@ public final class LibraryHomeTest {
     }
     static LutCategories categories(List<LutLibrary.Entry> library,List<String> favorites,List<String> recent){return new LutCategories(library,builtin(),favorites,recent);}
 
-    public static void main(String[] args){
+    public static void main(String[] args){I18n.force("zh");
         launch();
         panes();
         categorySwitching();
