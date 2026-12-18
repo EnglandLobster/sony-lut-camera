@@ -13,13 +13,13 @@ public final class I18nTest {
 
         I18n.force("es-ES");
         check(I18n.language().equals("es"), "es-ES maps to Spanish");
-        check(I18n.t("返回 LUT 库").equals("Volver a Biblioteca LUT"), "Spanish translation");
+        check(I18n.t("返回 LUT 库").equals("Volver a LUT"), "Spanish translation");
         I18n.force("en-GB");
         check(I18n.language().equals("en"), "en-GB maps to English");
-        check(I18n.t("返回 LUT 库").equals("Back to LUT library"), "English translation");
+        check(I18n.t("返回 LUT 库").equals("Back to LUTs"), "English translation");
         I18n.force("fr");
         check(I18n.language().equals("en"), "unsupported languages fall back to English");
-        check(I18n.t("返回 LUT 库").equals("Back to LUT library"), "fallback uses the English table");
+        check(I18n.t("返回 LUT 库").equals("Back to LUTs"), "fallback uses the English table");
         check(I18n.t("no such source string").equals("no such source string"), "unknown strings pass through");
         I18n.force("zh-CN");
         check(I18n.language().equals("zh"), "zh-CN maps to Chinese");
