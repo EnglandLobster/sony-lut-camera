@@ -1,3 +1,13 @@
+# v0.12.3-beta.10 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.10/SonyLutCamera-v0.12.3-beta.10.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.10) · [安装教程](USER_GUIDE.md)
+
+版本代码 153。最新正式版为 v0.12.2。
+
+优化拍摄时的日志写入，减少慢速存储卡带来的出图等待。
+
+## 历史发行记录
+
 # v0.12.3-beta.9 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.9/SonyLutCamera-v0.12.3-beta.9.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9) · [安装教程](USER_GUIDE.md)
@@ -11,8 +21,6 @@
 - 包含 beta.1–beta.8 的全部有效更新，可从 v0.12.2 或本系列任意较早测试版直接覆盖升级，保留已导入的 LUT 和照片。
 
 A6000（固件 3.21，PF 2.4）实测在 beta.8 等待写卡期间仍发生缩图保存重启。建议直接升级到 [v0.12.3-beta.9](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9)。 beta.9 的真机连拍表现仍待复测。
-
-## 历史发行记录
 
 # v0.12.3-beta.8 测试包
 
