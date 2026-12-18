@@ -412,10 +412,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
     }
 
-    private synchronized void event(String name,String detail){
+    private void event(String name,String detail){event(name,detail,false);}
+    private void event(String name,String detail,boolean beforePreviewStop){
         String line=SystemClock.elapsedRealtime()+" "+name+" "+detail+" shot="+gate.shot();
         android.util.Log.i("SonyPreJpeg",line);
-        if(productUi())SupportDiagnostics.event(name,detail+" shot="+gate.shot());
+        if(productUi()){
+            SupportDiagnostics.event(name,detail+" shot="+gate.shot(),beforePreviewStop);
+            return;
+        }
+        writeProbeJournal(line);
+    }
+    private synchronized void writeProbeJournal(String line){
         long start=SystemClock.elapsedRealtime();
         if(run!=null&&!journalClosed)try{
             // Keep one descriptor for the run. Each unbuffered write still
@@ -1485,7 +1492,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * next shot while Sony writes the card. */
     private void releaseQueued(final QueuedShot q,boolean filterOutput){
         long at=SystemClock.elapsedRealtime();
-        event("store_accepted","call_ms="+(at-storeAt)+" queued=true token="+q.token+" from_press_ms="+(at-pressAt)+" written="+(q.file!=null)+" filter_output="+filterOutput);
+        event("store_accepted","call_ms="+(at-storeAt)+" queued=true token="+q.token+" from_press_ms="+(at-pressAt)+" written="+(q.file!=null)+" filter_output="+filterOutput,true);
         gate.saved();
         ui.post(new Runnable(){public void run(){
             writingChanged();

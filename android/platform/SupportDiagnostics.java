@@ -12,11 +12,12 @@ final class SupportDiagnostics {
     private static DiagnosticStore internal,sd;
     private static File internalDir,sdDir;
     private static String session,role,metadata,header,bootId;
-    private static long sequence;
+    private static final DiagnosticBatch batch=new DiagnosticBatch();
+    private static final java.util.concurrent.atomic.AtomicLong sequence=new java.util.concurrent.atomic.AtomicLong();
     private static String internalError="",sdError="";
-    /** Buffered events reach the journals at most this long after they happen. */
+    /** Idle coalescing interval. Active shots are released at next_ready or cancellation. */
     static final long FLUSH_DELAY_MS=1000;
-    private static Handler flusher;
+    private static Handler flusher; // guarded by batch
     private static boolean flushScheduled;
     private static final Runnable FLUSH=new Runnable(){public void run(){flushPending();}};
     static synchronized void initialize(Context context){
@@ -36,7 +37,8 @@ final class SupportDiagnostics {
         }catch(Throwable unavailable){details.append(" sony_properties=").append(unavailable.getClass().getSimpleName());}
         try{BufferedReader boot=new BufferedReader(new FileReader("/proc/sys/kernel/random/boot_id"));try{bootId=boot.readLine();details.append(" boot_id=").append(bootId);}finally{boot.close();}}catch(Exception ignored){}
         metadata=details.toString();header=line("session_header",metadata);
-        HandlerThread thread=new HandlerThread("LutDiagnostics");thread.start();flusher=new Handler(thread.getLooper());
+        HandlerThread thread=new HandlerThread("LutDiagnostics");thread.start();
+        synchronized(batch){flusher=new Handler(thread.getLooper());}
         // The SD card is the journal. Private storage is the camera's settings RAM
         // disk (about 800 KB free on A6300 2.01), backed up at every standby and
         // restored at a cold boot, so it keeps only a small fallback when SD fails.
@@ -54,18 +56,55 @@ final class SupportDiagnostics {
             else{android.os.Process.killProcess(android.os.Process.myPid());System.exit(10);}
         }});
     }
-    private static String line(String event,String detail){return "{\"schema\":1,\"session\":"+DiagnosticText.quote(session)+",\"seq\":"+(sequence++)
+    private static String line(String event,String detail){return "{\"schema\":1,\"session\":"+DiagnosticText.quote(session)+",\"seq\":"+sequence.getAndIncrement()
         +",\"wall_ms\":"+System.currentTimeMillis()+",\"uptime_ms\":"+SystemClock.elapsedRealtime()+",\"role\":"+DiagnosticText.quote(role)
         +",\"event\":"+DiagnosticText.quote(DiagnosticText.clean(event))+",\"detail\":"+DiagnosticText.quote(DiagnosticText.clean(detail))+"}";}
-    static synchronized void event(String event,String detail){
-        try{writeEvent(event,detail);}catch(Throwable ignored){/* Logging must not fail the camera operation. */}
+    static void event(String event,String detail){event(event,detail,false);}
+
+    // The UI and capture callbacks never take the writer lock for ordinary events.
+    // Checkpoints may overtake the batch on disk. Readers order by session + seq.
+    static void event(String event,String detail,boolean beforePreviewStop){
+        try{
+            if(beforePreviewStop||DiagnosticStore.durable(event)){
+                synchronized(SupportDiagnostics.class){
+                    if("closed".equals(event)||"failed".equals(event)||"uncaught".equals(event)
+                            ||"capture_interrupted".equals(event)||"system_suspend".equals(event)){
+                        batch.endShot();
+                        drain(true);
+                    }
+                    writeEvent(event,detail);
+                }
+            }else synchronized(batch){
+                if(flusher==null)return;
+                boolean finished=batch.add(event,line(event,detail));
+                if(finished||(batch.idle()&&!flushScheduled)){
+                    if(finished)flusher.removeCallbacks(FLUSH);
+                    flushScheduled=flusher.postDelayed(FLUSH,finished?0:FLUSH_DELAY_MS);
+                }
+            }
+        }catch(Throwable ignored){/* Logging must not fail the camera operation. */}
+    }
+
+    private static void drain(boolean all){
+        String[] lines=batch.take(all);
+        for(String record:lines)append(record,false);
+        long dropped=batch.takeDropped();
+        if(dropped!=0)append(line("diagnostic_overflow","dropped="+dropped),false);
     }
     private static void writeEvent(String event,String detail){
-        if(session==null)return;String line=line(event,detail);
-        boolean durable=DiagnosticStore.durable(event);
+        if(session!=null)append(line(event,detail),true);
+    }
+    private static void append(String line,boolean durable){
         if(sd!=null)try{sd.append(line,durable);}catch(Exception e){sdError=e.toString();try{sd.close();}catch(Exception ignored){}sd=null;openFallback();}
         if(sd==null&&internal!=null)try{internal.append(line,durable);}catch(Exception e){internalError=e.toString();try{internal.close();}catch(Exception ignored){}internal=null;}
-        if(!flushScheduled&&flusher!=null&&((internal!=null&&internal.hasPending())||(sd!=null&&sd.hasPending())))flushScheduled=flusher.postDelayed(FLUSH,FLUSH_DELAY_MS);
+        if(durable)scheduleRetry();
+    }
+    private static void scheduleRetry(){
+        if((internal!=null&&internal.hasPending())||(sd!=null&&sd.hasPending())){
+            synchronized(batch){
+                if(!flushScheduled&&flusher!=null)flushScheduled=flusher.postDelayed(FLUSH,FLUSH_DELAY_MS);
+            }
+        }
     }
     /** Private-storage journal, opened only once the SD journal is unavailable. */
     private static void openFallback(){
@@ -122,12 +161,16 @@ final class SupportDiagnostics {
     }
     static void restoreSd(){try{restoreSd(true);}catch(Throwable ignored){/* logging must not fail the caller */}}
     static synchronized void flushPending(){
-        flushScheduled=false;
+        synchronized(batch){
+            if(flusher==null)return;
+            flushScheduled=false;
+        }
         if(sd==null)restoreSd(false);
+        drain(false);
         if(internal!=null)try{internal.flush(false);}catch(Exception e){internalError=e.toString();try{internal.close();}catch(Exception ignored){}internal=null;}
         if(sd!=null)try{sd.flush(false);}catch(Exception e){sdError=e.toString();try{sd.close();}catch(Exception ignored){}sd=null;openFallback();}
         // Still buffered only when the SD journal was busy (being exported).
-        if(flusher!=null&&((internal!=null&&internal.hasPending())||(sd!=null&&sd.hasPending())))flushScheduled=flusher.postDelayed(FLUSH,FLUSH_DELAY_MS);
+        scheduleRetry();
     }
     static void failure(String where,Throwable error){
         try{writeFailure(where,error);}catch(Throwable ignored){event("failed","error details unavailable");}
@@ -144,6 +187,11 @@ final class SupportDiagnostics {
     private static String memory(){Runtime r=Runtime.getRuntime();return "heap_used="+(r.totalMemory()-r.freeMemory())+" heap_max="+r.maxMemory()+" native_heap="+Debug.getNativeHeapAllocatedSize();}
     /** Write buffered events before intentional process exit, including fatal Java errors. */
     static synchronized void close(){
+        synchronized(batch){
+            if(flusher!=null)flusher.removeCallbacks(FLUSH);
+            flusher=null;
+        }
+        drain(true);
         if(internal!=null)try{internal.close();}catch(Exception e){internalError=e.toString();}finally{internal=null;}
         if(sd!=null)try{sd.close();}catch(Exception e){sdError=e.toString();}finally{sd=null;}
     }
@@ -152,9 +200,10 @@ final class SupportDiagnostics {
         if(internalDir==null)throw new IOException("diagnostic recorder unavailable");
         restoreSd(true);
         event("export_begin",memory());
+        drain(true);
         String summary="LUT Camera diagnostics / schema 1\n"+metadata+"\n"+memory()+"\ninternal_free="+free(internalDir)+" sd_free="+free(Environment.getExternalStorageDirectory())
             +"\ninternal_writer="+(internal!=null)+" sd_writer="+(sd!=null)+"\ninternal_error="+DiagnosticText.clean(internalError)+"\nsd_error="+DiagnosticText.clean(sdError)
-            +"\ncapture_recovery_snapshot=\n"+CaptureRecoveryFence.snapshot(internalDir.getParentFile())+"\n\nJSON lines: group by session; deduplicate mirrored events by session + seq.\n"
+            +"\ncapture_recovery_snapshot=\n"+CaptureRecoveryFence.snapshot(internalDir.getParentFile())+"\n\nJSON lines: group by session; order by seq within session, deduplicate by session + seq.\n"
             +"wall_ms may be wrong if the camera clock is unset. uptime_ms is monotonic within one boot.\n"
             +"A capture session without closed may have been interrupted; it is not proof of a crash.\n"
             +"No photos, LUT payloads, network credentials or system logcat are included.\n"

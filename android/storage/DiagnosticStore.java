@@ -18,12 +18,9 @@ final class DiagnosticStore implements Closeable {
     private static final java.util.Set<String> DURABLE=new java.util.HashSet<String>(java.util.Arrays.asList(
         "failed","uncaught","closed","process_start","camera_open_begin","sequence_open_begin","native_exit_requested",
         "capture_interrupted","store_wait","recovery_snapshot_failed","system_suspend",
-        // Capture milestones: a process that dies mid-shot (momo A6000, whole
-        // camera reboot) loses the 1 s buffer. These few lines per shot reach
-        // SD synchronously (a few ms each) and bound where it died.
-        "prescale_done","lut_begin","lut_native_stage","lut_done","store_begin","store_accepted",
-        // After a queued store: the first camera call.
-        "preview_stop_begin","preview_stop_done"));
+        // Before mapping/grading and before every Sony store. Queued stores
+        // additionally checkpoint their return on the worker before stopPreview.
+        "lut_begin","store_begin"));
     /** Events written to the card immediately instead of after the 1 s batch. */
     static boolean durable(String event){return DURABLE.contains(event);}
     private final File directory;

@@ -30,6 +30,18 @@ class AnalyzerTests(unittest.TestCase):
             self.assertEqual(session['previous_session'],details[1])
             self.assertEqual([e['event'] for e in session['power_events']],['activity_pause','system_suspend','system_resume'])
             self.assertEqual(result['empty_members'],['sd/CAP1.TXT'])
+    def test_checkpoint_precedes_older_batch_on_disk(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file=Path(folder)/'report.zip'
+            def record(seq,event):
+                return json.dumps(dict(schema=1,session='cap',role='CAP',seq=seq,event=event,detail=''))
+            with zipfile.ZipFile(file,'w') as archive:
+                archive.writestr('sd/CAP1.TXT',record(4,'store_begin'))
+                archive.writestr('sd/CAP0.TXT',record(3,'armed')+'\n'+record(2,'next_ready'))
+            session=analyze(file)['sessions'][0]
+            self.assertEqual(session['last_event']['event'],'store_begin')
+            self.assertEqual(session['save_events'][0]['seq'],2)
+
     def test_unexpected_member_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             file=Path(folder)/'report.zip'
