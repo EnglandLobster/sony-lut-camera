@@ -12,6 +12,11 @@ final class CaptureStartupError {
             messages.append(item.getMessage()).append('\n');if(item.getCause()==item)break;
         }
         String text=messages.toString();
+        if(text.contains("RAW sequence refused")){
+            String reason=text.contains("multi-shoot-nr=true")?"相机的「多帧降噪」仍开着，应用自动关闭未成功；LUT 拍摄每次快门只能拍一张。"
+                :"相机拒绝了单张拍摄序列。相机当前设置可能让一次快门拍多张，LUT 拍摄只能用单张。";
+            return new CaptureStartupError("相机未接受单张拍摄",reason,"请按 MENU 返回，在相机菜单关闭 ISO 里的多帧降噪、\n连拍／包围／HDR 后重新进入。若仍失败，请导出诊断日志。");
+        }
         if(text.contains("preview surface lost"))
             return new CaptureStartupError("取景界面连接中断","相机启动后取景界面已被销毁。","请按 MENU 返回 LUT 库后重新进入。\n若仍发生，请提供诊断文件。");
         if(text.contains("preview surface callbacks unavailable"))

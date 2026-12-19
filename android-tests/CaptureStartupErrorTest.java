@@ -21,6 +21,9 @@ public final class CaptureStartupErrorTest {
         check(CaptureStartupError.from(new IOException("JPEG quality changed: expected=50 actual=25")).title.equals("无法设置 JPEG 画质"));
         check(CaptureStartupError.from(new OutOfMemoryError()).title.equals("相机可用内存不足"));
         check(CaptureStartupError.from(new IOException("DCIM directory unavailable")).title.equals("无法访问照片目录"));
+        CaptureStartupError refused=CaptureStartupError.from(new IOException("RAW sequence refused: single exposure capture required; multi-shoot-nr=true long-exposure-nr=false drive-mode=single storage-fmt=jpeg picture-effect=off",new RuntimeException("setShutterSequenceCallbackMode failed")));
+        check(refused.title.equals("相机未接受单张拍摄")&&refused.reason.contains("多帧降噪")&&refused.action.contains("多帧降噪"));
+        check(CaptureStartupError.from(new IOException("RAW sequence refused: single exposure capture required; multi-shoot-nr=false drive-mode=single")).reason.contains("一次快门拍多张"));
         CaptureStartupError unknown=CaptureStartupError.from(new IOException("unknown vendor failure"));
         check(unknown.title.equals("未能开始拍摄")&&!unknown.message().contains("unknown vendor"));
         check(unknown.action.contains("MENU"));

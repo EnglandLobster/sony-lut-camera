@@ -47,6 +47,7 @@ public final class CaptureSetupTest {
         int reads=d.reads;setup.close();check(d.writes==writes&&d.reads==reads,"already-correct close does no camera I/O");
         contextualFormatRecovery();
         batchedClose();
+        multiFrameNr();
         File sd=Files.createTempDirectory("capture-diagnostics-").toFile();
         try{
             CaptureDiagnostics report=new CaptureDiagnostics(sd);report.append("platform memory=unknown");report.append("camera_open_begin");report.failure(new IOException("unsupported camera"));
@@ -118,6 +119,81 @@ public final class CaptureSetupTest {
             }
             check(d.values.equals(baseline)&&record[0]==null,"verified native format, quality and zoom restored");
         }
+    }
+
+    /** ILCE-7M2 NAS 298007 (beta.10): Multi Frame NR on → the RAW sequence is
+     * refused. Session turns it off, the native value is journaled, restored
+     * last (after drive/storage), and a session killed in between hands it
+     * back on the next open. Bodies without the key are never written. */
+    private static void multiFrameNr() throws Exception {
+        final CaptureSetup.Recovery[] record = new CaptureSetup.Recovery[1];
+        CaptureSetup.Journal journal = new CaptureSetup.Journal() {
+            public boolean save(CaptureSetup.Recovery recovery) { record[0] = recovery; return true; }
+        };
+        final String key = CaptureSetup.MULTI_FRAME_NR;
+        CaptureGeometry size = new CaptureGeometry(6000,4000);
+        // Normal session.
+        Driver d = new Driver();
+        d.values.put(key, "true");
+        Map<String,String> baseline = d.read();
+        CaptureSetup setup = new CaptureSetup(d, size, journal);
+        setup.open();
+        check(setup.disableMultiFrameNr(d.read()) && "false".equals(d.values.get(key)), "multi frame NR off for the session");
+        check(record[0] != null && "true".equals(record[0].original.get(key)), "native multi frame NR journaled");
+        check(!setup.disableMultiFrameNr(d.read()), "already off: no second write");
+        int before = d.patches.size();
+        setup.close();
+        List<Map<String,String>> closing = d.patches.subList(before, d.patches.size());
+        check(closing.get(closing.size()-1).equals(Collections.singletonMap(key, "true")), "multi frame NR restored on its own, last");
+        for (Map<String,String> patch : closing.subList(0, closing.size()-1)) check(!patch.containsKey(key), "format restore does not carry multi frame NR");
+        check(d.values.equals(baseline) && record[0] == null, "native settings restored, journal cleared");
+        // Killed session: the next open restores the native value.
+        d = new Driver();
+        d.values.put(key, "true");
+        baseline = d.read();
+        CaptureSetup abandoned = new CaptureSetup(d, size, journal);
+        abandoned.open(true, null);
+        abandoned.disableMultiFrameNr(d.read());
+        check("false".equals(d.values.get(key)) && record[0] != null, "left off with a pending record");
+        CaptureSetup next = new CaptureSetup(d, size, journal);
+        next.open(true, record[0]);
+        next.close();
+        check(d.values.equals(baseline) && record[0] == null, "pending multi frame NR handed back after a killed session");
+        // A value the user changed natively since is kept.
+        d = new Driver();
+        d.values.put(key, "true");
+        abandoned = new CaptureSetup(d, size, journal);
+        abandoned.open(true, null);
+        abandoned.disableMultiFrameNr(d.read());
+        CaptureSetup.Recovery stale = record[0];
+        d.values.put(key, "true"); // user turned it on again in the native camera
+        next = new CaptureSetup(d, size, journal);
+        next.open(true, stale);
+        check(next.disableMultiFrameNr(d.read()), "re-enabled natively: off again for this session");
+        next.close();
+        check("true".equals(d.values.get(key)), "native choice restored");
+        // No key (PF1 NEX) or off: nothing written for it.
+        d = new Driver();
+        setup = new CaptureSetup(d, size, journal);
+        setup.open();
+        check(!setup.disableMultiFrameNr(d.read()), "absent key ignored");
+        setup.close();
+        for (Map<String,String> patch : d.patches) check(!patch.containsKey(key), "absent key never written");
+        // Refused write is surfaced with the record kept.
+        d = new Driver() {
+            @Override public void write(Map<String,String> patch) throws Exception {
+                if ("false".equals(patch.get(key))) { patches.add(new LinkedHashMap<String,String>(patch)); return; }
+                super.write(patch);
+            }
+        };
+        d.values.put(key, "true");
+        setup = new CaptureSetup(d, size, journal);
+        setup.open();
+        boolean refused = false;
+        try { setup.disableMultiFrameNr(d.read()); } catch (IOException expected) { refused = expected.getMessage().contains("multi frame NR"); }
+        check(refused, "refused disable reported");
+        setup.close();
+        check("true".equals(d.values.get(key)) && record[0] == null, "refused disable leaves native value");
     }
 
     private static void contextualFormatRecovery() throws Exception {

@@ -799,6 +799,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     event("zoom_disable_done",zoomValues(camera.getParameters()));
                 }
             }
+            // Multi Frame NR makes the main firmware capture a multi-frame
+            // burst, and the RAW callback sequence is then refused (see
+            // CaptureSetup.MULTI_FRAME_NR). Off for the session, back on exit.
+            if(productUi()&&captureSetup!=null){
+                Map<String,String> now=captureParameters.read();
+                if("true".equals(now.get(CaptureSetup.MULTI_FRAME_NR))){
+                    event("multi_frame_nr_disable_begin",singleExposureState(now));
+                    try{captureSetup.disableMultiFrameNr(now);event("multi_frame_nr_disable_done",singleExposureState(captureParameters.read()));}
+                    catch(Exception refused){event("multi_frame_nr_disable_error",cause(refused).toString());}
+                }
+            }
             if(managedJpegQuality()){
                 if(captureSetup==null)openCaptureSetup(false);
                 captureQuality=captureSetup.configureQuality(!productUi());
@@ -964,8 +975,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // callback registration. Keep both calls visible in the SD journal.
             Object defaults=optionsType.newInstance();
             optionsType.getMethod("setOption",String.class,boolean.class).invoke(defaults,"AUTO_RELEASE_LOCK_ENABLED",true);
+            if(productUi())event("sequence_preconditions",singleExposureState(captureParameters!=null?captureParameters.read():CameraExposureDriver.snapshot(camera.getParameters())));
             event("default_register_begin","no memory map; automatic release lock; shutter disabled");
-            sequenceType.getMethod("setShutterSequenceCallback",callback,optionsType).invoke(sequence,rawListener,defaults);
+            registerDefaults(callback,optionsType,rawListener,defaults);
             gate.defaultRegistered();event("default_register_done","");
             event("default_unlock_begin","");sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,false);
             gate.defaultUnlocked();event("default_unlock_done","");
@@ -1020,6 +1032,36 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 +"\n请正常半按对焦、全按拍一张。\n本次不添加 LUT。");
             maybeOpenGallery();
         }catch(Throwable e){failure("configure_sequence",e);close();}
+    }
+    /** The first, default registration of Sony's RAW callback sequence. Sony
+     * refuses it (RuntimeException "setShutterSequenceCallbackMode failed")
+     * when the body is set to capture more than one exposure per release:
+     * av-cam's SetSpecialSequence requires the capture manager in single
+     * capture. The refusal leaves the camera as it was (the client restores
+     * its own state), so the remedy runs in process: log what decides the
+     * capture mode, switch off a Multi Frame NR still on (journaled, back on
+     * exit), and register once more. A second refusal names the settings. */
+    private void registerDefaults(Class<?> callback,Class<?> optionsType,Object rawListener,Object defaults)throws Exception{
+        Method register=sequenceType.getMethod("setShutterSequenceCallback",callback,optionsType);
+        try{register.invoke(sequence,rawListener,defaults);return;}
+        catch(java.lang.reflect.InvocationTargetException refused){
+            Throwable first=refused.getCause()==null?refused:refused.getCause();
+            if(!(first instanceof RuntimeException))throw refused;
+            Map<String,String> now=captureParameters!=null?captureParameters.read():CameraExposureDriver.snapshot(camera.getParameters());
+            event("sequence_refused",first+" "+singleExposureState(now));
+            String remedy="none";
+            if(productUi()&&captureSetup!=null&&"true".equals(now.get(CaptureSetup.MULTI_FRAME_NR))){
+                try{if(captureSetup.disableMultiFrameNr(now))remedy="multi_frame_nr_off";}
+                catch(Exception error){event("multi_frame_nr_disable_error",cause(error).toString());}
+            }
+            event("default_register_retry","remedy="+remedy);
+            try{register.invoke(sequence,rawListener,defaults);event("default_register_recovered","remedy="+remedy);}
+            catch(java.lang.reflect.InvocationTargetException again){
+                Map<String,String> after=captureParameters!=null?captureParameters.read():CameraExposureDriver.snapshot(camera.getParameters());
+                throw new IOException("RAW sequence refused: single exposure capture required; "+singleExposureState(after),
+                    again.getCause()==null?again:again.getCause());
+            }
+        }
     }
     private void registerCameraListeners()throws Exception{
         final Object owner=cameraEx;
@@ -1928,6 +1970,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
     }
     /** Exposure/focus keys only; no image data or identity. */
+    /** Settings that decide whether the body captures a single exposure per
+     * release (the only mode Sony's RAW callback sequence accepts), plus the
+     * values they force. Logged before registering and on a refused one. */
+    static final String[] SINGLE_EXPOSURE_KEYS={CaptureSetup.MULTI_FRAME_NR,"mulit-shoot-nr-iso","long-exposure-nr","drive-mode","self-timer",
+        "bracket-mode","exposure-bracket-mode","hdr-mode","picture-effect","scene-mode","anti-blur","motion-shot","storage-fmt","apsc-mode",
+        "smart-zoom","super-resolution-zoom","precision-zoom"};
+    static String singleExposureState(Map<String,String> p){
+        StringBuilder s=new StringBuilder();
+        for(String key:SINGLE_EXPOSURE_KEYS)if(p.get(key)!=null)s.append(key).append('=').append(p.get(key)).append(' ');
+        return s.toString().trim();
+    }
     private static String controlParameters(Map<String,String> p){
         StringBuilder s=new StringBuilder();
         for(Map.Entry<String,String> e:p.entrySet()){
