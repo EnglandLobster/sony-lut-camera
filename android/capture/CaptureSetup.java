@@ -14,8 +14,20 @@ final class CaptureSetup {
     private static final String[] DIMENSIONS = {PhotoFormat.ASPECT, PhotoFormat.SIZE, SIZE};
     private static final String QUALITY = CaptureJpegQuality.KEY;
     static final String[] DIGITAL_ZOOM = {"smart-zoom","super-resolution-zoom","precision-zoom"};
+    /** Multi Frame NR (ISO menu → 多帧降噪). The camera then captures a
+     * multi-frame burst per release: the main firmware puts its capture
+     * manager in VALUEID_CAP_MULTI_SHOT_NR (libObj enum index 0x14; av-cam
+     * counts 4 frames, 12 at level High), and av-cam's SetSpecialSequence
+     * accepts the RAW callback sequence only in VALUEID_CAP_SINGLE (0).
+     * setShutterSequenceCallback then fails with
+     * "setShutterSequenceCallbackMode failed" on every entry until the
+     * setting changes (ILCE-7M2 4.01, NAS 298007, beta.10, 2026-12-19:
+     * long-exposure-nr reads false, which Sony forces while Multi Frame NR is
+     * on). Boolean key on every PF2 firmware (CameraEx.ParametersModifier
+     * get/setMultiShootNRMode, V1); absent on PF1 (NEX), left alone there. */
+    static final String MULTI_FRAME_NR = "multi-shoot-nr";
     private static final String[] KEYS = {DRIVE, STORAGE, PhotoFormat.ASPECT, PhotoFormat.SIZE, SIZE, QUALITY,
-        DIGITAL_ZOOM[0], DIGITAL_ZOOM[1], DIGITAL_ZOOM[2]};
+        DIGITAL_ZOOM[0], DIGITAL_ZOOM[1], DIGITAL_ZOOM[2], MULTI_FRAME_NR};
 
     interface Journal {
         boolean save(Recovery recovery);
@@ -96,6 +108,20 @@ final class CaptureSetup {
         Map<String,String> current = writeObserved(observed, patch, !journalDeferred, null);
         if (current == null) throw new IOException("digital zoom recovery record unavailable");
         verify(current, patch, "digital zoom disable differs: ");
+    }
+
+    /** Turns Multi Frame NR off for the session; the native value is in the
+     * recovery record and comes back on close. Returns false when the body
+     * has no such setting or it is already off. A refused write is reported
+     * to the caller: the RAW sequence registration that follows is what
+     * decides whether capture can start. */
+    boolean disableMultiFrameNr(Map<String,String> observed) throws Exception {
+        if (!"true".equals(observed.get(MULTI_FRAME_NR))) return false;
+        Map<String,String> patch = single(MULTI_FRAME_NR, "false");
+        Map<String,String> current = writeObserved(observed, patch, !journalDeferred, null);
+        if (current == null) throw new IOException("multi frame NR recovery record unavailable");
+        verify(current, patch, "multi frame NR disable differs: ");
+        return true;
     }
 
     void open() throws Exception {
@@ -243,7 +269,7 @@ final class CaptureSetup {
                 }
             }
         }
-        for (String key : DIGITAL_ZOOM) {
+        for (String key : RESTORED_LAST) {
             String live = now.get(key);
             String nativeValue = pending.original.get(key);
             if (live != null && nativeValue != null &&
@@ -360,9 +386,11 @@ final class CaptureSetup {
             if (!patch.isEmpty()) current = writeObserved(current, patch, false, null);
             verify(current, zoom, "digital zoom restore differs: ");
         }
+        Map<String,String> multiFrame = NativeSettings.project(original, Arrays.asList(MULTI_FRAME_NR));
         Map<String,String> format = new LinkedHashMap<String,String>(original);
         format.remove(QUALITY);
         for (String key : DIGITAL_ZOOM) format.remove(key);
+        format.remove(MULTI_FRAME_NR);
         boolean logical = format.containsKey(PhotoFormat.ASPECT) || format.containsKey(PhotoFormat.SIZE);
         if (logical) {
             // Drive/storage may load a different set of advertised sizes.
@@ -389,6 +417,10 @@ final class CaptureSetup {
         if (!same(nativeQuality, current.get(QUALITY)))
             throw new IOException("JPEG quality restore differs: expected=" + nativeQuality
                 + " actual=" + current.get(QUALITY));
+        // Last: Multi Frame NR needs the native drive and storage around it.
+        Map<String,String> multiFramePatch = differences(current, multiFrame);
+        if (!multiFramePatch.isEmpty()) current = writeObserved(current, multiFramePatch, false, null);
+        verify(current, multiFrame, "multi frame NR restore differs: ");
         clearJournal();
         restorePending = false;
         original = null;
@@ -547,6 +579,9 @@ final class CaptureSetup {
         String mode = first.get(STORAGE);
         return mode != null && second != null && mode.equals(second.get(STORAGE));
     }
+
+    /** Keys restored on their own, after the format: digital zoom and Multi Frame NR. */
+    private static final String[] RESTORED_LAST = {DIGITAL_ZOOM[0], DIGITAL_ZOOM[1], DIGITAL_ZOOM[2], MULTI_FRAME_NR};
 
     private static Map<String,String> snapshot(Map<String,String> current) {
         return NativeSettings.project(current, Arrays.asList(KEYS));
