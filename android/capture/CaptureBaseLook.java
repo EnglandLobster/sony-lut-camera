@@ -76,10 +76,10 @@ final class CaptureBaseLook {
     static final String MODE_STANDARD="standard",MODE_FOLLOW="follow";
     static String mode(String value){return MODE_FOLLOW.equals(value)?MODE_FOLLOW:MODE_STANDARD;}
     static String next(String value){return MODE_FOLLOW.equals(mode(value))?MODE_STANDARD:MODE_FOLLOW;}
-    static String modeLabel(String value){return MODE_FOLLOW.equals(mode(value))?"跟随相机":"标准";}
+    static String modeLabel(String value){return MODE_FOLLOW.equals(mode(value))?I18n.t("跟随相机"):I18n.t("标准");}
     static String modeDetail(String value){
-        return MODE_FOLLOW.equals(mode(value))?"保留相机的创意风格和照片效果，叠加在 LUT 之下"
-            :"拍摄时用标准风格、关闭照片效果，退出恢复 · LUT 色彩准确";
+        return MODE_FOLLOW.equals(mode(value))?I18n.t("保留相机的创意风格和照片效果，叠加在 LUT 之下")
+            :I18n.t("拍摄时用标准风格、关闭照片效果，退出恢复 · LUT 色彩准确");
     }
 
     /** Bodies with Picture Profile (Sony specifications, not a firmware key:
@@ -337,13 +337,13 @@ final class CaptureBaseLook {
         if(!owned||original==null)return "";
         StringBuilder s=new StringBuilder();
         String c=nativeColor(),e=nativeEffect();
-        if(refused.contains(COLOR))add(s,"相机未接受标准风格，成片仍带「"+colorLabel(c)+"」");
-        else if(c!=null&&!STANDARD.equals(c))add(s,"创意风格 "+colorLabel(c)+" → 标准");
-        else if(detailsChanged||nativeDetailsNonZero())add(s,"创意风格细项 → 0");
-        if(refused.contains(EFFECT))add(s,"相机未接受关闭照片效果「"+effectLabel(e)+"」");
-        else if(e!=null&&!OFF.equals(e))add(s,"照片效果 "+effectLabel(e)+" → 关");
+        if(refused.contains(COLOR))add(s,I18n.f("相机未接受标准风格，成片仍带「%s」",colorLabel(c)));
+        else if(c!=null&&!STANDARD.equals(c))add(s,I18n.f("创意风格 %s → 标准",colorLabel(c)));
+        else if(detailsChanged||nativeDetailsNonZero())add(s,I18n.t("创意风格细项 → 0"));
+        if(refused.contains(EFFECT))add(s,I18n.f("相机未接受关闭照片效果「%s」",effectLabel(e)));
+        else if(e!=null&&!OFF.equals(e))add(s,I18n.f("照片效果 %s → 关",effectLabel(e)));
         boolean detailRefused=false;for(String k:details)if(refused.contains(k))detailRefused=true;
-        if(detailRefused)add(s,"相机未接受风格细项归零");
+        if(detailRefused)add(s,I18n.t("相机未接受风格细项归零"));
         return s.toString();
     }
     /** 跟随相机: a gentle hint when the camera's look is not neutral; "" otherwise. */
@@ -351,10 +351,10 @@ final class CaptureBaseLook {
         if(!MODE_FOLLOW.equals(mode)||original==null)return "";
         String c=nativeColor(),e=nativeEffect();
         StringBuilder look=new StringBuilder();
-        if(c!=null&&!STANDARD.equals(c))look.append("创意风格「").append(colorLabel(c)).append("」");
-        if(e!=null&&!OFF.equals(e)){if(look.length()>0)look.append('、');look.append("照片效果「").append(effectLabel(e)).append("」");}
+        if(c!=null&&!STANDARD.equals(c))look.append(I18n.f("创意风格「%s」",colorLabel(c)));
+        if(e!=null&&!OFF.equals(e)){if(look.length()>0)look.append(I18n.t("、"));look.append(I18n.f("照片效果「%s」",effectLabel(e)));}
         if(look.length()==0)return "";
-        return "拍摄底色跟随相机："+look+"会叠加在成片里 · MENU → 拍摄底色 可改为标准";
+        return I18n.f("拍摄底色跟随相机：%s会叠加在成片里 · MENU → 拍摄底色 可改为标准",look);
     }
     private static void add(StringBuilder s,String part){if(s.length()>0)s.append(" · ");s.append(part);}
 
@@ -443,37 +443,37 @@ final class CaptureBaseLook {
     /** Sony's own Chinese names (ILCE-6300 string table). */
     static String colorLabel(String v){
         if(v==null)return "--";
-        if(v.equals("standard"))return "标准";
-        if(v.equals("vivid"))return "生动";
-        if(v.equals("neutral"))return "中性";
-        if(v.equals("clear"))return "清澈";
-        if(v.equals("deep"))return "深色";
-        if(v.equals("light"))return "轻淡";
-        if(v.equals("portrait"))return "肖像";
-        if(v.equals("landscape"))return "风景";
-        if(v.equals("sunset"))return "黄昏";
-        if(v.equals("night"))return "夜景";
-        if(v.equals("red-leaves"))return "红叶";
-        if(v.equals("mono"))return "黑白";
-        if(v.equals("sepia"))return "棕褐色";
+        if(v.equals("standard"))return I18n.t("标准");
+        if(v.equals("vivid"))return I18n.t("生动");
+        if(v.equals("neutral"))return I18n.t("中性");
+        if(v.equals("clear"))return I18n.t("清澈");
+        if(v.equals("deep"))return I18n.t("深色");
+        if(v.equals("light"))return I18n.t("轻淡");
+        if(v.equals("portrait"))return I18n.t("肖像");
+        if(v.equals("landscape"))return I18n.t("风景");
+        if(v.equals("sunset"))return I18n.t("黄昏");
+        if(v.equals("night"))return I18n.t("夜景");
+        if(v.equals("red-leaves"))return I18n.t("红叶");
+        if(v.equals("mono"))return I18n.t("黑白");
+        if(v.equals("sepia"))return I18n.t("棕褐色");
         return v;
     }
     static String effectLabel(String v){
         if(v==null)return "--";
-        if(v.equals("off"))return "关";
-        if(v.equals("toy-camera"))return "玩具相机";
-        if(v.equals("pop-color"))return "流行色彩";
-        if(v.equals("posterization"))return "色调分离";
-        if(v.equals("retro-photo"))return "复古照片";
-        if(v.equals("soft-high-key"))return "柔光亮调";
-        if(v.equals("part-color"))return "局部彩色";
-        if(v.equals("rough-mono"))return "强反差单色";
-        if(v.equals("soft-focus"))return "柔焦";
-        if(v.equals("hdr-art"))return "HDR绘画";
-        if(v.equals("richtone-mono"))return "丰富色调黑白";
-        if(v.equals("miniature"))return "微缩景观";
-        if(v.equals("illust"))return "插图";
-        if(v.equals("watercolor"))return "水彩画";
+        if(v.equals("off"))return I18n.t("关");
+        if(v.equals("toy-camera"))return I18n.t("玩具相机");
+        if(v.equals("pop-color"))return I18n.t("流行色彩");
+        if(v.equals("posterization"))return I18n.t("色调分离");
+        if(v.equals("retro-photo"))return I18n.t("复古照片");
+        if(v.equals("soft-high-key"))return I18n.t("柔光亮调");
+        if(v.equals("part-color"))return I18n.t("局部彩色");
+        if(v.equals("rough-mono"))return I18n.t("强反差单色");
+        if(v.equals("soft-focus"))return I18n.t("柔焦");
+        if(v.equals("hdr-art"))return I18n.t("HDR绘画");
+        if(v.equals("richtone-mono"))return I18n.t("丰富色调黑白");
+        if(v.equals("miniature"))return I18n.t("微缩景观");
+        if(v.equals("illust"))return I18n.t("插图");
+        if(v.equals("watercolor"))return I18n.t("水彩画");
         return v;
     }
 }

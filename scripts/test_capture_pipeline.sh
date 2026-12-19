@@ -5,6 +5,7 @@ java_home="${JAVA_HOME:-$(/usr/libexec/java_home -v 17)}"
 mkdir -p out/capture-pipeline/classes out/capture-pipeline/assets
 python3 scripts/stage_capture_maps.py out/capture-pipeline/assets
 "$java_home/bin/javac" --release 7 -Xlint:-options -encoding UTF-8 -d out/capture-pipeline/classes \
+    android/ui/I18n.java \
     android/capture/CaptureGeometry.java android/capture/PhotoFormat.java android/capture/FilterStorePolicy.java android/capture/CaptureJpegQuality.java android/capture/CaptureMemoryMap.java \
     android/capture/CaptureSetup.java android/capture/ParameterDriver.java android/capture/NativeSettings.java android/capture/ManualExposure.java android/capture/FocusControls.java android/capture/FocusTarget.java android/capture/FocusCameraInfo.java android/capture/FocusJournal.java android/capture/FocusFeedback.java android/capture/ControlLayout.java android/capture/ViewfinderControls.java android/ui/PanelMotion.java android/ui/UiMotion.java android/ui/UiModels.java android/capture/HistogramGate.java android/capture/WhiteBalanceShift.java android/capture/WhiteBalanceKelvin.java android/capture/ExposureOptions.java android/ui/CompositionGrid.java android/ui/UiKeyActions.java android/capture/PreJpegGate.java \
     android/capture/PhotoFiles.java android/capture/PhotoIndex.java android/capture/ArwFile.java android/capture/CaptureStoreCompletion.java android/capture/CaptureIndexQueries.java android/capture/CaptureRecoveryFence.java \

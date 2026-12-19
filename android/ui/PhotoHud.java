@@ -84,7 +84,7 @@ final class PhotoHud extends View {
         return true;
     }
     private static final String[] PROCESSING_LABELS={"拍摄","显影","调色","保存"};
-    String mode="loading",name="LUT Camera",detail="正在准备拍摄",footer="",progress="",tag="";
+    String mode="loading",name="LUT Camera",detail=I18n.t("正在准备拍摄"),footer="",progress="",tag="";
     CaptureProgress.Stage processingStage=CaptureProgress.Stage.CAPTURE;
     boolean liveInfoVisible=true;
     String liveExposure="",liveCompensation="+0.0 EV",qualityLabel="",liveMode="P",liveIso="",liveWhiteBalance="";
@@ -169,7 +169,7 @@ final class PhotoHud extends View {
     /** Footer under a notice of settings the session adjusted. */
     static final String SETTINGS_NOTICE_FOOTER="仅本次拍摄生效，退出后恢复";
     private final Runnable clearSettingsNotice=new Runnable(){public void run(){settingsNotice="";invalidate();}};
-    void showSettingsNotice(String text){showSettingsNotice(text,SETTINGS_NOTICE_FOOTER);}
+    void showSettingsNotice(String text){showSettingsNotice(text,I18n.t(SETTINGS_NOTICE_FOOTER));}
     /** footer "" for a notice that only explains (拍摄底色 跟随相机, PP hint). */
     void showSettingsNotice(String text,String footer){settingsNotice=text;settingsNoticeFooter=footer==null?"":footer;removeCallbacks(clearSettingsNotice);postDelayed(clearSettingsNotice,10000);invalidate();}
     private boolean attached;
@@ -310,7 +310,7 @@ final class PhotoHud extends View {
         for(int i=0;i<4;i++){
             float x=start+step*i;boolean passed=i<=active;
             p.setColor(passed?CameraPage.ACCENT:CameraPage.LINE);c.drawCircle(x,y,i==active?4:2.5f,p);
-            center(c,PROCESSING_LABELS[i],x,460,13,passed?CameraPage.TEXT:CameraPage.MUTED);
+            center(c,I18n.t(PROCESSING_LABELS[i]),x,460,13,passed?CameraPage.TEXT:CameraPage.MUTED);
         }
         right(c,progress,w-28,409,17,CameraPage.ACCENT);
     }
@@ -411,7 +411,7 @@ final class PhotoHud extends View {
             p.setColor(0xc0000000);c.drawCircle(26,428,11,p);
             p.setColor(GREEN);c.drawCircle(26,428,9,p);
         }else if(focusState==FOCUS_FAILED){
-            chip(c,"对焦失败",12,412,112,16,false);
+            chip(c,I18n.t("对焦失败"),12,412,112,16,false);
         }
     }
     /** Lower left, clear of the hint chip (y 390) and focus marks (y 412+). */
@@ -568,7 +568,7 @@ final class PhotoHud extends View {
         c.save();c.translate(motion.enterShift(),0);
         card=true;cardAlpha=motion.enterAlpha();
         cardBox(c,l);
-        text(c,"色温",l.left+16,l.top+30,17,CameraPage.TEXT);
+        text(c,I18n.t("色温"),l.left+16,l.top+30,17,CameraPage.TEXT);
         center(c,kelvinPanelText.length()>0?kelvinPanelText:"--",(l.left+l.right)/2,l.top+69,29,CameraPage.ACCENT);
         float left=l.left+18,right=l.right-18,y=l.top+91;
         p.setColor(faded(CameraPage.LINE));c.drawRect(left,y-1,right,y+1,p);
@@ -579,7 +579,7 @@ final class PhotoHud extends View {
         text(c,kelvinRange.minLabel,left,y+21,14,CameraPage.MUTED);
         right(c,kelvinRange.maxLabel,right,y+21,14,CameraPage.MUTED);
         text(c,panelHint,l.left+16,l.bottom-35,14,CameraPage.MUTED);
-        text(c,"● 确认 · MENU 取消",l.left+16,l.bottom-13,14,CameraPage.MUTED);
+        text(c,I18n.t("● 确认 · MENU 取消"),l.left+16,l.bottom-13,14,CameraPage.MUTED);
         card=false;cardAlpha=255;c.restore();
     }
     /** Review: 原片 | LUT 成片, an amber block under the one on screen. */
@@ -589,8 +589,8 @@ final class PhotoHud extends View {
         p.setStyle(Paint.Style.FILL);p.setColor(0xe0181e22);c.drawRoundRect(box(x,y,x+bw,y+bh),PanelMotion.RADIUS,PanelMotion.RADIUS,p);
         p.setColor(CameraPage.ACCENT);c.drawRoundRect(box(block,y,block+bw/2,y+bh),PanelMotion.RADIUS,PanelMotion.RADIUS,p);
         // Dark on the amber block, muted beside it; the colours follow the block.
-        center(c,"原片",x+bw/4,y+24,16,UiMotion.color(CameraPage.BG,CameraPage.MUTED,at));
-        center(c,"LUT 成片",x+bw*3/4,y+24,16,UiMotion.color(CameraPage.MUTED,CameraPage.BG,at));
+        center(c,I18n.t("原片"),x+bw/4,y+24,16,UiMotion.color(CameraPage.BG,CameraPage.MUTED,at));
+        center(c,I18n.t("LUT 成片"),x+bw*3/4,y+24,16,UiMotion.color(CameraPage.MUTED,CameraPage.BG,at));
     }
     // 设置变更说明: wrapped once per text and width.
     private String noticeWrapped;private float noticeWidth=-1;private final String[] noticeLines=new String[6];private int noticeCount;
@@ -619,7 +619,7 @@ final class PhotoHud extends View {
             motion.grid(layout,panelTitle,shiftGrid[0]-shiftGrid[2],shiftGrid[1]-shiftGrid[4],now);
         }else if(kelvinShown){
             layout.kelvin(w);
-            motion.list(layout,"色温",0,0,0,now);
+            motion.list(layout,I18n.t("色温"),0,0,0,now);
             float sx=scale/pixelAspect;
             kelvinDirty.set((int)((layout.left-2)*sx),(int)((layout.top-2)*scale),
                 (int)Math.ceil((layout.right+PanelMotion.ENTER_SHIFT+2)*sx),(int)Math.ceil((layout.bottom+2)*scale));

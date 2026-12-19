@@ -776,18 +776,18 @@ final class ManualExposure {
     static String whiteBalanceLabel(String value){
         if(value==null)return "WB --";
         if(value.equals("auto"))return "AWB";
-        if(value.equals("daylight"))return "日光";
-        if(value.equals("shade"))return "阴影";
-        if(value.equals("cloudy-daylight"))return "阴天";
-        if(value.equals("incandescent"))return "白炽灯";
-        if(value.equals("fluorescent-warmwhite")||value.equals("warm-fluorescent"))return "荧光灯 暖白";
-        if(value.equals("fluorescent-coolwhite"))return "荧光灯 冷白";
-        if(value.equals("fluorescent-daywhite"))return "荧光灯 昼白";
-        if(value.equals("fluorescent-daylight"))return "荧光灯 日光";
-        if(value.equals("flash"))return "闪光灯";
-        if(value.equals("underwater-auto"))return "水下自动";
-        if(value.equals("color-temp"))return "色温";
-        if(value.equals("custom"))return "自定义";
+        if(value.equals("daylight"))return I18n.t("日光");
+        if(value.equals("shade"))return I18n.t("阴影");
+        if(value.equals("cloudy-daylight"))return I18n.t("阴天");
+        if(value.equals("incandescent"))return I18n.t("白炽灯");
+        if(value.equals("fluorescent-warmwhite")||value.equals("warm-fluorescent"))return I18n.t("荧光灯 暖白");
+        if(value.equals("fluorescent-coolwhite"))return I18n.t("荧光灯 冷白");
+        if(value.equals("fluorescent-daywhite"))return I18n.t("荧光灯 昼白");
+        if(value.equals("fluorescent-daylight"))return I18n.t("荧光灯 日光");
+        if(value.equals("flash"))return I18n.t("闪光灯");
+        if(value.equals("underwater-auto"))return I18n.t("水下自动");
+        if(value.equals("color-temp"))return I18n.t("色温");
+        if(value.equals("custom"))return I18n.t("自定义");
         return value;
     }
     String state(){

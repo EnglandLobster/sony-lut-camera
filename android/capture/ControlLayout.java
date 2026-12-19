@@ -88,8 +88,8 @@ final class ControlLayout {
     static String dialName(int code){
         switch(code){
             case 535:return "AUTO";case 536:return "AUTO+";case 537:return "P";case 538:return "S";case 539:return "A";case 540:return "M";
-            case 541:case 550:case 551:return "MR";case 542:return "全景";case 544:return "动画";case 545:return "SCN";
-            case 547:return "连拍优先";case 680:return "HFR";case 548:return "闪光灯禁止";case 549:return "照片效果";
+            case 541:case 550:case 551:return "MR";case 542:return I18n.t("全景");case 544:return I18n.t("动画");case 545:return "SCN";
+            case 547:return I18n.t("连拍优先");case 680:return "HFR";case 548:return I18n.t("闪光灯禁止");case 549:return I18n.t("照片效果");
             default:return "?";
         }
     }
@@ -147,7 +147,7 @@ final class ControlLayout {
         }
         if(shared(mode,apertureOwned)){
             if(text.length()>0)text.append(" · ");
-            text.append("● 切换");
+            text.append(I18n.t("● 切换"));
         }
         return text.toString();
     }
@@ -158,18 +158,18 @@ final class ControlLayout {
         boolean wheel=order.contains(Input.WHEEL);
         for(int i=0;i<order.size();i++){
             Input input=order.get(i);
-            if(order.size()==1)result[i]="拨轮";
-            else if(input==Input.RING)result[i]="控制环";
-            else if(input==Input.WHEEL)result[i]="控制轮";
-            else if(input==Input.DIAL1)result[i]=wheel&&order.contains(Input.DIAL2)?"前拨轮":"拨轮";
-            else result[i]=wheel?"后拨轮":"控制轮";
+            if(order.size()==1)result[i]=I18n.t("拨轮");
+            else if(input==Input.RING)result[i]=I18n.t("控制环");
+            else if(input==Input.WHEEL)result[i]=I18n.t("控制轮");
+            else if(input==Input.DIAL1)result[i]=wheel&&order.contains(Input.DIAL2)?I18n.t("前拨轮"):I18n.t("拨轮");
+            else result[i]=wheel?I18n.t("后拨轮"):I18n.t("控制轮");
         }
         return result;
     }
     static String label(Action action){
         switch(action){
-            case APERTURE:return "光圈";
-            case SHUTTER:return "快门";
+            case APERTURE:return I18n.t("光圈");
+            case SHUTTER:return I18n.t("快门");
             case EV:return "EV";
             case ISO:return "ISO";
             default:return "";

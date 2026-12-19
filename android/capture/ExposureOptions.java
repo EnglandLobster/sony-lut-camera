@@ -228,7 +228,7 @@ final class ExposureOptions {
         finally{metering=driver.read().get(METERING);}
         if(!value.equals(metering)){
             log("exposure_options_unapplied","metering="+value+" readback="+metering);
-            throw new IOException("相机未接受测光模式「"+meteringLabel(value)+"」");
+            throw new IOException(I18n.f("相机未接受测光模式「%s」",meteringLabel(value)));
         }
     }
     /** A new lower limit; a limit above the upper one raises that too. */
@@ -245,7 +245,7 @@ final class ExposureOptions {
         finally{Map<String,String> p=driver.read();isoMin=number(p.get(ISO_MIN));isoMax=number(p.get(ISO_MAX));}
         if(isoMin!=min||isoMax!=max){
             log("exposure_options_unapplied","iso_auto="+min+"-"+max+" readback="+isoMin+"-"+isoMax);
-            throw new IOException("相机未接受 ISO AUTO "+min+"–"+max);
+            throw new IOException(I18n.f("相机未接受 ISO AUTO %d–%d",min,max));
         }
     }
     /** A minimum-shutter mode (auto, fast1...) or a manual speed "1/125". */
@@ -262,7 +262,7 @@ final class ExposureOptions {
         }finally{shutter=shutterChoice(driver.read());}
         if(!choice.equals(shutter)){
             log("exposure_options_unapplied","min_shutter="+choice+" readback="+shutter);
-            throw new IOException("相机未接受 ISO AUTO 最低快门「"+shutterLabel(choice)+"」");
+            throw new IOException(I18n.f("相机未接受 ISO AUTO 最低快门「%s」",shutterLabel(choice)));
         }
     }
 
@@ -330,23 +330,23 @@ final class ExposureOptions {
     /** Sony's own Chinese names (A6300 / RX100M5 string tables). */
     static String meteringLabel(String value){
         if(value==null)return "--";
-        if(value.equals("multi"))return "多重";
-        if(value.equals("center-weighted"))return "中心";
-        if(value.equals("center-weighted-average"))return "中心平均";
-        if(value.equals("center-spot"))return "点测光";
-        if(value.equals("entire-screen-average"))return "整个屏幕平均";
-        if(value.equals("highlight-weighted"))return "强光";
+        if(value.equals("multi"))return I18n.t("多重");
+        if(value.equals("center-weighted"))return I18n.t("中心");
+        if(value.equals("center-weighted-average"))return I18n.t("中心平均");
+        if(value.equals("center-spot"))return I18n.t("点测光");
+        if(value.equals("entire-screen-average"))return I18n.t("整个屏幕平均");
+        if(value.equals("highlight-weighted"))return I18n.t("强光");
         return value;
     }
     /** Sony's ISO AUTO minimum speed names: 更快 / 高速 / 标准 / 低速 / 更慢;
      * a manual speed as 1/125 or 2". */
     static String shutterLabel(String choice){
         if(choice==null)return "--";
-        if(choice.equals("fast2"))return "更快";
-        if(choice.equals("fast1"))return "高速";
-        if(choice.equals("auto"))return "标准";
-        if(choice.equals("slow1"))return "低速";
-        if(choice.equals("slow2"))return "更慢";
+        if(choice.equals("fast2"))return I18n.t("更快");
+        if(choice.equals("fast1"))return I18n.t("高速");
+        if(choice.equals("auto"))return I18n.t("标准");
+        if(choice.equals("slow1"))return I18n.t("低速");
+        if(choice.equals("slow2"))return I18n.t("更慢");
         if(manualShutter(choice)){
             String[] v=choice.split("/");int n=number(v[0]),d=number(v[1]);
             if(n<=0||d<=0)return choice;

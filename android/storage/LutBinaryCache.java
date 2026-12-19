@@ -8,7 +8,7 @@ final class LutBinaryCache {
     static String digest(File cube)throws Exception{
         MessageDigest hash=MessageDigest.getInstance("SHA-256");InputStream in=new FileInputStream(cube);
         try{byte[] buffer=new byte[32768];long total=0;int n;while((n=in.read(buffer))!=-1){
-            total+=n;if(total>LutLibrary.MAX_BYTES)throw new IOException("LUT 超过 64 MB");hash.update(buffer,0,n);
+            total+=n;if(total>LutLibrary.MAX_BYTES)throw new IOException(I18n.t("LUT 超过 64 MB"));hash.update(buffer,0,n);
         }}finally{in.close();}
         return LutLibrary.hex(hash.digest());
     }
@@ -19,6 +19,6 @@ final class LutBinaryCache {
         return Native.compileLut(cube.getPath(),binary(cube).getPath(),knownId!=null?knownId:digest(cube));
     }
     static void verifySource(LutLibrary.Entry entry)throws Exception{
-        if(!entry.id.equals(digest(entry.file)))throw new IOException("LUT 内容已变化，请从 LUTS 重新导入");
+        if(!entry.id.equals(digest(entry.file)))throw new IOException(I18n.t("LUT 内容已变化，请从 LUTS 重新导入"));
     }
 }

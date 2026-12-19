@@ -56,7 +56,7 @@ final class CaptureJpegQuality {
     }
 
     String display() {
-        return "JPEG " + label(actual) + (verifiedHighest() ? " · 本机最高画质" : "");
+        return "JPEG " + label(actual) + (verifiedHighest() ? I18n.t(" · 本机最高画质") : "");
     }
 
     String detail() {
@@ -69,9 +69,9 @@ final class CaptureJpegQuality {
     }
 
     static String label(String value) {
-        if (EXTRA_FINE.equals(value)) return "超精细";
-        if (FINE.equals(value)) return "精细";
-        if (STANDARD.equals(value)) return "标准";
-        return "跟随相机";
+        if (EXTRA_FINE.equals(value)) return I18n.t("超精细");
+        if (FINE.equals(value)) return I18n.t("精细");
+        if (STANDARD.equals(value)) return I18n.t("标准");
+        return I18n.t("跟随相机");
     }
 }
