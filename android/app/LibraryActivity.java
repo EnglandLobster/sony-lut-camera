@@ -40,7 +40,7 @@ public final class LibraryActivity extends Activity {
             if(exitRequest!=null)exitRequest.cancel();
             exiting=false;android.util.Log.e("LutUI","native_exit_not_acknowledged");
             page.busy=false;
-            showExitFailure("相机未响应退出请求，可重试或打开测试连接。");
+            showExitFailure(I18n.t("相机未响应退出请求，可重试或打开测试连接。"));
         }
     }};
     private long createdAt,fontMs;
@@ -63,7 +63,7 @@ public final class LibraryActivity extends Activity {
     }
     private void initializeLibrary(){
         previewRequests.next();previewId="";if(page!=null)page.clearPreview();if(previews!=null){previews.clear();previews=null;}
-        mode="loading";runTask("正在打开 LUT 库",new Task(){public void run()throws Exception{
+        mode="loading";runTask(I18n.t("正在打开 LUT 库"),new Task(){public void run()throws Exception{
             long t0=SystemClock.elapsedRealtime();
             previews=new LutPreview(LibraryActivity.this);long t1=SystemClock.elapsedRealtime();
             library=new LutLibrary(ProductFiles.library());catalog=new PhotoCatalog(ProductFiles.photos(),Environment.getExternalStorageDirectory());long t2=SystemClock.elapsedRealtime();
@@ -82,7 +82,7 @@ public final class LibraryActivity extends Activity {
             SupportDiagnostics.event("library_open","luts="+luts.size()+" since_create_ms="+(t0-createdAt)+" font_ms="+fontMs+" reference_ms="+(t1-t0)+" open_ms="+(t2-t1)
                 +" retire_ms="+(t3-t2)+" purge_ms="+(t4-t3)+" builtins_ms="+(t5-t4)+" select_ms="+(t6-t5)+" total_ms="+(t6-t0));
         }},new Runnable(){public void run(){mode="library";openRetried=false;refreshCategories();home.open(categories,selectedId);render();requestPreview();
-            if(reopenNotice){reopenNotice=false;showNotice("LUT 库已重新打开","存储卡已更换或格式化，刚才的操作没有完成。内置 LUT 已恢复，请重新选择后再试。");}
+            if(reopenNotice){reopenNotice=false;showNotice(I18n.t("LUT 库已重新打开"),I18n.t("存储卡已更换或格式化，刚才的操作没有完成。内置 LUT 已恢复，请重新选择后再试。"));}
             if(showingCaptureRecovery)requireReleasedCapture();}});
     }
     /** Shows why the library reopened once it is open again. */
@@ -106,11 +106,11 @@ public final class LibraryActivity extends Activity {
     }
     private String installBuiltin(BuiltinLuts.Entry item)throws Exception{
         LutLibrary.Entry existing=library.find(item.sha256);
-        if(existing!=null){if(existing.size!=item.grid)throw new IOException("内置 LUT 阶数不符");return existing.id;}
+        if(existing!=null){if(existing.size!=item.grid)throw new IOException(I18n.t("内置 LUT 阶数不符"));return existing.id;}
         File builtins=ProductFiles.builtins();LutLibrary.ensureDirectory(builtins);
         File input=Assets.extract(new File(getApplicationInfo().sourceDir),item.asset,builtins);
         LutLibrary.Entry entry=library.importFile(input,item.name,item.source,verifier).entry;
-        if(!entry.id.equals(item.sha256)||entry.size!=item.grid)throw new IOException("内置 LUT 与内容清单不符");return entry.id;
+        if(!entry.id.equals(item.sha256)||entry.size!=item.grid)throw new IOException(I18n.t("内置 LUT 与内容清单不符"));return entry.id;
     }
     private static List<String> ids(List<LutLibrary.Entry> entries){List<String> ids=new ArrayList<String>();for(LutLibrary.Entry e:entries)ids.add(e.id);return ids;}
     /** Rebuilds the filters from the library and lists in memory. */
@@ -158,7 +158,7 @@ public final class LibraryActivity extends Activity {
             }catch(final Exception e){SupportDiagnostics.failure("lut_favorite",e);android.util.Log.e("LutLibrary","favorite_failed",e);
                 ui.post(new Runnable(){public void run(){if(destroyed)return;busy=false;page.busy=false;
                     if(LibraryChangedException.caused(e)){reopenLibrary("favorite",true);return;}
-                    showNotice("收藏未保存",explain(e));}});}
+                    showNotice(I18n.t("收藏未保存"),explain(e));}});}
         }});
     }
     interface Task {void run()throws Exception;}
@@ -174,10 +174,10 @@ public final class LibraryActivity extends Activity {
     }
     private boolean saveOriginal(){return saveMode().equals(SAVE_WITH_ORIGINAL);}
     private boolean saveRaw(){return saveMode().equals(SAVE_WITH_RAW);}
-    private static String saveModeBadge(String mode){return mode.equals(SAVE_WITH_ORIGINAL)?"＋原片":mode.equals(SAVE_WITH_RAW)?"＋RAW":"仅成片";}
+    private static String saveModeBadge(String mode){return mode.equals(SAVE_WITH_ORIGINAL)?I18n.t("＋原片"):mode.equals(SAVE_WITH_RAW)?I18n.t("＋RAW"):I18n.t("仅成片");}
     private void cycleSaveMode(){
         String mode=saveMode(),next=mode.equals(SAVE_GRADED)?SAVE_WITH_ORIGINAL:mode.equals(SAVE_WITH_ORIGINAL)?SAVE_WITH_RAW:SAVE_GRADED;
-        if(!getSharedPreferences(CAPTURE_OPTIONS,0).edit().putString(SAVE_MODE,next).remove(LEGACY_SAVE_ORIGINAL).commit()){showNotice("设置未保存","请检查后重试。");return;}
+        if(!getSharedPreferences(CAPTURE_OPTIONS,0).edit().putString(SAVE_MODE,next).remove(LEGACY_SAVE_ORIGINAL).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
         SupportDiagnostics.event("save_mode","value="+next);
         render();
     }
@@ -204,7 +204,7 @@ public final class LibraryActivity extends Activity {
         }
         String label(PhotoFormat formats,PhotoFormat.Choice choice,String value){
             if(this==SIZE)return formats.sizeOption(choice.aspect,value);
-            if(this==QUALITY)return PhotoFormat.HIGHEST_QUALITY.equals(value)?"本机最高":CaptureJpegQuality.label(value);
+            if(this==QUALITY)return PhotoFormat.HIGHEST_QUALITY.equals(value)?I18n.t("本机最高"):CaptureJpegQuality.label(value);
             return value;
         }
     }
@@ -232,7 +232,7 @@ public final class LibraryActivity extends Activity {
     private void openPhotoFormat(){
         if(!requireReleasedCapture())return;
         dropFilterOnlyFormat("photo_format");
-        runTask("正在读取照片规格",new Task(){public void run()throws Exception{
+        runTask(I18n.t("正在读取照片规格"),new Task(){public void run()throws Exception{
             try{formats=new PhotoFormat(CameraExposureDriver.readFormats(),null,FilterStorePolicy.current());}
             catch(Exception error){formats=null;SupportDiagnostics.failure("photo_format_capabilities",error);}
             catch(LinkageError error){formats=null;SupportDiagnostics.failure("photo_format_capabilities",error);}
@@ -251,21 +251,21 @@ public final class LibraryActivity extends Activity {
     }
 
     private void formatPage(List<CameraPage.Row> rows){
-        page.section=PHOTO_FORMAT;page.title=PHOTO_FORMAT;page.subtitle="";page.note="";
+        page.section=I18n.t(PHOTO_FORMAT);page.title=I18n.t(PHOTO_FORMAT);page.subtitle="";page.note="";
         PhotoFormat.Choice choice=formats==null?null:formats.menuChoice(photoFormat());
-        if(formats!=null&&!formats.filterStore.allowed)page.note=FilterStorePolicy.NOTICE;
+        if(formats!=null&&!formats.filterStore.allowed)page.note=I18n.t(FilterStorePolicy.NOTICE);
         if(choice==null||!formats.variable(choice)&&formatRows(choice).isEmpty()){
-            page.empty=formats==null?"未能读取相机照片规格":"当前相机没有可选档位";
-            page.footer="MENU 返回";return;
+            page.empty=formats==null?I18n.t("未能读取相机照片规格"):I18n.t("当前相机没有可选档位");
+            page.footer=I18n.t("MENU 返回");return;
         }
         if(mode.equals("photo_format")){
             for(FormatRow row:formatRows(choice))
-                rows.add(new CameraPage.Row(row.title,"",row.label(formats,choice,row.value(choice))));
+                rows.add(new CameraPage.Row(I18n.t(row.title),"",row.label(formats,choice,row.value(choice))));
         }else{
-            page.title=formatRow.title;
+            page.title=I18n.t(formatRow.title);
             for(String value:formatRow.values(formats,choice))
                 rows.add(new CameraPage.Row(formatRow.label(formats,choice,value),"",
-                    value.equals(formatRow.value(choice))?"当前":""));
+                    value.equals(formatRow.value(choice))?I18n.t("当前"):""));
         }
     }
 
@@ -284,7 +284,7 @@ public final class LibraryActivity extends Activity {
             defaults=formats.menuChoice(new PhotoFormat.Choice(null,null,null));
         if(value.equals(formatRow.value(defaults)))edit.remove(formatRow.key);
         else edit.putString(formatRow.key,value);
-        if(!edit.commit()){showNotice("设置未保存","请检查后重试。");return;}
+        if(!edit.commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
         SupportDiagnostics.event("photo_format_option",formatRow.key+"="+value);
         closeFormatChoice();
     }
@@ -300,15 +300,27 @@ public final class LibraryActivity extends Activity {
     private String captureBase(){return CaptureBaseLook.mode(getSharedPreferences(CaptureBaseLook.OPTIONS,0).getString(CaptureBaseLook.OPTION_KEY,null));}
     private void cycleCaptureBase(){
         String next=CaptureBaseLook.next(captureBase());
-        if(!getSharedPreferences(CaptureBaseLook.OPTIONS,0).edit().putString(CaptureBaseLook.OPTION_KEY,next).commit()){showNotice("设置未保存","请检查后重试。");return;}
+        if(!getSharedPreferences(CaptureBaseLook.OPTIONS,0).edit().putString(CaptureBaseLook.OPTION_KEY,next).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
         SupportDiagnostics.event("capture_base","value="+next);
+        render();
+    }
+    /** Ids of the app settings rows on screen (LibraryHome.SETTINGS order). */
+    private final List<String> optionIds=new ArrayList<String>();
+    /** 语言 / Language (应用设置): Chinese by default. The new language is
+     * kept, then this page is drawn again in it at once; the gallery and the
+     * capture screen (Intent extra) open in it. Nothing else is reloaded. */
+    private void cycleLanguage(){
+        String next=I18n.next(I18n.current());
+        if(!UiLanguage.save(this,next)){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
+        I18n.use(next);
+        SupportDiagnostics.event("ui_language","value="+next);
         render();
     }
     /** 界面动效 (应用设置): on by default; off draws every change at once. */
     private boolean motionEnabled(){return getSharedPreferences(UiMotion.OPTIONS,0).getBoolean(UiMotion.OPTION_ENABLED,true);}
     private void toggleMotion(){
         boolean next=!motionEnabled();
-        if(!getSharedPreferences(UiMotion.OPTIONS,0).edit().putBoolean(UiMotion.OPTION_ENABLED,next).commit()){showNotice("设置未保存","请检查后重试。");return;}
+        if(!getSharedPreferences(UiMotion.OPTIONS,0).edit().putBoolean(UiMotion.OPTION_ENABLED,next).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
         SupportDiagnostics.event("ui_motion","value="+next);
         page.motion(next);render();
     }
@@ -320,7 +332,7 @@ public final class LibraryActivity extends Activity {
         if(shownMode!=null&&!shownMode.equals(mode)&&!shownMode.equals("loading"))page.pageTransition(depth(mode)>depth(shownMode)?1:-1);
         shownMode=mode;
     }
-    private void runTask(String label,final Task task,final Runnable complete){if(busy)return;busy=true;page.busy=true;page.home=null;page.title=label;page.subtitle="";page.rows=new ArrayList<CameraPage.Row>();page.empty=label;page.note="";page.footer="处理中";page.invalidate();
+    private void runTask(String label,final Task task,final Runnable complete){if(busy)return;busy=true;page.busy=true;page.home=null;page.title=label;page.subtitle="";page.rows=new ArrayList<CameraPage.Row>();page.empty=label;page.note="";page.footer=I18n.t("处理中");page.invalidate();
         io.execute(new Runnable(){public void run(){try{task.run();ui.post(new Runnable(){public void run(){if(destroyed)return;busy=false;page.busy=false;complete.run();}});}
             catch(final Exception e){SupportDiagnostics.failure("library_operation",e);android.util.Log.e("LutLibrary","operation_failed",e);ui.post(new Runnable(){public void run(){if(destroyed)return;busy=false;page.busy=false;
                 // Opening the library itself never loops: one automatic reopen,
@@ -331,106 +343,113 @@ public final class LibraryActivity extends Activity {
                 // reopen already promised it (never on a first open).
                 if(LibraryChangedException.caused(e)&&!openRetried){openRetried=true;reopenLibrary("loading",reopenNotice);return;}
                 reopenNotice=false;
-                showNotice("操作未完成",explain(e));}});}}});
+                showNotice(I18n.t("操作未完成"),explain(e));}});}}});
     }
     static String explain(Exception e){
-        if(LibraryChangedException.caused(e))return LibraryChangedException.MESSAGE;
+        if(LibraryChangedException.caused(e))return I18n.t(LibraryChangedException.MESSAGE);
         String text=e.getMessage();if(text==null)text=e.getClass().getSimpleName();
-        if(text.contains("truncated")||text.contains("too many cube rows"))return "数据行数与阶数不符，请重新导出 CUBE";
-        if(text.contains("1D / combined"))return "只支持独立 3D LUT，请导出为 3D CUBE";
-        if(text.contains("cube size"))return "支持 2–65 阶 3D LUT，请检查 LUT_3D_SIZE";
-        if(text.contains("domain"))return "输入范围无效，请检查 DOMAIN_MIN / MAX";
-        if(text.contains("cube data row")||text.contains("cube output"))return "CUBE 数值格式不正确，请重新导出";
+        if(text.contains("truncated")||text.contains("too many cube rows"))return I18n.t("数据行数与阶数不符，请重新导出 CUBE");
+        if(text.contains("1D / combined"))return I18n.t("只支持独立 3D LUT，请导出为 3D CUBE");
+        if(text.contains("cube size"))return I18n.t("支持 2–65 阶 3D LUT，请检查 LUT_3D_SIZE");
+        if(text.contains("domain"))return I18n.t("输入范围无效，请检查 DOMAIN_MIN / MAX");
+        if(text.contains("cube data row")||text.contains("cube output"))return I18n.t("CUBE 数值格式不正确，请重新导出");
         // API10 reports "path (No space left on device)", later releases ENOSPC.
-        if(text.contains("ENOSPC")||text.contains("No space left on device"))return "存储空间不足，请检查 SD 卡剩余空间";
-        if(text.contains("EROFS")||text.contains("Read-only file system"))return "存储卡处于只读状态，请检查写保护开关";
+        if(text.contains("ENOSPC")||text.contains("No space left on device"))return I18n.t("存储空间不足，请检查 SD 卡剩余空间");
+        if(text.contains("EROFS")||text.contains("Read-only file system"))return I18n.t("存储卡处于只读状态，请检查写保护开关");
         // A missing folder or file on the card ("path (No such file or
         // directory)" on API10, ENOENT later): never show the raw path.
         if(e instanceof FileNotFoundException||text.contains("ENOENT")||text.contains("No such file or directory"))
-            return "存储卡上找不到需要的文件或文件夹，存储卡可能已更换、格式化或没有插好。请返回后重试，仍不行请关机再开机。";
+            return I18n.t("存储卡上找不到需要的文件或文件夹，存储卡可能已更换、格式化或没有插好。请返回后重试，仍不行请关机再开机。");
         return LutLibrary.label(text);
     }
     private void showNotice(String title,String detail){previous=mode.equals("notice")?previous:mode;mode="notice";selection=0;notice=detail;render();page.title=title;page.invalidate();}
     private void render(){if(destroyed||busy)return;List<CameraPage.Row> rows=new ArrayList<CameraPage.Row>();
-        page.home=null;page.section=mode.equals("library")?"LUT 库 · "+luts.size():"LUT CAMERA";page.title="选择你的色彩";page.subtitle="方向键 / 拨轮选择 · 中央键开始拍摄";page.empty="还没有 LUT";
-        page.note=saveOriginal()?"原片与成片分别保存":saveRaw()?"LUT 成片 + RAW":"保存 LUT 成片";page.footer="↑↓ 选择   ● 确认   MENU 返回";
-        page.emptyDetail="MENU → 导入 LUT";
+        page.home=null;page.section=mode.equals("library")?I18n.t("LUT 库")+" · "+luts.size():"LUT CAMERA";page.title=I18n.t("选择你的色彩");page.subtitle=I18n.t("方向键 / 拨轮选择 · 中央键开始拍摄");page.empty=I18n.t("还没有 LUT");
+        page.note=saveOriginal()?I18n.t("原片与成片分别保存"):saveRaw()?I18n.t("LUT 成片 + RAW"):I18n.t("保存 LUT 成片");page.footer=I18n.t("↑↓ 选择   ● 确认   MENU 返回");
+        page.emptyDetail=I18n.t("MENU → 导入 LUT");
         if(mode.equals("library")){
-            page.section="LUT 库";page.title=home.group();page.home=homeView();groupShown=home.group();
-            page.selected=home.index();page.rows=rows;page.setContentDescription("LUT 库 · "+home.group());pageShown();page.invalidate();
+            page.section=I18n.t("LUT 库");page.title=I18n.t(home.group());page.home=homeView();groupShown=home.group();
+            page.selected=home.index();page.rows=rows;page.setContentDescription(I18n.t("LUT 库")+" · "+I18n.t(home.group()));pageShown();page.invalidate();
             SupportDiagnostics.event("ui_page","mode=library pane="+home.pane()+" group="+home.group()+" selection="+home.index()+" rows="+home.shown().size()+(home.pane()==LibraryHome.Pane.ACTIONS?" action="+home.action()+"/"+home.actions().size():""));
             StringBuilder groups=new StringBuilder();for(String g:home.groups()){if(groups.length()>0)groups.append('/');groups.append(g);}
             android.util.Log.i("LutUI","page_ready mode=library pane="+home.pane()+" group="+home.group()+" selection="+home.index()+" rows="+home.shown().size()+(home.pane()==LibraryHome.Pane.ACTIONS?" action="+home.action()+"/"+home.actions().size():"")+" groups="+groups);
             return;
         }else if(mode.equals("import")){
-            page.section="导入 LUT";page.title="加入新的色彩";page.subtitle="将 .cube / .cub 文件放入 SD 卡根目录的 LUTS 文件夹";
-            rows.add(new CameraPage.Row("扫描 LUTS 文件夹","检查文件并显示可导入的 LUT","扫描"));
-            rows.add(new CameraPage.Row("返回 LUT 库","已导入的色彩可以继续使用","返回"));
-            page.note="支持 2–65³ 独立 3D CUBE · 不覆盖导入源文件";page.footer="↑↓ 选择   ● 确认   MENU 返回";
+            page.section=I18n.t("导入 LUT");page.title=I18n.t("加入新的色彩");page.subtitle=I18n.t("将 .cube / .cub 文件放入 SD 卡根目录的 LUTS 文件夹");
+            rows.add(new CameraPage.Row(I18n.t("扫描 LUTS 文件夹"),I18n.t("检查文件并显示可导入的 LUT"),I18n.t("扫描")));
+            rows.add(new CameraPage.Row(I18n.t("返回 LUT 库"),I18n.t("已导入的色彩可以继续使用"),I18n.t("返回")));
+            page.note=I18n.t("支持 2–65³ 独立 3D CUBE · 不覆盖导入源文件");page.footer=I18n.t("↑↓ 选择   ● 确认   MENU 返回");
         }else if(mode.equals("files")){
-            page.section="导入 LUT";page.title=importDone?"导入完成":"发现 "+imports.size()+" 个 LUT";page.subtitle=importDone?notice:"可全部导入，也可只选择其中一个";
-            rows.add(new CameraPage.Row(importDone?(importFocusId==null?"返回 LUT 库":"使用导入的 LUT"):imports.isEmpty()?"重新扫描":"全部导入",importDone?"返回后已定位到新增色彩":"完整校验后加入卡内 LUT 库",importDone?"完成":"导入"));
-            for(int i=0;i<imports.size();i++){String result=importResults.get(i);boolean bad=result.startsWith("失败");rows.add(new CameraPage.Row(imports.get(i).getName(),result,bad?"查看原因":result.equals("等待导入")?"导入":"已处理",!bad));}
-            page.note=importDone?"新增、重复和失败文件已分别核对":notice;page.footer="↑↓ 选择   ● 确认   → 重扫   MENU 返回";
+            page.section=I18n.t("导入 LUT");page.title=importDone?I18n.t("导入完成"):I18n.f("发现 %d 个 LUT",imports.size());page.subtitle=importDone?notice:I18n.t("可全部导入，也可只选择其中一个");
+            rows.add(new CameraPage.Row(importDone?(importFocusId==null?I18n.t("返回 LUT 库"):I18n.t("使用导入的 LUT")):imports.isEmpty()?I18n.t("重新扫描"):I18n.t("全部导入"),importDone?I18n.t("返回后已定位到新增色彩"):I18n.t("完整校验后加入卡内 LUT 库"),importDone?I18n.t("完成"):I18n.t("导入")));
+            for(int i=0;i<imports.size();i++){String result=importResults.get(i);boolean bad=result.startsWith("失败");rows.add(new CameraPage.Row(imports.get(i).getName(),I18n.parts(result),bad?I18n.t("查看原因"):result.equals("等待导入")?I18n.t("导入"):I18n.t("已处理"),!bad));}
+            page.note=importDone?I18n.t("新增、重复和失败文件已分别核对"):notice;page.footer=I18n.t("↑↓ 选择   ● 确认   → 重扫   MENU 返回");
         }else if(mode.equals("gallery")){
-            page.section="照片";page.title="拍过的色彩";page.subtitle="LUT 成片 · 保存方式选「＋原片」时可对照原片";page.empty="还没有照片";page.emptyDetail="拍下第一张照片后，在这里回看";
+            page.section=I18n.t("照片");page.title=I18n.t("拍过的色彩");page.subtitle=I18n.t("LUT 成片 · 保存方式选「＋原片」时可对照原片");page.empty=I18n.t("还没有照片");page.emptyDetail=I18n.t("拍下第一张照片后，在这里回看");
             SimpleDateFormat date=new SimpleDateFormat("MM.dd  HH:mm",Locale.CHINA);
-            for(PhotoCatalog.Pair p:photos)rows.add(new CameraPage.Row(p.lut,(p.time>946684800000L?date.format(new Date(p.time)):"日期未设置")+" · "+p.graded.getName(),p.grid+"³"));
-            page.note=photos.size()+" 张照片 · 仅列出本应用拍摄的内容";page.footer="↑↓ 选择   ● 打开   MENU 返回";
+            for(PhotoCatalog.Pair p:photos)rows.add(new CameraPage.Row(p.lut,(p.time>946684800000L?date.format(new Date(p.time)):I18n.t("日期未设置"))+" · "+p.graded.getName(),p.grid+"³"));
+            page.note=I18n.f("%d 张照片 · 仅列出本应用拍摄的内容",photos.size());page.footer=I18n.t("↑↓ 选择   ● 打开   MENU 返回");
         }else if(mode.equals("options")){
-            page.section="设置";page.title=diagnosticExport.length()==0?"应用设置":"日志包已导出";
-            page.subtitle=diagnosticExport.length()==0?"LUT Camera · "+version():"SD 卡 / SONYLUT / DIAG / REPORT.ZIP";
+            page.section=I18n.t("设置");page.title=diagnosticExport.length()==0?I18n.t("应用设置"):I18n.t("日志包已导出");
+            page.subtitle=diagnosticExport.length()==0?"LUT Camera · "+version():I18n.t("SD 卡 / SONYLUT / DIAG / REPORT.ZIP");
             // App settings only (owner 2026-12-02 after the A6300 test): the
             // highlighted LUT's own actions are behind → on the home screen.
+            // Rows show the current language; optionIds keep the Chinese ids
+            // the actions compare, so switching the language never moves them.
+            optionIds.clear();
             for(String item:LibraryHome.SETTINGS){
-                if(item.equals("导入 LUT"))rows.add(new CameraPage.Row(item,"从 SD 卡 LUTS 文件夹加入色彩","打开"));
-                else if(item.equals("应用内相册"))rows.add(new CameraPage.Row(item,"本应用拍摄的照片 · 也可按 PLAY 键","打开"));
-                else if(item.equals("保存方式"))rows.add(new CameraPage.Row(item,saveOriginal()?"另存一张未调色的 JPEG 原片":saveRaw()?"另存相机 RAW（同编号 ARW），用电脑软件后期":"只存 LUT 成片，出片最快、最省空间",saveModeBadge(saveMode())));
-                else if(item.equals(PHOTO_FORMAT))rows.add(new CameraPage.Row(item,"画幅比例、照片像素和 JPEG 画质","打开"));
-                else if(item.equals("拍摄底色"))rows.add(new CameraPage.Row(item,CaptureBaseLook.modeDetail(captureBase()),CaptureBaseLook.modeLabel(captureBase())));
-                else if(item.equals("界面动效"))rows.add(new CameraPage.Row(item,motionEnabled()?"焦点滑动、右栏展开和页面过渡":"所有画面立即切换，不播放过渡",motionEnabled()?"开":"关"));
-                else if(item.equals("导出诊断日志"))rows.add(new CameraPage.Row(item,"出问题后导出日志包，交给开发者分析","导出"));
-                else if(item.equals("使用说明"))rows.add(new CameraPage.Row(item,"色彩输入、按键和保存方式","查看"));
-                else if(item.equals("退出应用"))rows.add(new CameraPage.Row(item,"回到相机原生拍摄界面","退出"));
+                String title=I18n.t(item);
+                if(item.equals(LibraryHome.LANGUAGE))rows.add(new CameraPage.Row(I18n.settingTitle(),I18n.settingDetail(),I18n.settingValue()));
+                else if(item.equals("导入 LUT"))rows.add(new CameraPage.Row(title,I18n.t("从 SD 卡 LUTS 文件夹加入色彩"),I18n.t("打开")));
+                else if(item.equals("应用内相册"))rows.add(new CameraPage.Row(title,I18n.t("本应用拍摄的照片 · 也可按 PLAY 键"),I18n.t("打开")));
+                else if(item.equals("保存方式"))rows.add(new CameraPage.Row(title,saveOriginal()?I18n.t("另存一张未调色的 JPEG 原片"):saveRaw()?I18n.t("另存相机 RAW（同编号 ARW），用电脑软件后期"):I18n.t("只存 LUT 成片，出片最快、最省空间"),saveModeBadge(saveMode())));
+                else if(item.equals(PHOTO_FORMAT))rows.add(new CameraPage.Row(title,I18n.t("画幅比例、照片像素和 JPEG 画质"),I18n.t("打开")));
+                else if(item.equals("拍摄底色"))rows.add(new CameraPage.Row(title,CaptureBaseLook.modeDetail(captureBase()),CaptureBaseLook.modeLabel(captureBase())));
+                else if(item.equals("界面动效"))rows.add(new CameraPage.Row(title,motionEnabled()?I18n.t("焦点滑动、右栏展开和页面过渡"):I18n.t("所有画面立即切换，不播放过渡"),motionEnabled()?I18n.t("开"):I18n.t("关")));
+                else if(item.equals("导出诊断日志"))rows.add(new CameraPage.Row(title,I18n.t("出问题后导出日志包，交给开发者分析"),I18n.t("导出")));
+                else if(item.equals("使用说明"))rows.add(new CameraPage.Row(title,I18n.t("色彩输入、按键和保存方式"),I18n.t("查看")));
+                else if(item.equals("退出应用"))rows.add(new CameraPage.Row(title,I18n.t("回到相机原生拍摄界面"),I18n.t("退出")));
+                else continue;
+                optionIds.add(item);
             }
-            if(SonyAppPolicy.hasDebugHelper(this))rows.add(new CameraPage.Row("测试连接","打开已安装的相机调试工具","打开"));
-            if(optionsFocus!=null){for(int i=0;i<rows.size();i++)if(rows.get(i).title.equals(optionsFocus))selection=i;optionsFocus=null;}
-            page.note="当前验证机型 Sony A6300";page.footer="↑↓ 选择   ● 确认   MENU 返回";
+            if(SonyAppPolicy.hasDebugHelper(this)){rows.add(new CameraPage.Row(I18n.t("测试连接"),I18n.t("打开已安装的相机调试工具"),I18n.t("打开")));optionIds.add("测试连接");}
+            if(optionsFocus!=null){int at=optionIds.indexOf(optionsFocus);if(at>=0)selection=at;optionsFocus=null;}
+            page.note=I18n.t("机内完整 3D LUT 直出 · 支持机型见 README");page.footer=I18n.t("↑↓ 选择   ● 确认   MENU 返回");
         }else if(mode.equals("delete_confirm")){
-            page.section="删除 LUT";page.title=deleteEntry.name;page.subtitle="确定从 LUT 库删除这个色彩？";
-            rows.add(new CameraPage.Row("取消","保留这个 LUT","返回"));
-            rows.add(new CameraPage.Row("删除这个 LUT","连同它的预览缓存和取景设置一起删除","删除"));
-            page.note="已拍照片不受影响 · SD 卡 LUTS 文件夹里的源文件不会被删除，可重新导入";page.footer="↑↓ 选择   ● 确认   MENU 返回";
+            page.section=I18n.t("删除 LUT");page.title=deleteEntry.name;page.subtitle=I18n.t("确定从 LUT 库删除这个色彩？");
+            rows.add(new CameraPage.Row(I18n.t("取消"),I18n.t("保留这个 LUT"),I18n.t("返回")));
+            rows.add(new CameraPage.Row(I18n.t("删除这个 LUT"),I18n.t("连同它的预览缓存和取景设置一起删除"),I18n.t("删除")));
+            page.note=I18n.t("已拍照片不受影响 · SD 卡 LUTS 文件夹里的源文件不会被删除，可重新导入");page.footer=I18n.t("↑↓ 选择   ● 确认   MENU 返回");
         }else if(mode.equals("diagnostics")){
-            page.section="诊断日志";page.title=diagnosticExport.length()==0?"导出问题记录":"日志包已导出";
-            page.subtitle=diagnosticExport.length()==0?"自动保留最近的启动、拍摄和错误记录":"SD 卡 / SONYLUT / DIAG / REPORT.ZIP";
-            rows.add(new CameraPage.Row("导出日志包","将 REPORT.ZIP 发给开发者，并描述问题发生前的操作","导出"));
-            rows.add(new CameraPage.Row("返回 LUT 库","继续选择或拍摄","返回"));
-            page.note="不包含照片或 LUT 文件，不会自动上传";page.footer="↑↓ 选择   ● 确认   MENU 返回";
+            page.section=I18n.t("诊断日志");page.title=diagnosticExport.length()==0?I18n.t("导出问题记录"):I18n.t("日志包已导出");
+            page.subtitle=diagnosticExport.length()==0?I18n.t("自动保留最近的启动、拍摄和错误记录"):I18n.t("SD 卡 / SONYLUT / DIAG / REPORT.ZIP");
+            rows.add(new CameraPage.Row(I18n.t("导出日志包"),I18n.t("将 REPORT.ZIP 发给开发者，并描述问题发生前的操作"),I18n.t("导出")));
+            rows.add(new CameraPage.Row(I18n.t("返回 LUT 库"),I18n.t("继续选择或拍摄"),I18n.t("返回")));
+            page.note=I18n.t("不包含照片或 LUT 文件，不会自动上传");page.footer=I18n.t("↑↓ 选择   ● 确认   MENU 返回");
         }else if(mode.equals("photo_format")||mode.equals("photo_format_choice")){
             formatPage(rows);
         }else if(mode.equals("exit_error")){
-            page.section="退出应用";page.title="退出未完成";page.subtitle=notice;
-            rows.add(new CameraPage.Row("重试退出","重新结束当前应用会话","重试"));
-            if(SonyAppPolicy.hasDebugHelper(this))rows.add(new CameraPage.Row("打开测试连接","恢复连接以便检查与修复","打开"));
-            rows.add(new CameraPage.Row("返回 LUT 库","已有照片和 LUT 保持不变","返回"));
-            page.note="";page.footer="↑↓ 选择   ● 确认   MENU 返回";
+            page.section=I18n.t("退出应用");page.title=I18n.t("退出未完成");page.subtitle=notice;
+            rows.add(new CameraPage.Row(I18n.t("重试退出"),I18n.t("重新结束当前应用会话"),I18n.t("重试")));
+            if(SonyAppPolicy.hasDebugHelper(this))rows.add(new CameraPage.Row(I18n.t("打开测试连接"),I18n.t("恢复连接以便检查与修复"),I18n.t("打开")));
+            rows.add(new CameraPage.Row(I18n.t("返回 LUT 库"),I18n.t("已有照片和 LUT 保持不变"),I18n.t("返回")));
+            page.note="";page.footer=I18n.t("↑↓ 选择   ● 确认   MENU 返回");
         }else if(mode.equals("help")){
-            page.section="使用说明";page.title="四步，把色彩带进照片";page.subtitle="选择 LUT → 半按对焦 → 全按拍摄 → 回看成片";
-            rows.add(new CameraPage.Row("使用普通照片 LUT","输入是索尼显影后的 8 位图像；Log LUT 需先适配","输入"));
-            rows.add(new CameraPage.Row("自动曝光与亮度","取景时按 ↓ 调曝光补偿；M 档需使用自动 ISO","拍摄"));
-            rows.add(saveOriginal()?new CameraPage.Row("一次快门，两张 JPEG","原片和 LUT 成片都保存在 DCIM","保存")
-                :saveRaw()?new CameraPage.Row("一次快门，LUT 成片 + RAW","RAW 是同编号的 ARW，不带 LUT 色彩","保存")
-                :new CameraPage.Row("一次快门，一张 LUT 成片","需要原片或 RAW：MENU → 保存方式","保存"));
-            rows.add(CaptureBaseLook.MODE_FOLLOW.equals(captureBase())?new CameraPage.Row("拍摄底色：跟随相机","相机的创意风格、照片效果会叠加在成片里","底色")
-                :new CameraPage.Row("拍摄底色：标准","拍摄时临时用标准风格、关照片效果，退出恢复；PP 需在相机里关闭","底色"));
-            rows.add(new CameraPage.Row("分组与 LUT 选项","← 左栏分组；选中 LUT 按 → 收藏或删除导入的 LUT","分组"));
-            rows.add(new CameraPage.Row("快速对照与继续拍摄",saveOriginal()?"左右翻图，中央键对照，半按返回取景":"左右翻图，半按返回取景","回看"));
-            rows.add(new CameraPage.Row("删除键退出","拍摄页和 LUT 库按删除键，安全返回原生拍摄","退出"));
-            page.note="效果参考图不是实时取景";page.footer="MENU 返回";
+            page.section=I18n.t("使用说明");page.title=I18n.t("四步，把色彩带进照片");page.subtitle=I18n.t("选择 LUT → 半按对焦 → 全按拍摄 → 回看成片");
+            rows.add(new CameraPage.Row(I18n.t("使用普通照片 LUT"),I18n.t("输入是索尼显影后的 8 位图像；Log LUT 需先适配"),I18n.t("输入")));
+            rows.add(new CameraPage.Row(I18n.t("自动曝光与亮度"),I18n.t("取景时按 ↓ 调曝光补偿；M 档需使用自动 ISO"),I18n.t("拍摄")));
+            rows.add(saveOriginal()?new CameraPage.Row(I18n.t("一次快门，两张 JPEG"),I18n.t("原片和 LUT 成片都保存在 DCIM"),I18n.t("保存"))
+                :saveRaw()?new CameraPage.Row(I18n.t("一次快门，LUT 成片 + RAW"),I18n.t("RAW 是同编号的 ARW，不带 LUT 色彩"),I18n.t("保存"))
+                :new CameraPage.Row(I18n.t("一次快门，一张 LUT 成片"),I18n.t("需要原片或 RAW：MENU → 保存方式"),I18n.t("保存")));
+            rows.add(CaptureBaseLook.MODE_FOLLOW.equals(captureBase())?new CameraPage.Row(I18n.t("拍摄底色：跟随相机"),I18n.t("相机的创意风格、照片效果会叠加在成片里"),I18n.t("底色"))
+                :new CameraPage.Row(I18n.t("拍摄底色：标准"),I18n.t("拍摄时临时用标准风格、关照片效果，退出恢复；PP 需在相机里关闭"),I18n.t("底色")));
+            rows.add(new CameraPage.Row(I18n.t("分组与 LUT 选项"),I18n.t("← 左栏分组；选中 LUT 按 → 收藏或删除导入的 LUT"),I18n.t("分组")));
+            rows.add(new CameraPage.Row(I18n.t("快速对照与继续拍摄"),saveOriginal()?I18n.t("左右翻图，中央键对照，半按返回取景"):I18n.t("左右翻图，半按返回取景"),I18n.t("回看")));
+            rows.add(new CameraPage.Row(I18n.t("删除键退出"),I18n.t("拍摄页和 LUT 库按删除键，安全返回原生拍摄"),I18n.t("退出")));
+            page.note=I18n.t("效果参考图不是实时取景");page.footer=I18n.t("MENU 返回");
         }else{
-            page.section="提示";page.title="请检查后重试";page.subtitle=notice;page.note="已有 LUT 和照片均已保留";
-            rows.add(new CameraPage.Row(previous.equals("loading")?"重试":"返回",notice,"确认"));rows.add(new CameraPage.Row("导出诊断日志","将问题记录保存到 SD 卡","导出"));page.footer=previous.equals("loading")?"● 重试   MENU 退出":"● 返回   MENU 返回";
+            page.section=I18n.t("提示");page.title=I18n.t("请检查后重试");page.subtitle=notice;page.note=I18n.t("已有 LUT 和照片均已保留");
+            rows.add(new CameraPage.Row(previous.equals("loading")?I18n.t("重试"):I18n.t("返回"),notice,I18n.t("确认")));rows.add(new CameraPage.Row(I18n.t("导出诊断日志"),I18n.t("将问题记录保存到 SD 卡"),I18n.t("导出")));page.footer=previous.equals("loading")?I18n.t("● 重试   MENU 退出"):I18n.t("● 返回   MENU 返回");
         }
         selection=UiList.clamp(selection,rows.size());page.rows=rows;page.selected=selection;page.setContentDescription(page.title);pageShown();page.invalidate();
         SupportDiagnostics.event("ui_page","mode="+mode+" selection="+selection+" rows="+rows.size());
@@ -440,33 +459,33 @@ public final class LibraryActivity extends Activity {
     private CameraPage.Home homeView(){
         CameraPage.Home view=new CameraPage.Home();
         boolean categoriesFocused=home.pane()==LibraryHome.Pane.CATEGORIES;
-        for(String g:home.groups())view.categories.add(new CameraPage.Row(g.equals(LutCategories.FAVORITES)?"★ "+g:g,"",Integer.toString(home.count(g))));
+        for(String g:home.groups())view.categories.add(new CameraPage.Row(g.equals(LutCategories.FAVORITES)?"★ "+I18n.t(g):I18n.t(g),"",Integer.toString(home.count(g))));
         view.category=home.groupIndex();view.categoryFocus=categoriesFocused;
         List<LutLibrary.Entry> shown=home.shown();
-        for(LutLibrary.Entry e:shown)view.luts.add(new CameraPage.Row((home.favorite(e.id)?"★ ":"")+e.name,home.groupOf(e)+" · "+e.size+"³",e.id.equals(selectedId)?"当前":""));
+        for(LutLibrary.Entry e:shown)view.luts.add(new CameraPage.Row((home.favorite(e.id)?"★ ":"")+e.name,I18n.t(home.groupOf(e))+" · "+e.size+"³",e.id.equals(selectedId)?I18n.t("当前"):""));
         view.selected=home.index();view.group=home.group();
         view.pill=saveModeBadge(saveMode());
-        view.status=(categoriesFocused?"选择分组":home.pane()==LibraryHome.Pane.ACTIONS?"LUT 选项":"选择 LUT")+" · 共 "+luts.size()+" 个";
+        view.status=(categoriesFocused?I18n.t("选择分组"):home.pane()==LibraryHome.Pane.ACTIONS?I18n.t("LUT 选项"):I18n.t("选择 LUT"))+" · "+I18n.f("共 %d 个",luts.size());
         LutLibrary.Entry entry=home.highlighted();
-        if(entry!=null)view.info=new CameraPage.Row((home.favorite(entry.id)?"★ ":"")+entry.name,home.groupOf(entry)+" · "+entry.source,entry.size+"³ 网格"+(entry.id.equals(selectedId)?" · 当前所选":""));
-        view.empty="还没有 LUT";view.emptyDetail="MENU → 导入 LUT";
+        if(entry!=null)view.info=new CameraPage.Row((home.favorite(entry.id)?"★ ":"")+entry.name,I18n.t(home.groupOf(entry))+" · "+I18n.parts(entry.source),I18n.f("%d³ 网格",entry.size)+(entry.id.equals(selectedId)?I18n.t(" · 当前所选"):""));
+        view.empty=I18n.t("还没有 LUT");view.emptyDetail=I18n.t("MENU → 导入 LUT");
         boolean actionsFocused=home.pane()==LibraryHome.Pane.ACTIONS;view.actionsFocus=actionsFocused;
         // Built for every highlighted LUT: the rows fade out after ← / MENU.
         if(entry!=null){
             boolean favorite=home.favorite(entry.id);
             for(int a:home.actions()){
-                if(a==LibraryHome.FAVORITE)view.actions.add(new CameraPage.Row(favorite?"取消收藏":"收藏",favorite?"移出「★ 收藏」分组":"加入「★ 收藏」分组",""));
-                else if(a==LibraryHome.DELETE)view.actions.add(new CameraPage.Row("删除此 LUT","自己导入的 LUT · 照片不受影响",""));
+                if(a==LibraryHome.FAVORITE)view.actions.add(new CameraPage.Row(favorite?I18n.t("取消收藏"):I18n.pick("收藏","Favorite"),favorite?I18n.t("移出「★ 收藏」分组"):I18n.t("加入「★ 收藏」分组"),""));
+                else if(a==LibraryHome.DELETE)view.actions.add(new CameraPage.Row(I18n.t("删除此 LUT"),I18n.t("自己导入的 LUT · 照片不受影响"),""));
             }
             view.action=home.action();
         }
-        if(luts.isEmpty()){view.hint="MENU 设置 → 导入 LUT";view.counter="";}
-        else if(categoriesFocused){view.hint="↑↓ 切换分组   →/● 进入列表   MENU 设置";view.counter=(home.groupIndex()+1)+" / "+home.groups().size();}
-        else if(actionsFocused){view.hint="↑↓ 选择   ● 确认   ←/MENU 返回列表";view.counter=(home.action()+1)+" / "+home.actions().size();}
-        else{view.hint="● 拍摄 · ← 分组 · → LUT选项 · MENU 设置";view.counter=shown.isEmpty()?"":(home.index()+1)+" / "+shown.size();}
+        if(luts.isEmpty()){view.hint=I18n.t("MENU 设置 → 导入 LUT");view.counter="";}
+        else if(categoriesFocused){view.hint=I18n.t("↑↓ 切换分组   →/● 进入列表   MENU 设置");view.counter=(home.groupIndex()+1)+" / "+home.groups().size();}
+        else if(actionsFocused){view.hint=I18n.t("↑↓ 选择   ● 确认   ←/MENU 返回列表");view.counter=(home.action()+1)+" / "+home.actions().size();}
+        else{view.hint=I18n.t("● 拍摄 · ← 分组 · → LUT选项 · MENU 设置");view.counter=shown.isEmpty()?"":(home.index()+1)+" / "+shown.size();}
         return view;
     }
-    private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "UI 预览";}}
+    private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return I18n.t("UI 预览");}}
     private void libraryPage(){mode="library";render();requestPreview();}
     private void requestPreview(){
         if(!mode.equals("library")||previews==null)return;
@@ -474,26 +493,26 @@ public final class LibraryActivity extends Activity {
         final LutLibrary.Entry entry=home.highlighted();if(entry==null||entry.id.equals(previewId))return;previewId=entry.id;final long token=previewRequests.next();
         Bitmap cached=previews.cached(entry.id);
         if(cached!=null){previews.pin(entry.id);page.showPreview(cached);return;}
-        page.previewLoading=true;page.previewMessage="效果参考";page.clearPreview();
+        page.previewLoading=true;page.previewMessage=I18n.t("效果参考");page.clearPreview();
         io.execute(new Runnable(){public void run(){
             if(!previewRequests.current(token))return;
             try{final Bitmap rendered=previews.render(entry);ui.post(new Runnable(){public void run(){
                 if(destroyed||!previewRequests.current(token)){rendered.recycle();return;}
                 if(previews.store(entry.id,rendered)){previews.pin(entry.id);page.showPreview(rendered);}
-            }});}catch(final Exception e){ui.post(new Runnable(){public void run(){if(!destroyed&&previewRequests.current(token)){page.previewLoading=false;page.previewMessage="预览不可用";page.invalidate();android.util.Log.w("LutUI","lut_preview_failed",e);}}});}
+            }});}catch(final Exception e){ui.post(new Runnable(){public void run(){if(!destroyed&&previewRequests.current(token)){page.previewLoading=false;page.previewMessage=I18n.t("预览不可用");page.invalidate();android.util.Log.w("LutUI","lut_preview_failed",e);}}});}
         }});
     }
-    private void scan(){mode="files";selection=0;runTask("正在扫描 SD 卡",new Task(){public void run()throws Exception{
+    private void scan(){mode="files";selection=0;runTask(I18n.t("正在扫描 SD 卡"),new Task(){public void run()throws Exception{
         library.verify();
         imports=LutLibrary.scanImports(Environment.getExternalStorageDirectory());
         try{library.pruneScanIndex(imports);}catch(Exception e){android.util.Log.w("LutLibrary","scan_index_prune_failed",e);}
         importResults=new ArrayList<String>();for(File f:imports)importResults.add("等待导入");importDone=false;importFocusId=null;
-    }},new Runnable(){public void run(){notice=imports.isEmpty()?"未找到文件：请将 .cube / .cub 直接放入根目录 LUTS 或 LUT 文件夹":"支持 .cube / .cub；TITLE 将作为显示名称";render();}});}
-    private void importFiles(final int index){runTask("正在校验并导入 LUT",new Task(){public void run()throws Exception{
+    }},new Runnable(){public void run(){notice=imports.isEmpty()?I18n.t("未找到文件：请将 .cube / .cub 直接放入根目录 LUTS 或 LUT 文件夹"):I18n.t("支持 .cube / .cub；TITLE 将作为显示名称");render();}});}
+    private void importFiles(final int index){runTask(I18n.t("正在校验并导入 LUT"),new Task(){public void run()throws Exception{
         int added=0,existing=0,failed=0;importFocusId=null;
         for(int i=0;i<imports.size();i++){if(index>=0&&i!=index)continue;
             final String fileName=imports.get(i).getName();final String position=(i+1)+" / "+imports.size();
-            ui.post(new Runnable(){public void run(){if(!destroyed&&busy){page.subtitle=position;page.empty=fileName;page.footer="正在导入，请勿取出 SD 卡";page.invalidate();}}});
+            ui.post(new Runnable(){public void run(){if(!destroyed&&busy){page.subtitle=position;page.empty=fileName;page.footer=I18n.t("正在导入，请勿取出 SD 卡");page.invalidate();}}});
             // Importing all skips files the scan index has seen unchanged
             // (name, length, mtime). Choosing one file always reads it in full,
             // so a replaced file that kept all three can still be imported.
@@ -506,10 +525,10 @@ public final class LibraryActivity extends Activity {
             }catch(Exception e){if(LibraryChangedException.caused(e))throw e; // the whole library reopens
                 failed++;importResults.set(i,"失败 · "+explain(e));android.util.Log.w("LutLibrary","import_failed "+imports.get(i).getName(),e);}
         }
-        luts=library.entries();notice="新增 "+added+" · 已存在 "+existing+" · 失败 "+failed;importDone=index<0;
+        luts=library.entries();notice=I18n.f("新增 %d · 已存在 %d · 失败 %d",added,existing,failed);importDone=index<0;
     }},new Runnable(){public void run(){if(index>=0&&importFocusId!=null){selectedId=importFocusId;rebuildHome(importFocusId);home.reveal(importFocusId);libraryPage();}else{rebuildHome(null);selection=0;render();}}});}
     private void finishImport(){if(importFocusId!=null)selectedId=importFocusId;rebuildHome(importFocusId);if(importFocusId!=null)home.reveal(importFocusId);libraryPage();}
-    private void gallery(){mode="gallery";selection=0;runTask("正在打开照片",new Task(){public void run()throws Exception{
+    private void gallery(){mode="gallery";selection=0;runTask(I18n.t("正在打开照片"),new Task(){public void run()throws Exception{
         // The receipts folder goes with the library on a format; reopening
         // builds a new PhotoCatalog for the card in the camera now.
         if(library==null)throw new LibraryChangedException("photos");
@@ -526,7 +545,7 @@ public final class LibraryActivity extends Activity {
         showingCaptureRecovery=true;
         if(mode.equals("loading"))mode="library";
         // One line on the notice page: the action comes first so a cut keeps it.
-        showNotice("上一张照片仍在核验","稍候会自动恢复；一直不恢复时，等存储灯熄灭后关机再开机。");return false;
+        showNotice(I18n.t("上一张照片仍在核验"),I18n.t("稍候会自动恢复；一直不恢复时，等存储灯熄灭后关机再开机。"));return false;
     }
     private void openGallery(String pairId,int offset){openGallery(pairId,offset,null);}
     /** deletePair: delete this pair once listed (confirmed in capture's history). */
@@ -537,7 +556,7 @@ public final class LibraryActivity extends Activity {
         // Capture never waits for an animation: land everything, stop the frame timer.
         page.finishMotion();
         selectedId=entry.id;home.current(entry.id);
-        runTask("正在准备 "+entry.name,new Task(){public void run()throws Exception{
+        runTask(I18n.f("正在准备 %s",entry.name),new Task(){public void run()throws Exception{
             SupportDiagnostics.event("capture_requested","lut_id="+entry.id+" grid="+entry.size);
             library.select(entry.id);
             // 常用: a list that cannot be written must not stop capture.
@@ -564,6 +583,8 @@ public final class LibraryActivity extends Activity {
                     .putExtra(UiMotion.EXTRA_ENABLED,motionEnabled())
                     // 拍摄底色 for the capture process, like 界面动效.
                     .putExtra(CaptureBaseLook.EXTRA,captureBase())
+                    // 语言 for the capture process, like 界面动效.
+                    .putExtra(I18n.EXTRA,I18n.current())
                     .putExtra("motion_probe",getIntent().getBooleanExtra("motion_probe",false))
                     .putExtra("store_test",getIntent().getStringExtra("store_test")),CAPTURE_REQUEST);
     }
@@ -573,18 +594,18 @@ public final class LibraryActivity extends Activity {
     private void restartCapture(String lutId){
         SupportDiagnostics.event("capture_restart","attempt="+(captureRestarts+1));
         int index=-1;for(int i=0;i<luts.size();i++)if(luts.get(i).id.equals(lutId))index=i;
-        if(captureRestarts++>=1||index<0){captureRestarts=0;showNotice("无法进入拍摄","请关机再开机后重试。");return;}
+        if(captureRestarts++>=1||index<0){captureRestarts=0;showNotice(I18n.t("无法进入拍摄"),I18n.t("请关机再开机后重试。"));return;}
         final LutLibrary.Entry entry=luts.get(index);
         ui.postDelayed(new Runnable(){public void run(){if(!destroyed)launchCapture(entry);}},500);
     }
     private void deleteRequest(){
         if(luts.isEmpty())return;LutLibrary.Entry entry=highlighted();
-        if(builtinIds.contains(entry.id)){showNotice("内置 LUT 不能删除",entry.name+" 是应用自带的色彩，每次打开都会自动恢复，只能删除自己导入的 LUT。");return;}
+        if(builtinIds.contains(entry.id)){showNotice(I18n.t("内置 LUT 不能删除"),I18n.f("%s 是应用自带的色彩，每次打开都会自动恢复，只能删除自己导入的 LUT。",entry.name));return;}
         deleteEntry=entry;mode="delete_confirm";selection=0;render();
     }
     private void deleteLut(){
         if(!requireReleasedCapture())return;final LutLibrary.Entry entry=deleteEntry;
-        runTask("正在删除 "+entry.name,new Task(){public void run()throws Exception{
+        runTask(I18n.f("正在删除 %s",entry.name),new Task(){public void run()throws Exception{
             SupportDiagnostics.event("lut_delete","lut_id="+entry.id);
             library.remove(entry.id);
             if(entry.id.equals(selectedId)){selectedId=defaultId;if(defaultId!=null)library.select(defaultId);}
@@ -622,16 +643,16 @@ public final class LibraryActivity extends Activity {
         if(request==CAPTURE_REQUEST&&data!=null&&data.hasExtra("startup_failure")){
             mode="library";render();requestPreview();
             String detail=data.getStringExtra("startup_failure");
-            if(data.getBooleanExtra("startup_diagnostic",false))detail+="\n\n返回后：MENU → 导出诊断日志";
+            if(data.getBooleanExtra("startup_diagnostic",false))detail+=I18n.t("\n\n返回后：MENU → 导出诊断日志");
             new android.app.AlertDialog.Builder(this).setTitle(data.getStringExtra("startup_title"))
-                .setMessage(detail).setPositiveButton("返回 LUT 库",null).show();return;
+                .setMessage(detail).setPositiveButton(I18n.t("返回 LUT 库"),null).show();return;
         }
         if(request==CAPTURE_REQUEST&&data!=null&&data.hasExtra("shot_failure")){
             android.util.Log.w("LutLibrary","capture_shot_failure_notice");
             mode="library";render();requestPreview();
-            new android.app.AlertDialog.Builder(this).setTitle("拍摄未完成")
-                .setMessage(data.getStringExtra("shot_failure")+"\n\n可以重新进入拍摄。\n若反复出现，请按 MENU → 导出诊断日志。")
-                .setPositiveButton("返回 LUT 库",null).show();return;
+            new android.app.AlertDialog.Builder(this).setTitle(I18n.t("拍摄未完成"))
+                .setMessage(data.getStringExtra("shot_failure")+I18n.t("\n\n可以重新进入拍摄。\n若反复出现，请按 MENU → 导出诊断日志。"))
+                .setPositiveButton(I18n.t("返回 LUT 库"),null).show();return;
         }
         if(request==CAPTURE_REQUEST&&result==RESULT_CANCELED){showInterruptedCapture();return;}
         if(result!=RESULT_OK||data==null)return;
@@ -643,10 +664,10 @@ public final class LibraryActivity extends Activity {
         if(mode.equals("library")){homeResult(home.key(UiKeys.OK));
         }else if(mode.equals("import")){if(selection==0)scan();else libraryPage();
         }else if(mode.equals("files")){if(selection==0){if(importDone)finishImport();else if(!imports.isEmpty())importFiles(-1);else scan();}
-            else if(importResults.get(selection-1).startsWith("失败"))showNotice("这个文件未能导入",importResults.get(selection-1));else if(!importDone)importFiles(selection-1);
+            else if(importResults.get(selection-1).startsWith("失败"))showNotice(I18n.t("这个文件未能导入"),I18n.parts(importResults.get(selection-1)));else if(!importDone)importFiles(selection-1);
         }else if(mode.equals("gallery")){if(!photos.isEmpty())openGallery(photos.get(selection).id);
         }else if(mode.equals("options")){
-            String row=page.rows.get(selection).title;
+            if(selection>=optionIds.size())return;String row=optionIds.get(selection);
             if(row.equals("导入 LUT")){mode="import";selection=0;}else if(row.equals("使用说明")){mode="help";selection=0;}
             else if(row.equals("应用内相册")){gallery();return;}else if(row.equals("退出应用")){exitToCamera();return;}
             else if(row.equals("测试连接")){openDebugHelper();return;}
@@ -655,6 +676,7 @@ public final class LibraryActivity extends Activity {
             else if(row.equals("拍摄底色")){cycleCaptureBase();return;}
             else if(row.equals("界面动效")){toggleMotion();return;}
             else if(row.equals("导出诊断日志")){exportDiagnostics();return;}
+            else if(row.equals(LibraryHome.LANGUAGE)){cycleLanguage();return;}
             render();
         }else if(mode.equals("photo_format")||mode.equals("photo_format_choice")){formatAction();
         }else if(mode.equals("delete_confirm")){if(selection==1)deleteLut();else libraryPage();
@@ -665,9 +687,9 @@ public final class LibraryActivity extends Activity {
     }
     private void exportDiagnostics(){
         final String returnMode=mode;final int returnSelection=selection;
-        runTask("正在导出诊断日志",new Task(){public void run()throws Exception{
+        runTask(I18n.t("正在导出诊断日志"),new Task(){public void run()throws Exception{
             try{diagnosticExport=SupportDiagnostics.exportReport().getName();}
-            catch(IOException error){throw new IOException("无法导出到 SD 卡，请检查写保护和剩余空间后重试。",error);}
+            catch(IOException error){throw new IOException(I18n.t("无法导出到 SD 卡，请检查写保护和剩余空间后重试。"),error);}
         }},new Runnable(){public void run(){
             mode=returnMode.equals("options")?"options":"diagnostics";
             selection=returnMode.equals("options")?returnSelection:1;render();
@@ -676,7 +698,7 @@ public final class LibraryActivity extends Activity {
     private void exitToCamera(){
         if(!requireReleasedCapture())return;
         if(exiting||busy)return;exiting=true;previewRequests.next();
-        if(page!=null){page.busy=true;page.home=null;page.title="正在返回相机";page.subtitle="正在结束应用会话";page.invalidate();}
+        if(page!=null){page.busy=true;page.home=null;page.title=I18n.t("正在返回相机");page.subtitle=I18n.t("正在结束应用会话");page.invalidate();}
         exitRequest=new SonyAppPolicy.ExitRequest(this,new SonyAppPolicy.ExitListener(){public void failed(Exception e){
             exiting=false;ui.removeCallbacks(exitTimeout);android.util.Log.e("LutUI","native_exit_failed",e);
             if(page!=null){page.busy=false;showExitFailure(explain(e));}
@@ -695,7 +717,7 @@ public final class LibraryActivity extends Activity {
     private void openDebugHelper(){
         if(!requireReleasedCapture())return;
         try{SonyAppPolicy.openDebugHelper(this);}
-        catch(RuntimeException error){android.util.Log.e("LutUI","debug_helper_start_failed",error);showExitFailure("测试连接未能打开，请检查安装状态。");}
+        catch(RuntimeException error){android.util.Log.e("LutUI","debug_helper_start_failed",error);showExitFailure(I18n.t("测试连接未能打开，请检查安装状态。"));}
     }
     @Override public void onBackPressed(){if(exiting)return;if(page==null){exitToCamera();return;}if(busy)return;if(mode.equals("library")){
             // MENU closes the LUT actions first; on the list or sidebar it opens the app settings.
@@ -728,9 +750,9 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.event("capture_interrupted","capture returned without a normal result");
         android.util.Log.w("LutLibrary","capture_interrupted_notice");
         if(page!=null&&!busy){mode="library";render();requestPreview();}
-        new android.app.AlertDialog.Builder(this).setTitle("拍摄会话意外结束")
-            .setMessage("相机未能正常完成拍摄会话。\n\n请先设为 P 模式、关闭 HDR，再重新进入。\n若仍发生，请按 MENU → 导出诊断日志。")
-            .setPositiveButton("返回 LUT 库",null).show();
+        new android.app.AlertDialog.Builder(this).setTitle(I18n.t("拍摄会话意外结束"))
+            .setMessage(I18n.t("相机未能正常完成拍摄会话。\n\n请先设为 P 模式、关闭 HDR，再重新进入。\n若仍发生，请按 MENU → 导出诊断日志。"))
+            .setPositiveButton(I18n.t("返回 LUT 库"),null).show();
     }
     @Override protected void onSaveInstanceState(Bundle state){
         state.putBoolean("capture_pending",capturePending);state.putBoolean("capture_away",captureAway);super.onSaveInstanceState(state);
@@ -738,7 +760,7 @@ public final class LibraryActivity extends Activity {
     private final Runnable recoveryRefresh=new Runnable(){public void run(){
         if(destroyed)return;
         if(captureRecoveryBlocked()){ui.postDelayed(this,3000);return;}
-        if(showingCaptureRecovery){showingCaptureRecovery=false;showNotice("保存会话已结束","已完成核验和清理，可重新进入拍摄。");}
+        if(showingCaptureRecovery){showingCaptureRecovery=false;showNotice(I18n.t("保存会话已结束"),I18n.t("已完成核验和清理，可重新进入拍摄。"));}
         SonyAppPolicy.register(LibraryActivity.this);
         if(page!=null&&!displayStarted)try{page.startDisplayTracking();displayStarted=true;}catch(Exception error){android.util.Log.w("LutLibrary","display_resume_after_recovery",error);}
     }};
@@ -752,7 +774,7 @@ if(exiting&&page!=null){page.busy=false;exiting=false;render();}exiting=false;So
         // Formatted or replaced card while this activity stayed alive, e.g.
         // 退出应用 → native format → open again (see reopenLibrary).
         if(page!=null&&!busy&&!pendingExit&&library!=null&&!capturePending&&library.cardChanged())reopenLibrary("resume",false);
-        if(page!=null)try{page.startDisplayTracking();displayStarted=true;}catch(ClassNotFoundException e){android.util.Log.i("LutLibrary","non-Sony UI preview");}catch(Exception e){showNotice("屏幕初始化失败",explain(e));}
+        if(page!=null)try{page.startDisplayTracking();displayStarted=true;}catch(ClassNotFoundException e){android.util.Log.i("LutLibrary","non-Sony UI preview");}catch(Exception e){showNotice(I18n.t("屏幕初始化失败"),explain(e));}
         if(captureMenuAt>=0&&page!=null&&!pendingExit)page.onNextDraw(new Runnable(){public void run(){
             if(captureMenuAt<0)return;
             libraryDrawn=true;

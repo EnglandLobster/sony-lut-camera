@@ -241,7 +241,7 @@ final class FocusControls {
                 area=actual;
                 refreshTarget();
                 log("focus_area_point_unapplied",value+" "+root(e));
-                throw new IOException("对焦区域已切换，对焦点未更新");
+                throw new IOException(I18n.t("对焦区域已切换，对焦点未更新"));
             }
             if(!value.equals(area))areas.remove(value);
             // A refused write can still move the camera (NEX-6: wide refused,
@@ -253,7 +253,7 @@ final class FocusControls {
                 refreshTarget();
             }
             log("focus_area_rejected",value+" "+root(e)+" areas="+areas+" now="+actual);
-            throw new IOException("相机不接受对焦区域「"+areaLabel(value)+"」，已从列表移除");
+            throw new IOException(I18n.f("相机不接受对焦区域「%s」，已从列表移除",areaLabel(value)));
         }
     }
     private static Throwable root(Throwable e){while(e.getCause()!=null)e=e.getCause();return e;}
@@ -338,7 +338,7 @@ final class FocusControls {
         try{commit(editArea,rx,ry);}
         catch(Exception e){
             log("af_point_failed","requested="+rx+","+ry+" "+root(e));
-            throw new IOException("对焦点未保存，请移动后再按 ●");
+            throw new IOException(I18n.t("对焦点未保存，请移动后再按 ●"));
         }
         editing=false;
         log("af_point","requested="+rx+","+ry+" x="+x+" y="+y+" area="+area);
@@ -351,15 +351,15 @@ final class FocusControls {
 
     static String areaLabel(String value){
         if(value==null)return "--";
-        if(value.equals("multi")||value.equals("wide"))return "广域";
-        if(value.equals("semi-multi")||value.equals("semiwide")||value.equals("zone"))return "区";
-        if(value.equals("local"))return "局部";
-        if(FocusTarget.centered(value))return "中间";
-        if(value.equals(FLEX))return "自由点";
-        if(value.equals("flex-spot-s"))return "自由点 S";
-        if(value.equals("flex-spot-m"))return "自由点 M";
-        if(value.equals("flex-spot-l"))return "自由点 L";
-        if(value.equals("expand-flex-spot")||value.equals("expanded-flex-spot"))return "扩展自由点";
+        if(value.equals("multi")||value.equals("wide"))return I18n.t("广域");
+        if(value.equals("semi-multi")||value.equals("semiwide")||value.equals("zone"))return I18n.t("区");
+        if(value.equals("local"))return I18n.t("局部");
+        if(FocusTarget.centered(value))return I18n.t("中间");
+        if(value.equals(FLEX))return I18n.t("自由点");
+        if(value.equals("flex-spot-s"))return I18n.t("自由点 S");
+        if(value.equals("flex-spot-m"))return I18n.t("自由点 M");
+        if(value.equals("flex-spot-l"))return I18n.t("自由点 L");
+        if(value.equals("expand-flex-spot")||value.equals("expanded-flex-spot"))return I18n.t("扩展自由点");
         return value;
     }
     String state(){return "area="+area+" x="+x+" y="+y+" face="+face+" point="+pointAvailable()+" face_available="+faceAvailable;}

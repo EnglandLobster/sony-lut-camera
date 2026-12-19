@@ -33,7 +33,7 @@ final class LutLibrary {
     private void changed(){snapshot=null;listing=null;}
     private Map<File,Set<String>> listing()throws IOException {
         if(listing==null){
-            File[] dirs=root.listFiles();if(dirs==null)throw new IOException("无法读取 LUT 库");
+            File[] dirs=root.listFiles();if(dirs==null)throw new IOException(I18n.t("无法读取 LUT 库"));
             Map<File,Set<String>> found=new LinkedHashMap<File,Set<String>>();
             // Children of the canonical root: no per-entry canonicalisation.
             for(File dir:dirs)if(RETIRABLE.matcher(dir.getName()).matches()){String[] names=dir.list();found.put(dir,names==null?null:new HashSet<String>(Arrays.asList(names)));}
@@ -165,7 +165,7 @@ final class LutLibrary {
             found=readIdentity(note);
             if(found!=null&&!found.id())found=addId(note,found);
         }
-        if(found==null)throw new IOException("无法初始化存储目录");
+        if(found==null)throw new IOException(I18n.t("无法初始化存储目录"));
         identity=found;
     }
     /** Gives a note from before the id line one. The id written is known
@@ -216,17 +216,17 @@ final class LutLibrary {
     void verify()throws IOException {
         Check c=check();
         if(c==Check.SAME)return;
-        if(c==Check.UNREADABLE)throw new IOException("暂时无法读取存储卡，请重试");
+        if(c==Check.UNREADABLE)throw new IOException(I18n.t("暂时无法读取存储卡，请重试"));
         throw new LibraryChangedException(c==Check.CHANGED?"FORMAT.INI changed":"library folder missing");
     }
     File root(){return root;}
-    static void ensureDirectory(File dir)throws IOException {if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("无法创建存储目录");}
+    static void ensureDirectory(File dir)throws IOException {if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException(I18n.t("无法创建存储目录"));}
     static void directoryNote(File dir,String name,String text)throws IOException {createNote(dir,name,text);}
     /** True when this call created the note with the given text. */
     static boolean createNote(File dir,String name,String text)throws IOException {
         ensureDirectory(dir);File file=new File(dir,name);if(file.exists())return false;
         // Another instance (the capture process) may create it at the same moment.
-        if(!file.createNewFile()){if(file.exists())return false;throw new IOException("无法初始化存储目录");}
+        if(!file.createNewFile()){if(file.exists())return false;throw new IOException(I18n.t("无法初始化存储目录"));}
         OutputStream out=new FileOutputStream(file);try{out.write(text.getBytes("UTF-8"));out.flush();}finally{out.close();}
         return true;
     }
@@ -239,7 +239,7 @@ final class LutLibrary {
     static boolean cubeFile(File f){String n=f.getName().toLowerCase(Locale.US);return f.isFile()&&(n.endsWith(".cube")||n.endsWith(".cub"));}
     static List<File> scanImports(File sd)throws IOException{
         File root=sd.getCanonicalFile();ensureDirectory(new File(root,"LUTS"));
-        File[] folders=root.listFiles();if(folders==null)throw new IOException("无法读取 SD 卡 LUT 文件夹");
+        File[] folders=root.listFiles();if(folders==null)throw new IOException(I18n.t("无法读取 SD 卡 LUT 文件夹"));
         Set<String> seen=new HashSet<String>();List<File> found=new ArrayList<File>();
         for(File folder:folders)if(folder.getName().equalsIgnoreCase("LUTS")||folder.getName().equalsIgnoreCase("LUT")){
             File real=folder.getCanonicalFile();
@@ -254,7 +254,7 @@ final class LutLibrary {
         // Sony FuFsys returns null for a valid, empty directory. A useful note
         // makes enumeration unambiguous; genuine IO errors still fail below.
         if(files==null){directoryNote(folder,"README.TXT","LUT Camera: copy 3D .cube / .cub files into this directory.\nSource files are preserved on import.\n");files=folder.listFiles();}
-        if(files==null)throw new IOException("无法读取 SD 卡 LUTS 文件夹");
+        if(files==null)throw new IOException(I18n.t("无法读取 SD 卡 LUTS 文件夹"));
         List<File> result=new ArrayList<File>();File base=folder.getCanonicalFile();
         for(File file:files)if(cubeFile(file)&&base.equals(file.getCanonicalFile().getParentFile()))result.add(file);
         Collections.sort(result,new Comparator<File>(){public int compare(File a,File b){return a.getName().compareToIgnoreCase(b.getName());}});
@@ -262,15 +262,15 @@ final class LutLibrary {
     }
     synchronized Imported importFile(File input,String displayName,String source,Verifier verifier)throws Exception {
         verify();
-        if(!input.isFile()||input.length()==0||input.length()>MAX_BYTES)throw new IOException("文件为空或超过 64 MB");
-        File stage=new File(root,shortId());if(!stage.mkdir())throw new IOException("无法创建 LUT 导入目录");
+        if(!input.isFile()||input.length()==0||input.length()>MAX_BYTES)throw new IOException(I18n.t("文件为空或超过 64 MB"));
+        File stage=new File(root,shortId());if(!stage.mkdir())throw new IOException(I18n.t("无法创建 LUT 导入目录"));
         boolean committed=false;
         try{
             File cube=new File(stage,"TABLE.CUB");MessageDigest digest=MessageDigest.getInstance("SHA-256");
             InputStream in=new FileInputStream(input);try{
                 OutputStream out=new FileOutputStream(cube);try{
                     byte[] buffer=new byte[262144];long total=0;int n;
-                    while((n=in.read(buffer))!=-1){total+=n;if(total>MAX_BYTES)throw new IOException("文件超过 64 MB");out.write(buffer,0,n);digest.update(buffer,0,n);}
+                    while((n=in.read(buffer))!=-1){total+=n;if(total>MAX_BYTES)throw new IOException(I18n.t("文件超过 64 MB"));out.write(buffer,0,n);digest.update(buffer,0,n);}
                     out.flush();
                 }finally{out.close();}
             }finally{in.close();}
@@ -281,11 +281,11 @@ final class LutLibrary {
                 if(displayName==null&&genericTitle(existing.name)){String better=unique(title(cube,input.getName()),input.getName(),id);if(!genericTitle(better))existing=rename(existing,better);}
                 return new Imported(existing,false);
             }
-            int size=verifier.inspect(cube,id);if(size<2||size>65)throw new IOException("不支持的 3D LUT 阶数");
+            int size=verifier.inspect(cube,id);if(size<2||size>65)throw new IOException(I18n.t("不支持的 3D LUT 阶数"));
             String name=displayName==null?unique(title(cube,input.getName()),input.getName(),id):label(displayName);
             Properties p=new Properties();p.setProperty("id",id);p.setProperty("name",name);p.setProperty("source",label(source));p.setProperty("size",Integer.toString(size));
             File pending=new File(stage,"ENTRY.TMP");writeProperties(pending,p);
-            if(!pending.renameTo(new File(stage,"ENTRY.DAT")))throw new IOException("导入未完成：无法保存 LUT");
+            if(!pending.renameTo(new File(stage,"ENTRY.DAT")))throw new IOException(I18n.t("导入未完成：无法保存 LUT"));
             committed=true;return new Imported(new Entry(id,name,label(source),size,cube),true);
         }finally{changed();if(!committed)removeStage(stage);}
     }
@@ -310,7 +310,7 @@ final class LutLibrary {
         File dir=entry.file.getParentFile(),dest=new File(dir,"NAME.DAT"),temp=new File(dir,"NAME.TMP");
         if(dest.exists())return entry;
         Properties p=new Properties();p.setProperty("name",name);
-        try{writeProperties(temp,p);if(!temp.renameTo(dest))throw new IOException("无法更新 LUT 名称");}finally{temp.delete();}
+        try{writeProperties(temp,p);if(!temp.renameTo(dest))throw new IOException(I18n.t("无法更新 LUT 名称"));}finally{temp.delete();}
         return new Entry(entry.id,name,entry.source,entry.size,entry.file);
     }
     private static String shortId(){return "L"+UUID.randomUUID().toString().replace("-","").substring(0,7).toUpperCase(Locale.US);}
@@ -327,12 +327,12 @@ final class LutLibrary {
         // A cached entry must not stand in for a card that was formatted or
         // replaced: CHOICE.TMP then failed with ENOENT (or named the old card's LUT).
         verify();
-        if(find(id)==null)throw new IOException("选择的 LUT 不存在");Choice old=choice();
+        if(find(id)==null)throw new IOException(I18n.t("选择的 LUT 不存在"));Choice old=choice();
         if(old!=null&&old.id.equals(id))return;
         File next=new File(root,old==null||old.slot==1?"LASTA.CFG":"LASTB.CFG"),temp=new File(root,"CHOICE.TMP");
         Properties p=new Properties();p.setProperty("id",id);p.setProperty("generation",Long.toString(old==null?0:old.generation+1));
-        try{writeProperties(temp,p);if(next.exists()&&!next.delete())throw new IOException("无法保存当前 LUT");
-            if(!temp.renameTo(next))throw new IOException("无法保存当前 LUT");}finally{temp.delete();}
+        try{writeProperties(temp,p);if(next.exists()&&!next.delete())throw new IOException(I18n.t("无法保存当前 LUT"));
+            if(!temp.renameTo(next))throw new IOException(I18n.t("无法保存当前 LUT"));}finally{temp.delete();}
     }
     // ---- Scan index: a persistent hint from a scanned source file to the
     // entry a full import produced for it, kept in IMPORTED.DAT in the
@@ -359,8 +359,8 @@ final class LutLibrary {
     }
     private void saveScanIndex()throws IOException {
         File target=new File(root,"IMPORTED.DAT"),temp=new File(root,"IMPORTED.TMP");
-        try{writeProperties(temp,scanIndex());if(target.exists()&&!target.delete())throw new IOException("无法保存导入索引");
-            if(!temp.renameTo(target))throw new IOException("无法保存导入索引");}finally{temp.delete();}
+        try{writeProperties(temp,scanIndex());if(target.exists()&&!target.delete())throw new IOException(I18n.t("无法保存导入索引"));
+            if(!temp.renameTo(target))throw new IOException(I18n.t("无法保存导入索引"));}finally{temp.delete();}
     }
     /** The entry a previous import of this exact source file produced, or
      * null when the index has no matching row (or the entry is gone). The
@@ -419,14 +419,14 @@ final class LutLibrary {
             changed();
             if(!root.equals(dir.getParentFile()))continue;
             File marker=new File(dir,"RETIRED.DAT"),meta=new File(dir,"ENTRY.DAT");
-            if(!marker.isFile()&&!meta.renameTo(marker))throw new IOException("无法移除旧示例 LUT");
-            File[] files=dir.listFiles();if(files==null)throw new IOException("无法清理旧示例 LUT");
-            for(File file:files)if(!file.equals(marker)&&!file.delete())throw new IOException("无法清理旧示例 LUT");
-            if(!marker.delete()||!dir.delete())throw new IOException("无法清理旧示例 LUT");
+            if(!marker.isFile()&&!meta.renameTo(marker))throw new IOException(I18n.t("无法移除旧示例 LUT"));
+            File[] files=dir.listFiles();if(files==null)throw new IOException(I18n.t("无法清理旧示例 LUT"));
+            for(File file:files)if(!file.equals(marker)&&!file.delete())throw new IOException(I18n.t("无法清理旧示例 LUT"));
+            if(!marker.delete()||!dir.delete())throw new IOException(I18n.t("无法清理旧示例 LUT"));
         }
         for(String name:new String[]{"COLOR33.CUB","IDENT33.CUB"}){
             File file=new File(builtinCache,name);
-            if(file.exists()&&!file.delete())throw new IOException("无法清理旧示例 LUT 源缓存");
+            if(file.exists()&&!file.delete())throw new IOException(I18n.t("无法清理旧示例 LUT 源缓存"));
         }
     }
     /** Removes one managed entry and its derived caches. ENTRY.DAT is renamed
@@ -434,9 +434,9 @@ final class LutLibrary {
      * LUT; purgeDeleted() retries the cleanup. Import sources are untouched. */
     synchronized void remove(String id)throws IOException {
         verify();
-        Entry entry=find(id);if(entry==null)throw new IOException("要删除的 LUT 不存在");
+        Entry entry=find(id);if(entry==null)throw new IOException(I18n.t("要删除的 LUT 不存在"));
         File dir=entry.file.getParentFile();changed();
-        if(!new File(dir,"ENTRY.DAT").renameTo(new File(dir,"DELETE.DAT")))throw new IOException("无法删除 LUT");
+        if(!new File(dir,"ENTRY.DAT").renameTo(new File(dir,"DELETE.DAT")))throw new IOException(I18n.t("无法删除 LUT"));
         clearMarked(dir,"DELETE.DAT");
     }
     /** Finishes deletes interrupted by power loss or a busy card. */
@@ -446,9 +446,9 @@ final class LutLibrary {
         for(File dir:marked){changed();if(root.equals(dir.getParentFile()))clearMarked(dir,"DELETE.DAT");}
     }
     private static void clearMarked(File dir,String markerName)throws IOException {
-        File marker=new File(dir,markerName);File[] files=dir.listFiles();if(files==null)throw new IOException("无法删除 LUT");
-        for(File file:files)if(!file.equals(marker)&&!file.delete())throw new IOException("无法删除 LUT 文件");
-        if(!marker.delete()||!dir.delete())throw new IOException("无法删除 LUT 目录");
+        File marker=new File(dir,markerName);File[] files=dir.listFiles();if(files==null)throw new IOException(I18n.t("无法删除 LUT"));
+        for(File file:files)if(!file.equals(marker)&&!file.delete())throw new IOException(I18n.t("无法删除 LUT 文件"));
+        if(!marker.delete()||!dir.delete())throw new IOException(I18n.t("无法删除 LUT 目录"));
     }
     private Entry read(File directory)throws IOException {
         directory=directory.getCanonicalFile();
@@ -460,8 +460,8 @@ final class LutLibrary {
         File meta=new File(directory,"ENTRY.DAT"),cube=new File(directory,"TABLE.CUB");
         if(!has(names,directory,"ENTRY.DAT")||!has(names,directory,"TABLE.CUB"))return null;
         Properties p=readProperties(meta);int size;
-        try{size=Integer.parseInt(p.getProperty("size","0"));}catch(NumberFormatException e){throw new IOException("LUT 索引损坏");}
-        String id=p.getProperty("id","");if(!id.matches("[0-9a-f]{64}")||size<2||size>65)throw new IOException("LUT 索引损坏");
+        try{size=Integer.parseInt(p.getProperty("size","0"));}catch(NumberFormatException e){throw new IOException(I18n.t("LUT 索引损坏"));}
+        String id=p.getProperty("id","");if(!id.matches("[0-9a-f]{64}")||size<2||size>65)throw new IOException(I18n.t("LUT 索引损坏"));
         String name=label(p.getProperty("name"));File override=new File(directory,"NAME.DAT");
         if(has(names,directory,"NAME.DAT"))try{String renamed=readProperties(override).getProperty("name");if(renamed!=null&&renamed.trim().length()>0)name=label(renamed);}catch(IOException ignored){/* keep the committed name */}
         return new Entry(id,name,label(p.getProperty("source")),size,cube);

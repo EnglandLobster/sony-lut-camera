@@ -29,7 +29,7 @@ final class PhotoDelete {
     static int[] dcf(File jpeg)throws IOException{
         File dir=jpeg.getParentFile();
         if(dir==null||!dir.getName().matches("[0-9]{3}[A-Z0-9_]{5}")||!jpeg.getName().matches("[A-Z0-9_]{4}[0-9]{4}\\.JPG"))
-            throw new IOException("照片路径无效："+jpeg.getName());
+            throw new IOException(I18n.f("照片路径无效：%s",jpeg.getName()));
         return new int[]{Integer.parseInt(dir.getName().substring(0,3)),Integer.parseInt(jpeg.getName().substring(4,8))};
     }
     /** Deletes the photo with this JPEG's DCF number (and its RAW, if any).
@@ -38,18 +38,18 @@ final class PhotoDelete {
         long begin=android.os.SystemClock.elapsedRealtime();int[] n=dcf(jpeg);File raw=raw(jpeg);
         long id=PhotoDeleteTarget.settle(new PhotoDeleteTarget.Lookup(){public List<Long> ids(int folder,int file)throws IOException{
             Cursor cursor=resolver.query(external,new String[]{"_id"},"dcf_folder_number="+folder+" AND dcf_file_number="+file,null,null);
-            if(cursor==null)throw new IOException("相机照片索引不可用");
+            if(cursor==null)throw new IOException(I18n.t("相机照片索引不可用"));
             List<Long> ids=new ArrayList<Long>();
             try{while(cursor.moveToNext())ids.add(cursor.getLong(0));}finally{cursor.close();}
             return ids;
         }},n,jpeg,raw!=null,PhotoDeleteTarget.ATTEMPTS,PhotoDeleteTarget.WAIT_MS);
         if(id<0){android.util.Log.i("LutUI","photo_delete file="+jpeg.getName()+" already_gone=true");return;}
         long queried=android.os.SystemClock.elapsedRealtime();
-        if(!((Boolean)deleteImage.invoke(null,resolver,external,id)).booleanValue())throw new IOException("相机拒绝删除 "+jpeg.getName());
+        if(!((Boolean)deleteImage.invoke(null,resolver,external,id)).booleanValue())throw new IOException(I18n.f("相机拒绝删除 %s",jpeg.getName()));
         boolean jpegGone=!jpeg.exists(),rawGone=raw==null||!raw.exists();
         android.util.Log.i("LutUI","photo_delete file="+jpeg.getName()+" id="+id+" raw="+(raw!=null)+" jpeg_gone="+jpegGone+" raw_gone="+rawGone
             +" query_ms="+(queried-begin)+" delete_ms="+(android.os.SystemClock.elapsedRealtime()-queried));
-        if(!jpegGone)throw new IOException(jpeg.getName()+" 删除后仍在卡上");
-        if(!rawGone)throw new IOException(raw.getName()+" 删除后仍在卡上");
+        if(!jpegGone)throw new IOException(I18n.f("%s 删除后仍在卡上",jpeg.getName()));
+        if(!rawGone)throw new IOException(I18n.f("%s 删除后仍在卡上",raw.getName()));
     }
 }

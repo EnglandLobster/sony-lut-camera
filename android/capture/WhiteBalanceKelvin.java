@@ -79,7 +79,7 @@ final class WhiteBalanceKelvin {
     boolean changedNative(){return dirty;}
     void confirm()throws IOException{
         if(value()>0&&value()!=committed){
-            if(!store.remember(value()))throw new IOException("无法记住色温");
+            if(!store.remember(value()))throw new IOException(I18n.t("无法记住色温"));
             committed=value();
         }
     }
@@ -118,8 +118,8 @@ final class WhiteBalanceKelvin {
     void set(int target,WhiteBalanceShift shift,WhiteBalanceShift.Value pair)throws Exception{
         Map<String,String> before=driver.readKelvin();
         observe(before);
-        if(original<=0)throw new IOException("无法读取相机原生色温");
-        if(!MODE.equals(before.get(WhiteBalanceShift.WB)))throw new IOException("相机未进入色温模式");
+        if(original<=0)throw new IOException(I18n.t("无法读取相机原生色温"));
+        if(!MODE.equals(before.get(WhiteBalanceShift.WB)))throw new IOException(I18n.t("相机未进入色温模式"));
         int kelvin=range.contains(target)?target:original;
         if(actual!=kelvin||pair!=null&&!pair.equals(shift.value()))write(kelvin,before,shift,pair,"adjust");
         wanted=kelvin;
@@ -140,15 +140,15 @@ final class WhiteBalanceKelvin {
             desired=new LinkedHashMap<String,String>(before);
             desired.putAll(requested);
         }
-        if(!store.save(token(original),token(actual),requested))throw new IOException("无法保存原生色温");
+        if(!store.save(token(original),token(actual),requested))throw new IOException(I18n.t("无法保存原生色温"));
         dirty=true;
         Map<String,String> after=driver.setWhiteBalanceKelvin(target,desired);
         actual=number(after.get(KEY));
         boolean matched=target==actual&&MODE.equals(after.get(WhiteBalanceShift.WB))&&sameShift(desired,after);
         if(pair!=null)shift.kelvinShiftApplied(after,matched?pair:null);
-        if(!store.save(token(original),token(actual),null))throw new IOException("无法保存色温读回值");
+        if(!store.save(token(original),token(actual),null))throw new IOException(I18n.t("无法保存色温读回值"));
         log("wb_kelvin_"+operation,"target="+target+" actual="+actual+" shift="+after.get(WhiteBalanceShift.LB)+"/"+after.get(WhiteBalanceShift.CC)+" matched="+matched);
-        if(!matched)throw new IOException("色温或白平衡偏移读回不一致");
+        if(!matched)throw new IOException(I18n.t("色温或白平衡偏移读回不一致"));
     }
     static boolean sameShift(Map<String,String> before,Map<String,String> after){
         String ab=before.get(WhiteBalanceShift.LB),gm=before.get(WhiteBalanceShift.CC);
@@ -194,8 +194,8 @@ final class WhiteBalanceKelvin {
             log("wb_kelvin_close","preset="+now.get(WhiteBalanceShift.WB)+" native="+original+" actual="+finalKelvin
                 +" shift="+now.get(WhiteBalanceShift.LB)+"/"+now.get(WhiteBalanceShift.CC));
             if(MODE.equals(now.get(WhiteBalanceShift.WB))&&finalKelvin!=original)
-                throw new IOException("原生色温读回不一致");
+                throw new IOException(I18n.t("原生色温读回不一致"));
         }
-        if(original>0&&(dirty||pending!=null)&&!store.save(null,null,null))throw new IOException("无法清除色温恢复记录");
+        if(original>0&&(dirty||pending!=null)&&!store.save(null,null,null))throw new IOException(I18n.t("无法清除色温恢复记录"));
     }
 }

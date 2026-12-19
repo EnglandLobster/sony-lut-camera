@@ -28,19 +28,19 @@ final class PhotoCatalog {
         // Sony FuFsys reports an empty directory as an enumeration error.
         LutLibrary.directoryNote(root,"FORMAT.INI","format=1\ncontent=LUT Camera photo-pair receipts; photographs remain in DCIM\n");
     }
-    private File photo(String path)throws IOException {File f=new File(path).getCanonicalFile();if(!f.getPath().startsWith(dcim.getPath()+File.separator)||!PHOTO.matcher(f.getName()).matches())throw new IOException("照片路径无效");return f;}
+    private File photo(String path)throws IOException {File f=new File(path).getCanonicalFile();if(!f.getPath().startsWith(dcim.getPath()+File.separator)||!PHOTO.matcher(f.getName()).matches())throw new IOException(I18n.t("照片路径无效"));return f;}
     synchronized Pair save(File original,File graded,String lut,int grid,long displayMs,long readyMs)throws IOException {
         return save(original,graded,lut,grid,displayMs,readyMs,System.currentTimeMillis());
     }
     synchronized Pair save(File original,File graded,String lut,int grid,long displayMs,long readyMs,long capturedAt)throws IOException {
         graded=photo(graded.getPath());
-        if(original!=null){original=photo(original.getPath());if(original.equals(graded))throw new IOException("原片与成片必须独立保存");}
+        if(original!=null){original=photo(original.getPath());if(original.equals(graded))throw new IOException(I18n.t("原片与成片必须独立保存"));}
         long time=capturedAt;String id="P"+UUID.randomUUID().toString().replace("-","").substring(0,7).toUpperCase(Locale.US);
         Properties p=new Properties();if(original!=null)p.setProperty("original",original.getPath());p.setProperty("graded",graded.getPath());p.setProperty("lut",lut);
         p.setProperty("grid",Integer.toString(grid));p.setProperty("time",Long.toString(time));p.setProperty("display",Long.toString(displayMs));p.setProperty("ready",Long.toString(readyMs));
         File temp=new File(root,id+".TMP"),dest=new File(root,id+".JSN");
-        if(temp.exists()||dest.exists())throw new IOException("照片记录文件重名，请重试");
-        try{LutLibrary.writeProperties(temp,p);if(!temp.renameTo(dest))throw new IOException("照片记录保存失败");}finally{temp.delete();}
+        if(temp.exists()||dest.exists())throw new IOException(I18n.t("照片记录文件重名，请重试"));
+        try{LutLibrary.writeProperties(temp,p);if(!temp.renameTo(dest))throw new IOException(I18n.t("照片记录保存失败"));}finally{temp.delete();}
         Pair pair=new Pair(id+".JSN",lut,grid,time,displayMs,readyMs,original,graded);
         // The receipt is saved; a failed journal line only costs one parse.
         try{appendJournal(pair);}catch(IOException e){}
@@ -86,7 +86,7 @@ final class PhotoCatalog {
      * receipts so opening the gallery reads one file instead of one per photo
      * (about 45 ms each on the A6300). Missing, stale or corrupt: rebuilt. */
     synchronized List<Pair> list()throws IOException {pruned=0;long t0=System.currentTimeMillis();
-        File[] files=root.listFiles();if(files==null)throw new IOException("无法读取照片记录");
+        File[] files=root.listFiles();if(files==null)throw new IOException(I18n.t("无法读取照片记录"));
         long t1=System.currentTimeMillis();
         Map<String,Pair> cached=new HashMap<String,Pair>();
         boolean upgradeCache=readCache(cached);
@@ -123,7 +123,7 @@ final class PhotoCatalog {
         try{return new Pair(file.getName(),p.getProperty("lut","LUT"),Integer.parseInt(p.getProperty("grid")),Long.parseLong(p.getProperty("time")),
             Long.parseLong(p.getProperty("display")),Long.parseLong(p.getProperty("ready")),
             p.getProperty("original")==null?null:photo(p.getProperty("original")),photo(p.getProperty("graded")));}
-        catch(RuntimeException e){throw new IOException("照片记录损坏："+file.getName());}
+        catch(RuntimeException e){throw new IOException(I18n.f("照片记录损坏：%s",file.getName()));}
     }
     /** One directory listing per DCF folder instead of a stat per photo. A
      * folder that cannot be listed (FuFsys also reports an empty directory as
@@ -183,7 +183,7 @@ final class PhotoCatalog {
      * re-resolving every path component. */
     private File cachedPhoto(String path)throws IOException {
         File f=new File(path);
-        if(!path.startsWith(dcim.getPath()+File.separator)||path.contains("/../")||!PHOTO.matcher(f.getName()).matches())throw new IOException("照片路径无效");
+        if(!path.startsWith(dcim.getPath()+File.separator)||path.contains("/../")||!PHOTO.matcher(f.getName()).matches())throw new IOException(I18n.t("照片路径无效"));
         return f;
     }
     private void writeCache(Map<String,Pair> pairs)throws IOException {
@@ -213,7 +213,7 @@ final class PhotoCatalog {
     }
     /** Drops one receipt after its photos were deleted. */
     synchronized void remove(Pair pair)throws IOException {
-        if(!RECEIPT.matcher(pair.id).matches())throw new IOException("照片记录无效");
-        File f=new File(root,pair.id);if(f.exists()&&!f.delete())throw new IOException("照片记录删除失败");
+        if(!RECEIPT.matcher(pair.id).matches())throw new IOException(I18n.t("照片记录无效"));
+        File f=new File(root,pair.id);if(f.exists()&&!f.delete())throw new IOException(I18n.t("照片记录删除失败"));
     }
 }

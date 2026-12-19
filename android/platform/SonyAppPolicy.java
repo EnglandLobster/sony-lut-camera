@@ -33,11 +33,11 @@ final class SonyAppPolicy {
                 PackageManager pm=activity.getPackageManager();
                 int helperVersion;
                 try{helperVersion=pm.getPackageInfo(HELPER,0).versionCode;}catch(PackageManager.NameNotFoundException absent){
-                    if(checkSuccess!=null)throw new IllegalStateException("测试连接未安装");complete(true,null);return;
+                    if(checkSuccess!=null)throw new IllegalStateException(I18n.t("测试连接未安装"));complete(true,null);return;
                 }
                 if(pm.checkSignatures(activity.getPackageName(),HELPER)!=PackageManager.SIGNATURE_MATCH)
-                    throw new SecurityException("调试连接应用签名不匹配，未执行退出");
-                if(helperVersion<5)throw new IllegalStateException("请先更新测试连接到 0.5，再退出应用");
+                    throw new SecurityException(I18n.t("调试连接应用签名不匹配，未执行退出"));
+                if(helperVersion<5)throw new IllegalStateException(I18n.t("请先更新测试连接到 0.5，再退出应用"));
                 sendToHelper(true);
             }catch(Exception e){complete(false,e);}
         }
@@ -48,7 +48,7 @@ final class SonyAppPolicy {
                 Intent prepare=new Intent("io.github.englandlobster.sonydevconnect.PREPARE_CAMERA_EXIT");
                 prepare.setComponent(new ComponentName(HELPER,HELPER+".PrepareExitService"));
                 prepare.putExtra("check_only",checkOnly);
-                if(pm.resolveService(prepare,0)==null)throw new IllegalStateException("无法访问测试连接退出服务");
+                if(pm.resolveService(prepare,0)==null)throw new IllegalStateException(I18n.t("无法访问测试连接退出服务"));
                 ResultReceiver localReceiver=new ResultReceiver(new Handler()){
                     @Override protected void onReceiveResult(int code,Bundle data){
                         if(!gate.current(token))return;
@@ -59,7 +59,7 @@ final class SonyAppPolicy {
                             if(checkSuccess!=null){if(gate.accept(token))checkSuccess.run();return;}
                             sendToHelper(false);return;
                         }
-                        complete(code==Activity.RESULT_OK,code==Activity.RESULT_OK?null:new IllegalStateException("调试连接清理未完成，已停止退出"));
+                        complete(code==Activity.RESULT_OK,code==Activity.RESULT_OK?null:new IllegalStateException(I18n.t("调试连接清理未完成，已停止退出")));
                     }
                 };
                 // Old Sony Parcel records the runtime class name. Shipping the
@@ -78,13 +78,13 @@ final class SonyAppPolicy {
                         check.writeBundle(envelope);check.setDataPosition(0);
                         ResultReceiver decoded=check.readBundle(ResultReceiver.class.getClassLoader()).getParcelable("result");
                         if(decoded==null||decoded.getClass()!=ResultReceiver.class)
-                            throw new IllegalStateException("退出回执不是系统 Parcelable 类型");
+                            throw new IllegalStateException(I18n.t("退出回执不是系统 Parcelable 类型"));
                         prepare.putExtra("result",decoded);
                         android.util.Log.i("LutUI","native_exit_receiver platform_bundle_roundtrip=true");
                     }finally{check.recycle();}
                 }finally{parcel.recycle();}
                 android.util.Log.i("LutUI",checkOnly?"native_exit_check_ipc":"native_exit_prepare_debug_link");
-                if(activity.startService(prepare)==null)throw new IllegalStateException("无法启动调试连接清理");
+                if(activity.startService(prepare)==null)throw new IllegalStateException(I18n.t("无法启动调试连接清理"));
             }catch(Exception e){complete(false,e);}
         }
         private void complete(boolean ready,Exception error){
@@ -98,7 +98,7 @@ final class SonyAppPolicy {
         catch(RuntimeException e){return false;}
     }
     static void openDebugHelper(Activity activity){
-        if(!hasDebugHelper(activity))throw new IllegalStateException("测试连接不可用");
+        if(!hasDebugHelper(activity))throw new IllegalStateException(I18n.t("测试连接不可用"));
         activity.startActivity(new Intent().setComponent(new ComponentName(HELPER,HELPER+".ConnectActivity")));
     }
     /** Call only from the idle library after capture ownership has been released. */

@@ -9,13 +9,13 @@ final class CaptureSettingsNotice {
         if(changed(before,after,"storage-fmt")&&"jpeg".equals(after.get("storage-fmt")))
             add(changes,("rawjpeg".equals(before.get("storage-fmt"))?"RAW+JPEG":"RAW")+" → JPEG");
         if(changed(before,after,"drive-mode")&&"single".equals(after.get("drive-mode")))
-            add(changes,("burst".equals(before.get("drive-mode"))?"连拍":"包围曝光")+" → 单张");
-        if(changed(before,after,"picture-size"))add(changes,"尺寸 → "+after.get("picture-size"));
-        if(changed(before,after,"scene-mode")&&"program-auto".equals(after.get("scene-mode")))add(changes,"曝光 → P 自动");
+            add(changes,I18n.f("%s → 单张","burst".equals(before.get("drive-mode"))?I18n.t("连拍"):I18n.t("包围曝光")));
+        if(changed(before,after,"picture-size"))add(changes,I18n.f("尺寸 → %s",after.get("picture-size")));
+        if(changed(before,after,"scene-mode")&&"program-auto".equals(after.get("scene-mode")))add(changes,I18n.t("曝光 → P 自动"));
         if(quality!=null&&quality.owned&&"applied".equals(quality.status)
                 &&quality.actual.equals(after.get(CaptureJpegQuality.KEY)))
-            add(changes,"画质 → "+CaptureJpegQuality.label(quality.actual));
-        return changes.length()==0?"":"已自动调整："+changes;
+            add(changes,I18n.f("画质 → %s",CaptureJpegQuality.label(quality.actual)));
+        return changes.length()==0?"":I18n.f("已自动调整：%s",changes);
     }
     private static boolean changed(Map<String,String> before,Map<String,String> after,String key){
         return before.get(key)!=null&&after.get(key)!=null&&!before.get(key).equals(after.get(key));

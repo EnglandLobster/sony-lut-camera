@@ -27,7 +27,7 @@ final class LutCollections {
     synchronized boolean favorite(String id){return favoriteList().contains(id);}
     /** Returns the new state. Newest favourite first. */
     synchronized boolean toggleFavorite(String id)throws IOException {
-        if(!valid(id))throw new IOException("LUT 无效");
+        if(!valid(id))throw new IOException(I18n.t("LUT 无效"));
         List<String> next=new ArrayList<String>(favoriteList());boolean now;
         if(next.remove(id))now=false;else{next.add(0,id);now=true;while(next.size()>FAVORITE_LIMIT)next.remove(next.size()-1);}
         save("FAVS",next);favorites=next;return now;
@@ -73,9 +73,9 @@ final class LutCollections {
         StringBuilder value=new StringBuilder();for(String id:ids){if(value.length()>0)value.append(',');value.append(id);}
         Properties p=new Properties();p.setProperty(FORMAT,"1");p.setProperty(KEY,value.toString());
         try{LutLibrary.writeProperties(temp,p);}catch(IOException e){temp.delete();throw e;}
-        if(target.exists()&&!target.delete()){temp.delete();throw new IOException("无法保存 LUT 列表");}
+        if(target.exists()&&!target.delete()){temp.delete();throw new IOException(I18n.t("无法保存 LUT 列表"));}
         // From here the complete .TMP is the only copy: keep it if the rename
         // fails, so load() still finds the list.
-        if(!temp.renameTo(target))throw new IOException("无法保存 LUT 列表");
+        if(!temp.renameTo(target))throw new IOException(I18n.t("无法保存 LUT 列表"));
     }
 }
