@@ -6,8 +6,8 @@ import java.util.zip.Inflater;
 /** ＋RAW Lightroom look: .cube → Adobe RGB table → base 85 text → XMP.
  * Decodes the text again with its own reader and checks the bytes, the MD5
  * name, the identity diffs, 33³ → 32³ sampling, escaping and the card files.
- * Java 7, no Android types. Pass a directory to also keep the XMP written
- * for an external check (scripts in the session scratchpad). */
+ * Java 7, no Android types. Pass a directory to keep the XMP files written,
+ * e.g. to open them in Lightroom. */
 public final class LightroomLookTest {
     private static void require(boolean value,String why){if(!value)throw new AssertionError(why);}
     private static final String ALPHABET="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?`'|()[]{}@%$#";
