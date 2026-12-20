@@ -7,4 +7,6 @@ final class ProductFiles {
     static File library(){return new File(root(),"LIBRARY");}
     static File photos(){return new File(root(),"PHOTOS");}
     static File builtins(){return new File(root(),"BUILTIN");}
+    /** 语言 / Language on this card; missing on a new card, so it asks again. */
+    static File language(){return new File(root(),I18n.CARD_FILE);}
 }
