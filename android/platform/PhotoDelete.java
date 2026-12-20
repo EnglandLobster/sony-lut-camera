@@ -49,6 +49,8 @@ final class PhotoDelete {
         boolean jpegGone=!jpeg.exists(),rawGone=raw==null||!raw.exists();
         android.util.Log.i("LutUI","photo_delete file="+jpeg.getName()+" id="+id+" raw="+(raw!=null)+" jpeg_gone="+jpegGone+" raw_gone="+rawGone
             +" query_ms="+(queried-begin)+" delete_ms="+(android.os.SystemClock.elapsedRealtime()-queried));
+        // ＋RAW: the Lightroom sidecar goes with its photo (not in Sony's index).
+        File sidecar=LightroomLook.sidecarOf(jpeg);if(jpegGone&&sidecar.isFile()&&!sidecar.delete())android.util.Log.w("LutUI","photo_delete sidecar_kept="+sidecar.getName());
         if(!jpegGone)throw new IOException(I18n.f("%s 删除后仍在卡上",jpeg.getName()));
         if(!rawGone)throw new IOException(I18n.f("%s 删除后仍在卡上",raw.getName()));
     }

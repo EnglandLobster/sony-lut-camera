@@ -223,6 +223,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * RAW and the single graded store writes it beside the JPEG, like the
      * camera's RAW+JPEG. Verified on ILCE-6300 2.01; the ARW is not read back. */
     private boolean saveRaw;
+    /** ＋RAW: the LUT as a Lightroom look, made once per LUT off the capture
+     * threads (LightroomLook); each confirmed store copies it beside the RAW
+     * as DSCnnnnn.XMP. Null when the session saves no RAW. */
+    private java.util.concurrent.ExecutorService lookWriter;private java.util.concurrent.Future<File> lookTemplate;
     /** Owner decision 2026-11-22: on bodies with Sony's named store receipt, a
      * graded-only/＋RAW shot is released for the next capture once storeImage
      * returns; the camera writes the card in the background. The receipt still
@@ -701,6 +705,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }else lutCache=Native.prepareDeviceLut(lut.getPath(),4);
             event("lut_load",Native.deviceLutLoadInfo(lutCache)+" source_and_load_ms="+(SystemClock.elapsedRealtime()-loadStart));
             event("lut_prepared","file="+lut);
+            if(productUi()&&rawPaired())prepareLightroomLook(selectedLut);
         }
         prepared=true;ui.post(new Runnable(){public void run(){open();}});
     }catch(Throwable e){failure("prepare",e);}
@@ -2389,13 +2394,40 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         writeReceipt(originalFile,gradedFile,selectedLut,Math.max(0,displayedAt-pressAt),Math.max(0,nextReadyAt-pressAt));
     }
     private void writeReceipt(final File original,final File graded,final LutLibrary.Entry lut,final long display,final long ready){
+        if(rawPaired())writeLightroomSidecar(graded);
         pendingReceipts++;
         work.post(new Runnable(){public void run(){try{
             final PhotoCatalog.Pair pair=new PhotoCatalog(ProductFiles.photos(),sd).save(original,graded,lut.name,lut.size,display,ready,ReviewLoader.capturedAt(original!=null?original:graded));
             event("pair_catalogued","original="+original+" graded="+graded);
             ui.post(new Runnable(){public void run(){shotCatalogued(pair);}});
         }catch(final IOException e){event("catalog_failed",e.toString());ui.post(new Runnable(){public void run(){lastShotFile=null;if(!destroyed&&productHud!=null){productHud.detail=I18n.t("照片已保存在 DCIM；回看记录保存失败");productHud.update();}}});}
-        finally{ui.post(new Runnable(){public void run(){pendingReceipts--;maybeOpenGallery();if(stopAfterStore||exitAfterWrites)finishAfterWrites();exitProductProcess();}});}}});
+        finally{ui.post(new Runnable(){public void run(){receiptDone();}});}}});
+    }
+    private void receiptDone(){pendingReceipts--;maybeOpenGallery();if(stopAfterStore||exitAfterWrites)finishAfterWrites();exitProductProcess();}
+    /** Starts making the LUT's Lightroom look on a low-priority thread: parsing a
+     * 33³ cube takes a moment, and it must not hold the capture or work threads. */
+    private void prepareLightroomLook(final LutLibrary.Entry lut){
+        lookWriter=java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory(){public Thread newThread(Runnable r){
+            Thread t=new Thread(r,"lightroom-look");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;}});
+        lookTemplate=lookWriter.submit(new java.util.concurrent.Callable<File>(){public File call()throws Exception{
+            long begin=SystemClock.elapsedRealtime();
+            try{File cached=LightroomLook.prepare(ProductFiles.looks(),lut.file,lut.id,lut.name);
+                event("lightroom_look_ready","file="+cached.getName()+" ms="+(SystemClock.elapsedRealtime()-begin));return cached;}
+            catch(Throwable e){event("lightroom_look_failed",e.toString());throw e instanceof Exception?(Exception)e:new Exception(e);}
+        }});
+    }
+    /** Copies the look beside the confirmed photo as its .XMP (Lightroom pairs
+     * it with the same-numbered ARW). Counted like a receipt, so leaving waits
+     * for it; a failure costs only the sidecar, never the photo. */
+    private void writeLightroomSidecar(final File graded){
+        if(lookWriter==null||lookTemplate==null)return;
+        pendingReceipts++;
+        try{lookWriter.execute(new Runnable(){public void run(){
+            try{File cached=lookTemplate.get();boolean placed=LightroomLook.place(cached,graded);
+                event("lightroom_sidecar","photo="+graded.getName()+" placed="+placed);}
+            catch(Throwable e){event("lightroom_sidecar_failed","photo="+graded.getName()+" "+e);}
+            finally{ui.post(new Runnable(){public void run(){receiptDone();}});}
+        }});}catch(RuntimeException e){event("lightroom_sidecar_failed","photo="+graded.getName()+" "+e);pendingReceipts--;}
     }
     /** Set once a session in this process has released the camera and every receipt. */
     private static volatile boolean priorSessionReleased;
