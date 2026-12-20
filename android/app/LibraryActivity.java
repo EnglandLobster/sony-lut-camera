@@ -402,7 +402,7 @@ public final class LibraryActivity extends Activity {
                 if(item.equals(LibraryHome.LANGUAGE))rows.add(new CameraPage.Row(I18n.settingTitle(),I18n.settingDetail(),I18n.settingValue()));
                 else if(item.equals("导入 LUT"))rows.add(new CameraPage.Row(title,I18n.t("从 SD 卡 LUTS 文件夹加入色彩"),I18n.t("打开")));
                 else if(item.equals("应用内相册"))rows.add(new CameraPage.Row(title,I18n.t("本应用拍摄的照片 · 也可按 PLAY 键"),I18n.t("打开")));
-                else if(item.equals("保存方式"))rows.add(new CameraPage.Row(title,saveOriginal()?I18n.t("另存一张未调色的 JPEG 原片"):saveRaw()?I18n.t("另存相机 RAW（同编号 ARW），用电脑软件后期"):I18n.t("只存 LUT 成片，出片最快、最省空间"),saveModeBadge(saveMode())));
+                else if(item.equals("保存方式"))rows.add(new CameraPage.Row(title,saveOriginal()?I18n.t("另存一张未调色的 JPEG 原片"):saveRaw()?I18n.t("另存 RAW（同编号 ARW），附 Lightroom 用的 LUT"):I18n.t("只存 LUT 成片，出片最快、最省空间"),saveModeBadge(saveMode())));
                 else if(item.equals(PHOTO_FORMAT))rows.add(new CameraPage.Row(title,I18n.t("画幅比例、照片像素和 JPEG 画质"),I18n.t("打开")));
                 else if(item.equals("拍摄底色"))rows.add(new CameraPage.Row(title,CaptureBaseLook.modeDetail(captureBase()),CaptureBaseLook.modeLabel(captureBase())));
                 else if(item.equals("界面动效"))rows.add(new CameraPage.Row(title,motionEnabled()?I18n.t("焦点滑动、右栏展开和页面过渡"):I18n.t("所有画面立即切换，不播放过渡"),motionEnabled()?I18n.t("开"):I18n.t("关")));
@@ -439,7 +439,7 @@ public final class LibraryActivity extends Activity {
             rows.add(new CameraPage.Row(I18n.t("使用普通照片 LUT"),I18n.t("输入是索尼显影后的 8 位图像；Log LUT 需先适配"),I18n.t("输入")));
             rows.add(new CameraPage.Row(I18n.t("自动曝光与亮度"),I18n.t("取景时按 ↓ 调曝光补偿；M 档需使用自动 ISO"),I18n.t("拍摄")));
             rows.add(saveOriginal()?new CameraPage.Row(I18n.t("一次快门，两张 JPEG"),I18n.t("原片和 LUT 成片都保存在 DCIM"),I18n.t("保存"))
-                :saveRaw()?new CameraPage.Row(I18n.t("一次快门，LUT 成片 + RAW"),I18n.t("RAW 是同编号的 ARW，不带 LUT 色彩"),I18n.t("保存"))
+                :saveRaw()?new CameraPage.Row(I18n.t("一次快门，LUT 成片 + RAW"),I18n.t("RAW 旁附 XMP，Lightroom 打开 RAW 即带此 LUT"),I18n.t("保存"))
                 :new CameraPage.Row(I18n.t("一次快门，一张 LUT 成片"),I18n.t("需要原片或 RAW：MENU → 保存方式"),I18n.t("保存")));
             rows.add(CaptureBaseLook.MODE_FOLLOW.equals(captureBase())?new CameraPage.Row(I18n.t("拍摄底色：跟随相机"),I18n.t("相机的创意风格、照片效果会叠加在成片里"),I18n.t("底色"))
                 :new CameraPage.Row(I18n.t("拍摄底色：标准"),I18n.t("拍摄时临时用标准风格、关照片效果，退出恢复；PP 需在相机里关闭"),I18n.t("底色")));
