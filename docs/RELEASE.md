@@ -1,3 +1,15 @@
+# v0.12.3-beta.11 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.11/SonyLutCamera-v0.12.3-beta.11.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [安装教程](USER_GUIDE.md)
+
+版本代码 154。最新正式版为 v0.12.2。
+
+修复相机开启「多帧降噪」时进入拍摄报错「未能开始拍摄」的问题：拍摄期间自动临时关闭多帧降噪，退出后自动恢复。
+
+机主已在 A7R II 实测修复分支 `5460f99` 并批准发布。
+
+## 历史发行记录
+
 # v0.12.3-beta.10 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.10/SonyLutCamera-v0.12.3-beta.10.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.10) · [安装教程](USER_GUIDE.md)
@@ -5,8 +17,6 @@
 版本代码 153。最新正式版为 v0.12.2。
 
 优化拍摄时的日志写入，减少慢速存储卡带来的出图等待。
-
-## 历史发行记录
 
 # v0.12.3-beta.9 测试包
 
