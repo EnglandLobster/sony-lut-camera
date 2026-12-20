@@ -14,7 +14,7 @@
 
 **[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.3-beta.10](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.10) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.10/SonyLutCamera-v0.12.3-beta.10.apk)。优化拍摄时的日志写入，减少慢速存储卡带来的出图等待。
+测试版 [v0.12.3-beta.11](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.11/SonyLutCamera-v0.12.3-beta.11.apk)。修复相机开启「多帧降噪」时进入拍摄报错「未能开始拍摄」的问题：拍摄期间自动临时关闭多帧降噪，退出后自动恢复。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -130,6 +130,10 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3-beta.11**（预发行测试版）
+
+- 修复相机开启「多帧降噪」时进入拍摄报错「未能开始拍摄」的问题：拍摄期间自动临时关闭多帧降噪，退出后自动恢复。
 
 **v0.12.3-beta.10**（预发行测试版）
 

@@ -1,6 +1,6 @@
 # Current status
 
-Current prerelease **v0.12.3-beta.10 / code153** batches routine capture diagnostics after each shot and retains synchronous checkpoints before grading, storage and queued preview shutdown. The beta.9 platform restrictions remain in effect. Physical-camera validation is pending. See [release details](RELEASE.md).
+Current prerelease **v0.12.3-beta.11 / code154** turns Multi Frame NR off for the capture session and restores it on exit, so bodies with Multi Frame NR enabled (ILCE-7M2 4.01 field report) no longer fail to start capture. Includes the beta.10 diagnostic batching and the beta.9 platform restrictions. The fix branch `7718777` was verified on the owner's A7R II. See [release details](RELEASE.md).
 
 Current stable release: **v0.12.2 / code143**. Promotes the v0.12.1-beta.3 code base, including the three-column LUT library, faster imports, capture controls, Standard capture base, power zoom and playback magnification, card recovery and JPEG tier fallback. The experimental PF 1.x shutter changes from beta.4–beta.6 were reverted. NEX-5R/5T/6 capture compatibility remains open for contributors with physical cameras. The A6300 accepted the upgrade and reports 0.12.2/code143. See [release details](RELEASE.md).
 
