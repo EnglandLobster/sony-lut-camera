@@ -16,7 +16,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 
 **[⬇ Download v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [Install guide (Chinese)](docs/USER_GUIDE.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-Beta [v0.12.3-beta.10](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.10) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.10/SonyLutCamera-v0.12.3-beta.10.apk). Lighter logging while shooting, so slow memory cards add less wait before the photo appears.
+Beta [v0.12.3-beta.11](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.11/SonyLutCamera-v0.12.3-beta.11.apk). Fixes "Could not start shooting" when the camera has Multi Frame NR on: the app turns Multi Frame NR off while shooting and restores it when you leave.
 
 <img src="docs/images/lut-library-en.png" alt="The LUT library home screen of LUT Camera in English" width="640">
 
@@ -137,6 +137,10 @@ If something goes wrong, choose **MENU → Export Diagnostics** in the app. The 
 The log contains no photos or LUT contents and is never uploaded automatically. See the [diagnostics notes](docs/DIAGNOSTICS.md) (Chinese).
 
 ## What's new
+
+**v0.12.3-beta.11** (pre-release)
+
+- Fixes "Could not start shooting" when the camera has Multi Frame NR on: the app turns Multi Frame NR off while shooting and restores it when you leave.
 
 **v0.12.3-beta.10** (pre-release)
 

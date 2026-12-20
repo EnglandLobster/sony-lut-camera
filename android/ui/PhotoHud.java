@@ -648,6 +648,8 @@ final class PhotoHud extends View {
                         if(paragraph.length()==0){line++;continue;}
                         while(paragraph.length()>0&&line<6){
                             int count=p.breakText(paragraph,true,w-56,null);if(count<1)break;
+                            // English wraps at a space; Chinese keeps breaking anywhere, as before.
+                            if(I18n.english()&&count<paragraph.length()&&paragraph.charAt(count)!=' '){int space=paragraph.lastIndexOf(' ',count-1);if(space>0)count=space+1;}
                             text(c,paragraph.substring(0,count),28,244+line*28,19,CameraPage.TEXT);
                             paragraph=paragraph.substring(count);line++;
                         }

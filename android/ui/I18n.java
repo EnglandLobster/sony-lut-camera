@@ -604,6 +604,10 @@ final class I18n {
         "曝光 → P 自动","Exposure → P",
         "画质 → %s","Quality → %s",
         // CaptureStartupError
+        "相机的「多帧降噪」仍开着，应用自动关闭未成功；LUT 拍摄每次快门只能拍一张。","Multi Frame NR is still on and the app could not turn it off. LUT shooting takes one frame per press.",
+        "相机拒绝了单张拍摄序列。相机当前设置可能让一次快门拍多张，LUT 拍摄只能用单张。","The camera refused single-frame capture. A setting may take several frames per press; LUT shooting needs one.",
+        "相机未接受单张拍摄","Camera refused single-frame capture",
+        "请按 MENU 返回，在相机菜单关闭 ISO 里的多帧降噪、\n连拍／包围／HDR 后重新进入。若仍失败，请导出诊断日志。","Press MENU, turn off Multi Frame NR (ISO menu),\ncontinuous, bracketing and HDR, then enter again. If it still fails, export diagnostics.",
         "取景界面连接中断","Live view connection lost",
         "相机启动后取景界面已被销毁。","The live view surface closed after the camera started.",
         "请按 MENU 返回 LUT 库后重新进入。\n若仍发生，请提供诊断文件。","Press MENU to return to the LUT library and enter again.\nIf it persists, send the diagnostics file.",

@@ -89,6 +89,10 @@ public final class UiLanguageShots {
         CaptureStartupError error=CaptureStartupError.from(new RuntimeException("Picture size not supported: setPictureSize"));
         h=new PhotoHud(context);h.motion(false);h.pixelAspect=1;h.mode="error";h.name="Kodak Portra400";
         h.detail=error.title;h.progress=error.message();h.footer=I18n.t("MENU 返回 → MENU 设置 → 导出诊断日志");shot(h,width,tag+"-error");
+        // beta.11: the body refused single-frame capture (Multi Frame NR still on).
+        error=CaptureStartupError.from(new RuntimeException("RAW sequence refused multi-shoot-nr=true"));
+        h=new PhotoHud(context);h.motion(false);h.pixelAspect=1;h.mode="error";h.name="Kodak Portra400";
+        h.detail=error.title;h.progress=error.message();h.footer=I18n.t("MENU 返回 → MENU 设置 → 导出诊断日志");shot(h,width,tag+"-error-mfnr");
         // Review after a shot.
         h=new PhotoHud(context);h.motion(false);h.pixelAspect=1;h.mode="review";h.name="Kodak Portra400";h.tag="";
         h.detail=I18n.f("成片 %s 秒 · 下张可拍 %s 秒","3.912","4.405");h.footer=I18n.t("←→ / 拨轮翻图  ● 对照  ↑ 信息  半按继续");h.hasOriginal=true;h.original=false;
