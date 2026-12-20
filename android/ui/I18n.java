@@ -34,6 +34,33 @@ final class I18n {
     static String settingDetail(){return english?"Interface language · 中文 / English":"界面语言 · 中文 / English";}
     static String settingValue(){return english?"English":"中文";}
 
+    /** First start on a card (no LANGUAGE.INI): the language page. Every
+     * language is named in itself and the page's own text is in both, so it
+     * reads the same whichever language was shown before. */
+    static final String[] CHOICES={ZH,EN};
+    static String nativeName(String language){return ZH.equals(language)?"简体中文":"English";}
+    static String nativeDetail(String language){return ZH.equals(language)?"界面使用简体中文":"Interface in English";}
+    static String pickerTitle(){return "Language / 语言";}
+    static String pickerSubtitle(){return "Choose the interface language · 选择界面语言";}
+    static String pickerNote(){return "Later: MENU → Language · 以后可在 MENU → 语言 中更改";}
+    static String pickerFooter(){return "↑↓ Select / 选择   ● OK / 确认   MENU Exit / 退出";}
+    /** Mark of the language shown now on the language page. */
+    static String pickerCurrent(String language){return current().equals(language)?"●":"";}
+
+    /** The choice on the SD card (SONYLUT/LANGUAGE.INI), so a new or
+     * formatted card asks again. */
+    static final String CARD_FILE="LANGUAGE.INI";
+    static String cardText(String language){return "language="+decode(language)+"\n";}
+    /** "en" or "zh" from the card file's text; null when it names neither. */
+    static String fromCard(String text){
+        if(text==null)return null;
+        for(String line:text.split("\n")){
+            line=line.trim();
+            if(line.startsWith("language=")){String v=line.substring(9).trim();return ZH.equals(v)||EN.equals(v)?v:null;}
+        }
+        return null;
+    }
+
     /** The text for the current language; zh itself when Chinese is shown
      * or when the text has no English entry. No allocation. */
     static String t(String zh){

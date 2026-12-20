@@ -79,11 +79,29 @@ public final class LibraryActivity extends Activity {
             collections=new LutCollections(library);
             try{collections.prune(ids(luts));}catch(IOException e){android.util.Log.w("LutLibrary","collections_prune_failed",e);}
             long t6=SystemClock.elapsedRealtime();
+            languageOnCard=UiLanguage.onCard();
             SupportDiagnostics.event("library_open","luts="+luts.size()+" since_create_ms="+(t0-createdAt)+" font_ms="+fontMs+" reference_ms="+(t1-t0)+" open_ms="+(t2-t1)
                 +" retire_ms="+(t3-t2)+" purge_ms="+(t4-t3)+" builtins_ms="+(t5-t4)+" select_ms="+(t6-t5)+" total_ms="+(t6-t0));
-        }},new Runnable(){public void run(){mode="library";openRetried=false;refreshCategories();home.open(categories,selectedId);render();requestPreview();
-            if(reopenNotice){reopenNotice=false;showNotice(I18n.t("LUT 库已重新打开"),I18n.t("存储卡已更换或格式化，刚才的操作没有完成。内置 LUT 已恢复，请重新选择后再试。"));}
-            if(showingCaptureRecovery)requireReleasedCapture();}});
+        }},new Runnable(){public void run(){openRetried=false;
+            if(languageOnCard==null){pickLanguage();return;}
+            libraryOpened();}});
+    }
+    /** The language saved on the card when the library opened; null asks. */
+    private String languageOnCard;
+    private void libraryOpened(){mode="library";refreshCategories();home.open(categories,selectedId);render();requestPreview();
+        if(reopenNotice){reopenNotice=false;showNotice(I18n.t("LUT 库已重新打开"),I18n.t("存储卡已更换或格式化，刚才的操作没有完成。内置 LUT 已恢复，请重新选择后再试。"));}
+        if(showingCaptureRecovery)requireReleasedCapture();
+    }
+    /** First start on this card: the language page before the library. */
+    private void pickLanguage(){
+        mode="language";selection=Math.max(0,java.util.Arrays.asList(I18n.CHOICES).indexOf(I18n.current()));
+        SupportDiagnostics.event("ui_language_page","current="+I18n.current());render();
+    }
+    private void chooseLanguage(String value){
+        boolean saved=UiLanguage.save(this,value);I18n.use(value);languageOnCard=I18n.decode(value);
+        SupportDiagnostics.event("ui_language","value="+value+" first_start=true card_saved="+saved);
+        libraryOpened();
+        if(!saved)showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));
     }
     /** Shows why the library reopened once it is open again. */
     private boolean reopenNotice;
@@ -306,7 +324,7 @@ public final class LibraryActivity extends Activity {
     }
     /** Ids of the app settings rows on screen (LibraryHome.SETTINGS order). */
     private final List<String> optionIds=new ArrayList<String>();
-    /** 语言 / Language (应用设置): Chinese by default. The new language is
+    /** 语言 / Language (应用设置): saved on the card and in the camera. The new language is
      * kept, then this page is drawn again in it at once; the gallery and the
      * capture screen (Intent extra) open in it. Nothing else is reloaded. */
     private void cycleLanguage(){
@@ -374,6 +392,10 @@ public final class LibraryActivity extends Activity {
             StringBuilder groups=new StringBuilder();for(String g:home.groups()){if(groups.length()>0)groups.append('/');groups.append(g);}
             android.util.Log.i("LutUI","page_ready mode=library pane="+home.pane()+" group="+home.group()+" selection="+home.index()+" rows="+home.shown().size()+(home.pane()==LibraryHome.Pane.ACTIONS?" action="+home.action()+"/"+home.actions().size():"")+" groups="+groups);
             return;
+        }else if(mode.equals("language")){
+            page.section="LUT CAMERA";page.title=I18n.pickerTitle();page.subtitle=I18n.pickerSubtitle();
+            for(String language:I18n.CHOICES)rows.add(new CameraPage.Row(I18n.nativeName(language),I18n.nativeDetail(language),I18n.pickerCurrent(language)));
+            page.note=I18n.pickerNote();page.footer=I18n.pickerFooter();
         }else if(mode.equals("import")){
             page.section=I18n.t("导入 LUT");page.title=I18n.t("加入新的色彩");page.subtitle=I18n.t("将 .cube / .cub 文件放入 SD 卡根目录的 LUTS 文件夹");
             rows.add(new CameraPage.Row(I18n.t("扫描 LUTS 文件夹"),I18n.t("检查文件并显示可导入的 LUT"),I18n.t("扫描")));
@@ -662,6 +684,7 @@ public final class LibraryActivity extends Activity {
     }
     private void action(){if(busy)return;
         if(mode.equals("library")){homeResult(home.key(UiKeys.OK));
+        }else if(mode.equals("language")){chooseLanguage(I18n.CHOICES[UiList.clamp(selection,I18n.CHOICES.length)]);
         }else if(mode.equals("import")){if(selection==0)scan();else libraryPage();
         }else if(mode.equals("files")){if(selection==0){if(importDone)finishImport();else if(!imports.isEmpty())importFiles(-1);else scan();}
             else if(importResults.get(selection-1).startsWith("失败"))showNotice(I18n.t("这个文件未能导入"),I18n.parts(importResults.get(selection-1)));else if(!importDone)importFiles(selection-1);
@@ -723,6 +746,7 @@ public final class LibraryActivity extends Activity {
             // MENU closes the LUT actions first; on the list or sidebar it opens the app settings.
             if(home.key(UiKeys.BACK)==LibraryHome.MOVED){render();requestPreview();return;}
             diagnosticExport="";mode="options";selection=0;render();}
+        else if(mode.equals("language"))exitToCamera();
         else if(mode.equals("photo_format_choice"))closeFormatChoice();
         else if(mode.equals("photo_format")){mode="options";optionsFocus=PHOTO_FORMAT;render();}
         else if(mode.equals("notice")){if(previous.equals("loading"))exitToCamera();else action();}else if(mode.equals("help")){mode="options";optionsFocus="使用说明";render();}else libraryPage();}
@@ -732,7 +756,7 @@ public final class LibraryActivity extends Activity {
         if(exiting)return true;int key=UiKeys.key(e),dial=UiKeys.dial(e);if(key==UiKeys.NONE&&dial==0)return super.dispatchKeyEvent(e);if(e.getAction()!=KeyEvent.ACTION_DOWN)return true;if(page==null){if(key==UiKeys.BACK)exitToCamera();return true;}
         page.keyPressed(); // a page entry in flight ends here; the key acts at once
         if(busy)return true;
-        if(key==UiKeys.PLAY){openGallery(null);}
+        if(key==UiKeys.PLAY){if(!mode.equals("language"))openGallery(null);}
         else if(mode.equals("library")){
             // Home screen (Scheme C): ←/→ move between the category sidebar
             // and the LUT list; ↑↓ and the dials move inside the focused pane.

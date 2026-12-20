@@ -25,6 +25,7 @@ public final class I18nTest {
             chinese();
             english();
             settingsRow();
+            languagePage();
         }finally{I18n.use(I18n.ZH);}
         System.out.println("PASS_I18N default zh, stored value, switch both ways, "+I18n.PAIRS.length/2+" entries: unique, non-empty, placeholders/line breaks match, no CJK in English; bilingual Language row first in MENU");
     }
@@ -92,6 +93,21 @@ public final class I18nTest {
     /** PhotoHud is an Android View; its footer constant is copied here. */
     private static final String PhotoHud_FOOTER="仅本次拍摄生效，退出后恢复";
 
+    /** First-start language page and the card file LANGUAGE.INI. */
+    private static void languagePage(){
+        require(I18n.CHOICES.length==2&&I18n.ZH.equals(I18n.CHOICES[0])&&I18n.EN.equals(I18n.CHOICES[1]),"简体中文, English");
+        require("English".equals(I18n.nativeName(I18n.EN))&&"简体中文".equals(I18n.nativeName(I18n.ZH)),"each language named in itself");
+        for(String language:new String[]{I18n.ZH,I18n.EN}){
+            I18n.use(language);
+            require(I18n.pickerTitle().contains("Language")&&I18n.pickerTitle().contains("语言"),"title in both languages");
+            require(I18n.pickerFooter().contains("OK")&&I18n.pickerFooter().contains("确认"),"footer in both languages");
+            require("●".equals(I18n.pickerCurrent(language))&&"".equals(I18n.pickerCurrent(I18n.next(language))),"current language marked");
+            require(language.equals(I18n.fromCard(I18n.cardText(language))),"card text round trip "+language);
+        }
+        require("language=zh\n".equals(I18n.cardText("garbage")),"unknown value saved as Chinese");
+        require(I18n.ZH.equals(I18n.fromCard("# x\r\nlanguage = zh \r\n".replace(" = ","=")))&&I18n.EN.equals(I18n.fromCard("language=en")),"card file lines, CRLF");
+        for(String bad:new String[]{null,"","language=","language=fr","lang=en","en"})require(I18n.fromCard(bad)==null,"no choice on card: "+bad);
+    }
     private static void settingsRow(){
         require(LibraryHome.LANGUAGE.equals(LibraryHome.SETTINGS[0]),"语言 / Language is the first settings row");
         for(String language:new String[]{I18n.ZH,I18n.EN}){
