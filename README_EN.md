@@ -14,7 +14,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform: Sony PMCA](https://img.shields.io/badge/platform-Sony%20PMCA-black)](docs/compatibility/README.md)
 
-**[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide (Chinese)](docs/USER_GUIDE.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
+**[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide](docs/USER_GUIDE_EN.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
 <img src="docs/images/lut-library-en.png" alt="The LUT library home screen of LUT Camera in English" width="640">
 
@@ -26,7 +26,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 - **Three save modes**: LUT photo only (default), +Original (also saves a JPEG without the LUT), +RAW (also saves the camera RAW with the same file number, plus an XMP sidecar that opens it in Lightroom/Photoshop with the LUT).
 - **Full size, highest quality by default**: the body's native aspect ratio at its largest size (6000×4000 on the A6300) and the highest JPEG quality the body supports. Full-frame bodies in APS-C mode save at the APS-C size (3936×2624 on the A7 II).
 - **Bring your own LUTs**: `.cube` files from 2³ to 65³, up to 64 MiB each, de-duplicated by content.
-- **10 film-style LUTs preinstalled**: Fuji, Ilford, Kodak, Ricoh, with Fuji C200 as the default. See [Built-in LUTs](docs/BUILTIN_LUTS.md) (Chinese).
+- **10 film-style LUTs preinstalled**: Fuji, Ilford, Kodak, Ricoh, with Fuji C200 as the default. See [Built-in LUTs](docs/BUILTIN_LUTS_EN.md).
 - **Manual exposure and focus**: follows the body's P/A/S/M dial; the dials set aperture, shutter speed and exposure compensation; choose ISO, white balance, focus area and the Flexible Spot position; the frame turns green when focus locks. Your settings are remembered, and the camera gets its own settings back when you leave.
 - **Grid lines**: Rule of 3rds, 3rds + Diagonals, Square Grid, Center Cross. Drawn on live view only, never in the photo.
 - **Native-color live view**: half-press to focus as soon as live view opens. Compare looks on the reference photos in the library before shooting; review shows the full LUT result afterwards.
@@ -39,7 +39,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 2. Set the camera's USB connection to MTP and install the APK with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 3. Open **LUT Camera** from the camera's application list. The first launch writes the preinstalled LUTs to the SD card, so give it a moment.
 
-For a first install, the **[step-by-step install and user guide (Chinese)](docs/USER_GUIDE.md)** covers the Windows / macOS tools, camera settings, screenshots and common questions. New versions install over the old one; your LUT library and photos are kept.
+For a first install, the **[step-by-step install and user guide](docs/USER_GUIDE_EN.md)** covers the Windows / macOS tools, camera settings, screenshots and common questions. New versions install over the old one; your LUT library and photos are kept.
 
 ## Supported models
 
