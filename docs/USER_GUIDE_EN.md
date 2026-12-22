@@ -2,10 +2,12 @@
 
 [简体中文](USER_GUIDE.md) | **English**
 
-**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
+**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3** and the beta **v0.12.4-beta.1**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
 
 > **[Download LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
 > The [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) also has the source archive, build info and SHA-256 checksums. Install the `.apk`; `Source code.zip` is source code, not an installer. To build it yourself, see [Build](BUILD.md).
+
+Beta [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk). +RAW adds an XMP for Lightroom / Camera Raw, start-up shows the current step, new users choose Chinese or English on the first start, and there is an English install guide.
 
 **Overview: get the APK and the installer → set the camera to MTP → connect it to the computer → install the local APK → open LUT Camera on the camera.**
 
@@ -266,12 +268,13 @@ When [reporting a problem](https://github.com/EnglandLobster/sony-lut-camera/iss
 
 ## What's new
 
-**Unreleased (in the source, not in the v0.12.3 APK)**
+**v0.12.4-beta.1** (pre-release)
 
 - **+RAW with an XMP for Lightroom**: each RAW gets a `.XMP` with the same file number, so Lightroom Classic and Photoshop (Camera Raw) can apply the LUT to it, with an adjustable amount. The color is close to the in-camera photo but not identical: in the camera the LUT runs on Sony's developed image, on the computer on Adobe's. The same LUTs are in `SONYLUT/LOOKS/PROFILES/` for importing into Lightroom by hand, for example for a RAW whose file name the camera did not report in time. Deleting a photo in the app's gallery deletes its XMP; deleting it in Sony's playback leaves the XMP on the card.
 - **Start-up steps**: the screen before live view shows the current step and its number.
 - **Language question**: a new user is asked once for 简体中文 or English. After an update, a card swap or formatting, the app does not ask again.
 - English install guide and built-in LUT list.
+- Installs over v0.12.3, keeping your LUTs and photos.
 
 **v0.12.3**
 

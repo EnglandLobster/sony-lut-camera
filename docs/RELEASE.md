@@ -1,3 +1,19 @@
+# v0.12.4-beta.1 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [安装教程](USER_GUIDE.md) · [English guide](USER_GUIDE_EN.md)
+
+版本代码 156。最新正式版为 v0.12.3。沿用原应用包名和签名。
+
+- **＋RAW 附带 XMP**：用 Lightroom 或 Camera Raw 打开 RAW 即套用同一个 LUT，强度可调。颜色与机内成片相近，不保证完全一致。
+- **启动步骤**：进入拍摄时显示当前步骤。
+- **首次选择语言**：新用户第一次启动可选中文或 English，默认中文；老用户升级不受影响。
+- 新增英文安装与使用教程和内置 LUT 说明。
+- 可直接覆盖 v0.12.3，保留已有 LUT 和照片。
+
+功能来自 Tabularas 的 PR #21–#24。最终包通过主机测试和 API 10 模拟器测试，没有装到真机上。
+
+## 历史发行记录
+
 # v0.12.3 正式版
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [安装教程](USER_GUIDE.md) · [English README](../README_EN.md)
@@ -12,8 +28,6 @@
 - 可直接覆盖 v0.12.2 及 v0.12.3 各测试版，保留已有 LUT 和照片。
 
 机主已在 A7R II 实测多帧降噪修复和中英双语版本（`1a7f05d`）并批准发布。
-
-## 历史发行记录
 
 # v0.12.3-beta.11 测试包
 

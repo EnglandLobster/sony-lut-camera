@@ -1,5 +1,7 @@
 # Current status
 
+Current prerelease: **v0.12.4-beta.1 / code156**. +RAW writes an XMP sidecar next to each RAW so Lightroom and Camera Raw can apply the same LUT (close to the in-camera color, not identical), the loading card shows the start-up step, new users choose Chinese or English on the first start, and there is an English install guide (PRs #21–#24 by Tabularas). Host and API 10 emulator tests only; this package has not run on a physical camera. Installs over v0.12.3. See [release details](RELEASE.md).
+
 Current stable release: **v0.12.3 / code155**. Promotes v0.12.3-beta.1–beta.11 and adds the Chinese / English interface with an English README. Includes the native-color viewfinder and Sony-style focus frames, Image Size & Quality with hardware prescale on PF 2.10 and later (native L on older platforms), custom Kelvin white balance, physical EV dials, the Fn shortcut, faster import, gallery and MENU return, and the Multi Frame NR startup fix. The owner tested this code base (`1a7f05d`) on an A7R II and approved release. Installs over v0.12.2 and every v0.12.3 beta. See [release details](RELEASE.md).
 
 Previous prerelease: **v0.12.3-beta.11 / code154**. Turns Multi Frame NR off for the capture session and restores it on exit, so bodies with Multi Frame NR enabled (ILCE-7M2 4.01 field report) no longer fail to start capture. Includes the beta.10 diagnostic batching and the beta.9 platform restrictions. The fix branch `7718777` was verified on the owner's A7R II. See [release details](RELEASE.md).

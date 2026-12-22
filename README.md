@@ -16,6 +16,8 @@
 
 **[⬇ 下载 v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
+测试版 [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk)。＋RAW 附带 Lightroom / Camera Raw 可用的 XMP，进入拍摄时显示当前步骤，新用户首次启动可选中文或 English，新增英文安装教程。
+
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
 </div>
@@ -135,6 +137,14 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.4-beta.1**（预发行测试版）
+
+- **＋RAW 附带 XMP**：用 Lightroom 或 Camera Raw 打开 RAW 即套用同一个 LUT，强度可调。颜色与机内成片相近，不保证完全一致。
+- **启动步骤**：进入拍摄时显示当前步骤。
+- **首次选择语言**：新用户第一次启动可选中文或 English，默认中文；老用户升级不受影响。
+- 新增英文安装与使用教程和内置 LUT 说明。
+- 可直接覆盖 v0.12.3，保留已有 LUT 和照片。
 
 **v0.12.3**
 
