@@ -119,3 +119,16 @@ Sony PMCA 框架（`WhiteBalanceController`）把每个预设的偏移存在应�
 顺序：进入在 `ManualExposure.open` 之后（Sony 在智能自动和场景档禁止设置风格，应用按 P 运行）、启动取景之前，照片效果先关、再写风格、切到标准后再写细项；风格被拒绝时不动细项（不把用户风格的细项写成 0）。退出在 `ExposureOptions` 恢复之后、曝光恢复之前：①相机还在标准时先写回标准档自己的细项（切到标准后读到的值）；②写回原 `color-mode`；③写回原细项（切过风格或写过标准档时全部重写一次，否则只写不同的），读回核对；④最后写回照片效果。Sony PMCA 框架把每种风格的细项存在应用自己的备份里，参数层只有一组当前值；主固件是否按风格各存一份不知道，①③保证两种情况都回到原状。黑白、棕褐色下 Sony 忽略饱和度（`getOptionAvailable`），这一项读回不一致只记日志。
 
 原生记录用 `NativeSettings`：`native_capture_base`／`left_capture_base`（`viewfinder_controls`），认领按两组联合键：`color-mode+contrast+saturation+sharpness`（按机身实际有的细项）和 `picture-effect`；标准档细项另存为 `standard.contrast` 等，只在风格那一组被认领时取用。第一次写入前通过 `Store` 回调先提交一次记录，写入后由拍摄页按与其他控制相同的时机更新。「跟随相机」不拥有任何设置，只在认出上次遗留时立即写回，写回成功就删掉记录。
+
+## 打开相机的步骤
+
+`CaptureOpenSteps`（纯 Java）把打开相机分成四条 UI 消息：打开相机、照片规格、曝光对焦白平衡、监听与启动取景，中间可以重画加载页。相机调用的顺序和内容与原来的一整段相同；`openParameters` 把上一步读到的参数交给下一步，不多读。按键和生命周期事件现在会插到两步之间，所以每一步之前先看会话是否已关闭、暂停、失败或正在退出（`finishOnRelease` 已设而 `closed` 还是 false 的那段也算），是就不再调用相机，由 `close()` 按已经打开的部分恢复和释放，日志 `open_interrupted`。主机测试 `CaptureOpenStepsTest`；没有上机。
+
+## ＋RAW 的 Lightroom XMP
+
+- `LightroomLook` 从 LUT 已编译的 `TABLE.BIN` 生成 Adobe RGB 表，不再解析 CUBE 文本（文本解析版在 A6300 上每个 LUT 约 10.3 秒，PR #21 作者实测）。文件按蓝色切片顺序读，内存里只留两片，65 阶也不增加堆占用。值是 Q12，与机内调色用的相同；`DOMAIN_MIN／MAX` 按表里的输入轴折算。
+- 模板 `SONYLUT/LOOKS/KEY.SID` 每个 LUT 做一次，进入取景后在最低优先级线程里做；`PROFILES/KEY.XMP` 可以手动导入 Lightroom。打开 LUT 库和删除 LUT 时清掉不再对应任何 LUT 的文件。
+- 照片确认后，`LightroomPending` 在写相册记录的同一条任务里先删掉同名旧 XMP，再在 `LOOKS/PENDING/` 记一条（路径、字节数、EXIF 时间、LUT、底色），然后由低优先级线程放置 XMP 并销掉记录。XMP 不计入 `pendingReceipts`，退出不等它。拍摄进程先结束时，LUT 库在打开、从拍摄页返回或删除该 LUT 之前补写；照片的字节数或 EXIF 时间对不上就放弃，不会写到别的照片上。
+- `crs:CameraProfile` 取自 RAW 回调时读到的 `color-mode`／`picture-effect`，不另外读参数。Adobe 没有对应配置时不写这一项。图片配置文件（PP）读不到，不在判断之内。
+- 交给相机、认不出文件名的照片没有 XMP（`receipt_skipped … lightroom_sidecar=unknown_file`）。
+- 日志：`lightroom_look_ready`（带 `ms`）、`lightroom_sidecar`、`lightroom_sidecar_failed`、`lightroom_sidecar_deferred`、`lightroom_pending_dropped`、`lightroom_pending_failed`。

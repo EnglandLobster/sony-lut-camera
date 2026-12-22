@@ -2,15 +2,10 @@
 
 [简体中文](USER_GUIDE.md) | **English**
 
-**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.2** and the beta **v0.12.3-beta.11**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
+**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
 
-> **[Download LUT Camera v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)**
-> The [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) also has the source archive, build info and SHA-256 checksums. Install the `.apk`; `Source code.zip` is source code, not an installer. To build it yourself, see [Build](BUILD.md).
-
-Beta [v0.12.3-beta.11](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.11/SonyLutCamera-v0.12.3-beta.11.apk). Fixes "Could not start shooting" when the camera has Multi Frame NR on: the app turns Multi Frame NR off while shooting and restores it when you leave.
-
-> [!NOTE]
-> The English interface is only in builds made from the current source; the release APKs above do not have it yet. The app starts in Simplified Chinese: in the LUT library press **MENU** and switch the first row, **语言 / Language**, to English with the center button.
+> **[Download LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
+> The [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) also has the source archive, build info and SHA-256 checksums. Install the `.apk`; `Source code.zip` is source code, not an installer. To build it yourself, see [Build](BUILD.md).
 
 **Overview: get the APK and the installer → set the camera to MTP → connect it to the computer → install the local APK → open LUT Camera on the camera.**
 
@@ -18,7 +13,7 @@ Beta [v0.12.3-beta.11](https://github.com/EnglandLobster/sony-lut-camera/release
 - [Installer on Windows](#2-installer-on-windows)
 - [Installer on macOS](#3-installer-on-macos)
 - [Connect, install and check](#4-connect-the-camera-and-install)
-- [First shots](#first-shots) · [Image Size & Quality](#image-size--quality) · [Importing your own LUTs](#importing-your-own-luts)
+- [First shots](#first-shots) · [Interface language](#interface-language--语言) · [Image Size & Quality](#image-size--quality) · [Importing your own LUTs](#importing-your-own-luts)
 - [FAQ](#faq) · [Updating](#updating) · [Exporting a diagnostics report](#exporting-a-report-after-a-problem)
 
 ## 1. What you need and camera settings
@@ -96,14 +91,14 @@ Download the console file for your platform from the official PMCA Releases, put
 Windows PowerShell:
 
 ```powershell
-.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.2.apk"
+.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.3.apk"
 ```
 
 macOS Terminal:
 
 ```sh
 chmod +x ./pmca-console-v0.18-osx
-./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.2.apk"
+./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.3.apk"
 ```
 
 If you use PMCA's Python source, first install Python 3 and the dependencies in `requirements.txt` as its README describes, then run `python3 pmca-console.py install -f "full path to the APK"`. This is not needed for the GUI install.
@@ -124,11 +119,15 @@ Half-press to focus, then press fully to shoot. The camera focuses directly on a
 
 **From 0.11.1**, bodies with a save-complete notice (such as the A6300 and A6500) can shoot again as soon as the LUT photo is out in LUT only and +RAW; the card write finishes in the background and **Writing** shows at the top right. If you press PLAY or MENU while it is writing, the gallery or the LUT library opens once the write is done; keep the camera on meanwhile. Bodies without that notice (A7, A6000 and others) still waited for each write in 0.11.1; **from 0.12.0** they can also shoot again once the LUT photo is out, and a photo the app cannot recognize 4 s after saving is handed to the camera: it does not appear in the app's gallery, but it is in the camera's own playback. +Original still waits for each photo, and also hands over the original or the LUT photo when it cannot recognize it in time.
 
+### Interface language / 语言
+
+The app starts in Simplified Chinese. In the LUT library press **MENU**: the first row is **语言 / Language**. Press the center button to switch between 中文 and English; the current screen updates at once and the choice is remembered.
+
 ### Image Size & Quality
 
-From beta.4, in the LUT library press **MENU → App Settings → Image Size & Quality**. Select **Aspect Ratio**, **Image Size** or **JPEG Quality**, press the center button to open the choices, and press it again to confirm. MENU goes back. The menu shows only what the body supports. L / M / S are the body's own pixel sizes; your choice is remembered and the live view bar shows the actual size.
+From 0.12.3, in the LUT library press **MENU → App Settings → Image Size & Quality**. Select **Aspect Ratio**, **Image Size** or **JPEG Quality**, press the center button to open the choices, and press it again to confirm. MENU goes back. The menu shows only what the body supports. L / M / S are the body's own pixel sizes; your choice is remembered and the live view bar shows the actual size.
 
-From beta.9, bodies with a platform version below 2.10 (such as the A6000, A7, A7R, A7S, A5000, A5100, RX100 III and HX60 / HX400) offer only the native aspect ratio and L, to avoid a firmware save problem when scaling or cropping. An earlier M / S or crop setting goes back to native L automatically; JPEG quality can still be chosen. Bodies on platform version 2.10 or later (including the **A6300**) keep L / M / S, 3:2 / 16:9 / 4:3 / 1:1 and single-slot saving with +Original.
+Bodies with a platform version below 2.10 (such as the A6000, A7, A7R, A7S, A5000, A5100, RX100 III and HX60 / HX400) offer only the native aspect ratio and L, to avoid a firmware save problem when scaling or cropping. An earlier M / S or crop setting goes back to native L automatically; JPEG quality can still be chosen. Bodies on platform version 2.10 or later keep L / M / S, 3:2 / 16:9 / 4:3 / 1:1 and single-slot saving with +Original.
 
 ### Exposure, ISO, white balance and focus
 
@@ -267,6 +266,22 @@ When [reporting a problem](https://github.com/EnglandLobster/sony-lut-camera/iss
 
 ## What's new
 
+**Unreleased (in the source, not in the v0.12.3 APK)**
+
+- **+RAW with an XMP for Lightroom**: each RAW gets a `.XMP` with the same file number, so Lightroom Classic and Photoshop (Camera Raw) can apply the LUT to it, with an adjustable amount. The color is close to the in-camera photo but not identical: in the camera the LUT runs on Sony's developed image, on the computer on Adobe's. The same LUTs are in `SONYLUT/LOOKS/PROFILES/` for importing into Lightroom by hand, for example for a RAW whose file name the camera did not report in time. Deleting a photo in the app's gallery deletes its XMP; deleting it in Sony's playback leaves the XMP on the card.
+- **Start-up steps**: the screen before live view shows the current step and its number.
+- **Language question**: a new user is asked once for 简体中文 or English. After an update, a card swap or formatting, the app does not ask again.
+- English install guide and built-in LUT list.
+
+**v0.12.3**
+
+- **Chinese and English**: the interface switches between Chinese (default) and English at once (first MENU row, 语言 / Language), and there is a README in each language. LUT names and file names are not translated.
+- **Native-color live view and reworked focus**: live view shows the camera's own colors, without color differences or a color change on half-press, and half-press focus starts about 0.5 s sooner. Focus frames, moving the Flex Spot and flipped-screen mirroring follow Sony's own behavior.
+- **Image Size & Quality, and faster throughout**: aspect ratio, L / M / S size and JPEG quality as the body supports them (from PF 2.10, hardware scaling before grading makes it faster; older platforms stay on native L for stability). LUT import, reference photos, the gallery, returning to the LUT library and logging while shooting are faster.
+- **Closer to the body's own controls**: custom white balance color temperature (Kelvin and shift), physical EV dials, `Fn` for quick settings, and a P / A / S / M menu on bodies without a mode dial. Settings changed in Sony's camera win over remembered ones, and the dials adapt to lenses with an aperture ring.
+- **Fixes**: "Could not start shooting" with Multi Frame NR on (turned off while shooting, restored when you leave), recognition of older `FORMAT.INI` files, and single-slot saving with +Original.
+- Installs over v0.12.2 and every v0.12.3 beta, keeping your LUTs and photos.
+
 **v0.12.3-beta.11** Fixes "Could not start shooting" when the camera has Multi Frame NR on: the app turns Multi Frame NR off while shooting and restores it when you leave.
 
 **v0.12.3-beta.10** Lighter logging while shooting, so slow memory cards add less wait before the photo appears.
@@ -300,7 +315,7 @@ If the installer reports a signature conflict, check that the new APK comes from
 
 | Problem | Check in this order |
 | --- | --- |
-| The Releases page only has source code, no APK | Open the v0.12.2 release link at the top of this page, expand Assets and pick the `.apk`; do not rename a source archive to `.apk`. |
+| The Releases page only has source code, no APK | Open the v0.12.3 release link at the top of this page, expand Assets and pick the `.apk`; do not rename a source archive to `.apk`. |
 | PMCA cannot find the camera | Camera on → unplug and check USB Connection is MTP → try a data cable → plug straight into the computer → quit programs holding the camera → click Get camera info again. |
 | The camera menu does not respond with the cable in | Unplug the USB cable, set MTP, then connect again. |
 | No SD card drive appears in Finder / Explorer | MTP is not a USB stick mode; what matters is whether PMCA can read the camera info. Use a card reader to copy LUTs or photos. |
