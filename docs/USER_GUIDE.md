@@ -1,11 +1,9 @@
 # LUT Camera 新手安装与使用教程
 
-**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.2** 和测试版 **v0.12.3-beta.11**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
+**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.3**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
 
-> **[直接下载 LUT Camera v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)**
-> [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
-
-测试版 [v0.12.3-beta.11](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.11/SonyLutCamera-v0.12.3-beta.11.apk)。修复相机开启「多帧降噪」时进入拍摄报错「未能开始拍摄」的问题：拍摄期间自动临时关闭多帧降噪，退出后自动恢复。
+> **[直接下载 LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
+> [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
 
 **操作路线：准备 APK 和安装工具 → 相机设为 MTP → 连接电脑 → 选择本地 APK 安装 → 相机里打开 LUT Camera。**
 
@@ -91,14 +89,14 @@ Windows 与 macOS 打开 PMCA 后，按钮名称相同：
 Windows PowerShell：
 
 ```powershell
-.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.2.apk"
+.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.3.apk"
 ```
 
 macOS 终端：
 
 ```sh
 chmod +x ./pmca-console-v0.18-osx
-./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.2.apk"
+./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.3.apk"
 ```
 
 如果使用 PMCA 的 Python 源码，则先按其 README 安装 Python 3 和 `requirements.txt` 里的依赖，再执行 `python3 pmca-console.py install -f "安装包完整路径"`。这不是新手图形安装路径的必需步骤。
@@ -119,11 +117,15 @@ chmod +x ./pmca-console-v0.18-osx
 
 **0.11.1 起**，有保存完成通知的机型（如 A6300、A6500）在「仅成片」「＋RAW」下，出成片后就能拍下一张，写卡在后台完成，右上角显示「写入中」。写卡时按播放键或 MENU，会等写完再打开相册或返回 LUT 库，期间请保持相机开机。没有保存完成通知的机型（A7、A6000 等）在 0.11.1 中仍逐张等待写完；**0.12.0 起**也是出成片后就能拍下一张，保存后 4 秒还认不出照片就交给相机，这张不进应用相册，原生回放里照常有。「＋原片」仍逐张等待，原片或成片认不出时同样到点交出。
 
+### 界面语言 / Language
+
+默认显示简体中文。在 LUT 库按 **MENU**，第一行是「语言 / Language」，按中央键在中文和 English 之间切换，当前页面立即刷新，设置会记住。
+
 ### 照片规格
 
-beta.4 起，在 LUT 库按 **MENU → 应用设置 → 照片规格**。选中「画幅比例」「照片像素」或「JPEG 画质」，按中央键打开档位，再按一次确认。按 MENU 返回。菜单显示机身支持的选项。L／M／S 对应机身提供的像素尺寸，设置会记住，取景栏显示实际拍摄规格。
+0.12.3 起，在 LUT 库按 **MENU → 应用设置 → 照片规格**。选中「画幅比例」「照片像素」或「JPEG 画质」，按中央键打开档位，再按一次确认。按 MENU 返回。菜单显示机身支持的选项。L／M／S 对应机身提供的像素尺寸，设置会记住，取景栏显示实际拍摄规格。
 
-beta.9 起，平台版本低于 2.10 的机身（如 A6000、A7、A7R、A7S、A5000、A5100、RX100 III、HX60／HX400）只提供原生画幅和 L，避开缩图或裁切时的固件保存问题。旧的 M／S 或裁切设置会自动退回原生 L，JPEG 画质仍可选。平台版本 2.10 及以上的机身继续支持 L／M／S、3:2／16:9／4:3／1:1 和「＋原片」单槽保存。
+平台版本低于 2.10 的机身（如 A6000、A7、A7R、A7S、A5000、A5100、RX100 III、HX60／HX400）只提供原生画幅和 L，避开缩图或裁切时的固件保存问题。旧的 M／S 或裁切设置会自动退回原生 L，JPEG 画质仍可选。平台版本 2.10 及以上的机身继续支持 L／M／S、3:2／16:9／4:3／1:1 和「＋原片」单槽保存。
 
 ### 曝光、ISO、白平衡和对焦
 
@@ -261,6 +263,15 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 
 ## 版本动态
 
+**v0.12.3**
+
+- **中英双语**：应用内新增中文（默认）／英文即时切换（MENU 首项「语言 / Language」），同步提供中英双语 README。LUT 名称和文件名不翻译。
+- **原色取景与对焦重构**：拍摄页改用相机原色实时取景，消除色差与半按变色，减少约 0.5 秒半按对焦等待；按索尼原生逻辑重构对焦框、自由点移动与翻转屏镜像。
+- **照片规格与全面提速**：按机身能力提供画幅比例、L／M／S 像素及 JPEG 画质选择（PF 2.10 及以上支持硬件缩图后调色提速，老平台自动沿用原生 L 保障稳定）；优化 LUT 导入、参考图预览、相册加载、返回 LUT 库及拍摄日志落盘速度。
+- **更贴近机身的操控**：支持自定义白平衡色温（K 值与偏移）、实体 EV 转盘、`Fn` 快捷设置及无模式转盘机型的 P／A／S／M 菜单；原生参数调整优先于历史记忆，手动光圈环镜头自动释放拨轮。
+- **稳定性修复**：修复相机开启「多帧降噪」时进入拍摄报「未能开始拍摄」的问题（拍摄期间自动临时关闭、退出后恢复），修复老 `FORMAT.INI` 识别与「＋原片」单槽保存等边界问题。
+- 可直接覆盖 v0.12.2 及 v0.12.3 各测试版，保留已有 LUT 和照片。
+
 **v0.12.3-beta.11** 修复相机开启「多帧降噪」时进入拍摄报错「未能开始拍摄」的问题：拍摄期间自动临时关闭多帧降噪，退出后自动恢复。
 
 **v0.12.3-beta.10** 优化拍摄时的日志写入，减少慢速存储卡带来的出图等待。
@@ -294,7 +305,7 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 
 | 遇到的问题 | 按这个顺序检查 |
 | --- | --- |
-| Releases 页面只有源码、找不到 APK | 打开本页顶部的 v0.12.2 发行链接并展开 Assets，选择 `.apk`；不要把源码压缩包改名为 `.apk`。 |
+| Releases 页面只有源码、找不到 APK | 打开本页顶部的 v0.12.3 发行链接并展开 Assets，选择 `.apk`；不要把源码压缩包改名为 `.apk`。 |
 | PMCA 没有找到相机 | 确认相机已开机 → 拔线后确认 USB 连接是 MTP → 换支持数据的线 → 直连电脑 USB 口 → 退出占用相机的程序 → 重新点击 Get camera info。 |
 | 插线后相机菜单不能操作 | 先拔 USB 线，设置 MTP 后再连接。 |
 | Finder 中没有出现 SD 卡盘符 | MTP 不是普通 U 盘模式；以 PMCA 能否读取相机信息为准。复制 LUT 或照片时可以使用读卡器。 |

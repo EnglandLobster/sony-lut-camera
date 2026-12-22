@@ -14,9 +14,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform: Sony PMCA](https://img.shields.io/badge/platform-Sony%20PMCA-black)](docs/compatibility/README.md)
 
-**[⬇ Download v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [Install guide (Chinese)](docs/USER_GUIDE.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
-
-Beta [v0.12.3-beta.11](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.11/SonyLutCamera-v0.12.3-beta.11.apk). Fixes "Could not start shooting" when the camera has Multi Frame NR on: the app turns Multi Frame NR off while shooting and restores it when you leave.
+**[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide (Chinese)](docs/USER_GUIDE.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
 <img src="docs/images/lut-library-en.png" alt="The LUT library home screen of LUT Camera in English" width="640">
 
@@ -37,7 +35,7 @@ Beta [v0.12.3-beta.11](https://github.com/EnglandLobster/sony-lut-camera/release
 
 ## Installation
 
-1. Download `SonyLutCamera-v0.12.2.apk` from the [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2). Pick the `.apk`; the `Source code` archives are not installers.
+1. Download `SonyLutCamera-v0.12.3.apk` from the [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3). Pick the `.apk`; the `Source code` archives are not installers.
 2. Set the camera's USB connection to MTP and install the APK with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 3. Open **LUT Camera** from the camera's application list. The first launch writes the preinstalled LUTs to the SD card, so give it a moment.
 
@@ -137,6 +135,15 @@ If something goes wrong, choose **MENU → Export Diagnostics** in the app. The 
 The log contains no photos or LUT contents and is never uploaded automatically. See the [diagnostics notes](docs/DIAGNOSTICS.md) (Chinese).
 
 ## What's new
+
+**v0.12.3**
+
+- **Bilingual interface and docs**: instant Chinese (default) / English switching inside the app (first MENU item `语言 / Language`), plus a bilingual README. LUT names and file names are not translated.
+- **Native live view and refactored focus display**: live view uses the camera's own colors, removing the color shift and about 0.5 s of half-press focus lag; focus frames, Flexible Spot movement and flipped-screen mirroring follow Sony's native behavior.
+- **Photo format and speed**: aspect ratio, L / M / S size and JPEG quality as the body supports them (hardware scaling before grading on PF 2.10 and later; older platforms stay on native L for stability), plus faster `.cube` import, reference photos, gallery, return to the LUT library and shot logging.
+- **Closer to the camera's own controls**: custom Kelvin white balance and shift, physical EV dials, the `Fn` shortcut and a P/A/S/M menu on bodies without a mode dial; settings changed in the native camera take priority over remembered ones, and lenses with a manual aperture ring free the dial.
+- **Stability fixes**: Multi Frame NR is turned off while shooting and restored on exit, fixing "Could not start shooting"; also fixes recognition of older `FORMAT.INI` files and single-slot saving with "+Original".
+- Installs over v0.12.2 and every v0.12.3 beta, keeping your LUTs and photos.
 
 **v0.12.3-beta.11** (pre-release)
 

@@ -1,3 +1,20 @@
+# v0.12.3 正式版
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [安装教程](USER_GUIDE.md) · [English README](../README_EN.md)
+
+版本代码 155，包含 v0.12.3-beta.1–beta.11 的全部改进和中英双语界面。沿用原应用包名和签名。
+
+- **中英双语**：应用内新增中文（默认）／英文即时切换（MENU 首项「语言 / Language」），同步提供中英双语 README。LUT 名称和文件名不翻译。
+- **原色取景与对焦重构**：拍摄页改用相机原色实时取景，消除色差与半按变色，减少约 0.5 秒半按对焦等待；按索尼原生逻辑重构对焦框、自由点移动与翻转屏镜像。
+- **照片规格与全面提速**：按机身能力提供画幅比例、L／M／S 像素及 JPEG 画质选择（PF 2.10 及以上支持硬件缩图后调色提速，老平台自动沿用原生 L 保障稳定）；优化 LUT 导入、参考图预览、相册加载、返回 LUT 库及拍摄日志落盘速度。
+- **更贴近机身的操控**：支持自定义白平衡色温（K 值与偏移）、实体 EV 转盘、`Fn` 快捷设置及无模式转盘机型的 P／A／S／M 菜单；原生参数调整优先于历史记忆，手动光圈环镜头自动释放拨轮。
+- **稳定性修复**：修复相机开启「多帧降噪」时进入拍摄报「未能开始拍摄」的问题（拍摄期间自动临时关闭、退出后恢复），修复老 `FORMAT.INI` 识别与「＋原片」单槽保存等边界问题。
+- 可直接覆盖 v0.12.2 及 v0.12.3 各测试版，保留已有 LUT 和照片。
+
+机主已在 A7R II 实测多帧降噪修复和中英双语版本（`cf65967`）并批准发布。
+
+## 历史发行记录
+
 # v0.12.3-beta.11 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.11/SonyLutCamera-v0.12.3-beta.11.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [安装教程](USER_GUIDE.md)
@@ -7,8 +24,6 @@
 修复相机开启「多帧降噪」时进入拍摄报错「未能开始拍摄」的问题：拍摄期间自动临时关闭多帧降噪，退出后自动恢复。
 
 机主已在 A7R II 实测修复分支 `5460f99` 并批准发布。
-
-## 历史发行记录
 
 # v0.12.3-beta.10 测试包
 

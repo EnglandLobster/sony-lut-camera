@@ -14,9 +14,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform: Sony PMCA](https://img.shields.io/badge/platform-Sony%20PMCA-black)](docs/compatibility/README.md)
 
-**[⬇ 下载 v0.12.2 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
-
-测试版 [v0.12.3-beta.11](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.11/SonyLutCamera-v0.12.3-beta.11.apk)。修复相机开启「多帧降噪」时进入拍摄报错「未能开始拍摄」的问题：拍摄期间自动临时关闭多帧降噪，退出后自动恢复。
+**[⬇ 下载 v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -37,7 +35,7 @@
 
 ## 安装
 
-1. 从[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2)下载 `SonyLutCamera-v0.12.2.apk`。注意选 `.apk`，`Source code` 压缩包不是安装包。
+1. 从[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3)下载 `SonyLutCamera-v0.12.3.apk`。注意选 `.apk`，`Source code` 压缩包不是安装包。
 2. 相机 USB 连接设为 MTP，用 [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 安装这个 APK。
 3. 在相机的应用程序列表里打开 **LUT Camera**。第一次打开时会把预装 LUT 写入 SD 卡，稍等片刻。
 
@@ -137,6 +135,15 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.3**
+
+- **中英双语**：应用内新增中文（默认）／英文即时切换（MENU 首项「语言 / Language」），同步提供中英双语 README。LUT 名称和文件名不翻译。
+- **原色取景与对焦重构**：拍摄页改用相机原色实时取景，消除色差与半按变色，减少约 0.5 秒半按对焦等待；按索尼原生逻辑重构对焦框、自由点移动与翻转屏镜像。
+- **照片规格与全面提速**：按机身能力提供画幅比例、L／M／S 像素及 JPEG 画质选择（PF 2.10 及以上支持硬件缩图后调色提速，老平台自动沿用原生 L 保障稳定）；优化 LUT 导入、参考图预览、相册加载、返回 LUT 库及拍摄日志落盘速度。
+- **更贴近机身的操控**：支持自定义白平衡色温（K 值与偏移）、实体 EV 转盘、`Fn` 快捷设置及无模式转盘机型的 P／A／S／M 菜单；原生参数调整优先于历史记忆，手动光圈环镜头自动释放拨轮。
+- **稳定性修复**：修复相机开启「多帧降噪」时进入拍摄报「未能开始拍摄」的问题（拍摄期间自动临时关闭、退出后恢复），修复老 `FORMAT.INI` 识别与「＋原片」单槽保存等边界问题。
+- 可直接覆盖 v0.12.2 及 v0.12.3 各测试版，保留已有 LUT 和照片。
 
 **v0.12.3-beta.11**（预发行测试版）
 
