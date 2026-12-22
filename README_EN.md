@@ -23,7 +23,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 ## Features
 
 - **A true full 3D LUT on the final photo**: the camera evaluates the complete LUT grid for every pixel. Creative Style, Picture Effect or "film recipes" can only approximate a look with the few controls the body offers; a full 3D LUT reproduces the whole grade a colorist built, matching what you get when you apply the same LUT on a computer.
-- **Three save modes**: LUT photo only (default), +Original (also saves a JPEG without the LUT), +RAW (also saves the camera RAW with the same file number).
+- **Three save modes**: LUT photo only (default), +Original (also saves a JPEG without the LUT), +RAW (also saves the camera RAW with the same file number, plus an XMP sidecar that opens it in Lightroom/Photoshop with the LUT).
 - **Full size, highest quality by default**: the body's native aspect ratio at its largest size (6000×4000 on the A6300) and the highest JPEG quality the body supports. Full-frame bodies in APS-C mode save at the APS-C size (3936×2624 on the A7 II).
 - **Bring your own LUTs**: `.cube` files from 2³ to 65³, up to 64 MiB each, de-duplicated by content.
 - **10 film-style LUTs preinstalled**: Fuji, Ilford, Kodak, Ricoh, with Fuji C200 as the default. See [Built-in LUTs](docs/BUILTIN_LUTS.md) (Chinese).
