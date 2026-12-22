@@ -2,10 +2,12 @@
 
 **简体中文** | [English](USER_GUIDE_EN.md)
 
-**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.3**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
+**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.3** 和测试版 **v0.12.4-beta.1**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
 
 > **[直接下载 LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
 > [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
+
+测试版 [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk)。＋RAW 附带 Lightroom / Camera Raw 可用的 XMP，进入拍摄时显示当前步骤，新用户首次启动可选中文或 English，新增英文安装教程。
 
 **操作路线：准备 APK 和安装工具 → 相机设为 MTP → 连接电脑 → 选择本地 APK 安装 → 相机里打开 LUT Camera。**
 
@@ -265,12 +267,13 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 
 ## 版本动态
 
-**未发布（已在源码中，v0.12.3 安装包里没有）**
+**v0.12.4-beta.1**（预发行测试版）
 
 - **＋RAW 附带 Lightroom 用的 XMP**：每张 RAW 旁边多一个同编号的 `.XMP`，Lightroom Classic 和 Photoshop（Camera Raw）可以据此给 RAW 套用这个 LUT，强度可调。颜色与机内成片相近，但不完全一致：机内是在索尼显影的图上套 LUT，电脑上是在 Adobe 显影的图上套。`SONYLUT/LOOKS/PROFILES/` 里有同样的配置文件，可以手动导入 Lightroom，例如相机没有及时报出文件名的 RAW。在应用相册里删照片会一起删掉 XMP；在相机自带回放里删，XMP 会留在卡上。
 - **启动步骤**：进入取景前的画面显示当前步骤和第几步。
 - **首次选择语言**：新用户第一次打开时选一次简体中文或 English；升级、换卡或格式化后不再询问。
 - 新增英文安装教程和英文内置 LUT 说明。
+- 可直接覆盖 v0.12.3，保留已有 LUT 和照片。
 
 **v0.12.3**
 

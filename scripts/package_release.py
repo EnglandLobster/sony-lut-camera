@@ -40,7 +40,8 @@ def package():
     dest.mkdir(parents=True, exist_ok=True)
     name = 'SonyLutCamera-v' + version
     shutil.copyfile(apk, dest / (name + '.apk'))
-    for src, target in [('docs/USER_GUIDE.md', 'USER_GUIDE.md'), ('LICENSE', 'LICENSE'),
+    for src, target in [('docs/USER_GUIDE.md', 'USER_GUIDE.md'),
+                        ('docs/USER_GUIDE_EN.md', 'USER_GUIDE_EN.md'), ('LICENSE', 'LICENSE'),
                         ('ASSET_LICENSES.md', 'ASSET_LICENSES.md'),
                         ('THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md')]:
         shutil.copyfile(ROOT / src, dest / target)

@@ -16,6 +16,8 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 
 **[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide](docs/USER_GUIDE_EN.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
+Beta [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk). +RAW adds an XMP for Lightroom / Camera Raw, start-up shows the current step, new users choose Chinese or English on the first start, and there is an English install guide.
+
 <img src="docs/images/lut-library-en.png" alt="The LUT library home screen of LUT Camera in English" width="640">
 
 </div>
@@ -135,6 +137,14 @@ If something goes wrong, choose **MENU → Export Diagnostics** in the app. The 
 The log contains no photos or LUT contents and is never uploaded automatically. See the [diagnostics notes](docs/DIAGNOSTICS.md) (Chinese).
 
 ## What's new
+
+**v0.12.4-beta.1** (pre-release)
+
+- **+RAW with an XMP**: open the RAW in Lightroom or Camera Raw and the same LUT is applied, with an adjustable amount. The color is close to the in-camera photo, but an exact match is not guaranteed.
+- **Start-up steps**: the current step is shown while shooting mode opens.
+- **Language on the first start**: new users choose Chinese or English, with Chinese as the default. Existing users are not affected by the update.
+- English install and user guide, and an English list of the built-in LUTs.
+- Installs over v0.12.3, keeping your LUTs and photos.
 
 **v0.12.3**
 
