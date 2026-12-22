@@ -32,6 +32,9 @@ final class PhotoDelete {
             throw new IOException(I18n.f("照片路径无效：%s",jpeg.getName()));
         return new int[]{Integer.parseInt(dir.getName().substring(0,3)),Integer.parseInt(jpeg.getName().substring(4,8))};
     }
+    private static void deleteSidecar(File jpeg){
+        File sidecar=LightroomLook.sidecarOf(jpeg);if(sidecar.isFile()&&!sidecar.delete())android.util.Log.w("LutUI","photo_delete sidecar_kept="+sidecar.getName());
+    }
     /** Deletes the photo with this JPEG's DCF number (and its RAW, if any).
      * A photo already gone from both index and card counts as deleted. */
     void delete(File jpeg)throws Exception{
@@ -43,14 +46,14 @@ final class PhotoDelete {
             try{while(cursor.moveToNext())ids.add(cursor.getLong(0));}finally{cursor.close();}
             return ids;
         }},n,jpeg,raw!=null,PhotoDeleteTarget.ATTEMPTS,PhotoDeleteTarget.WAIT_MS);
-        if(id<0){android.util.Log.i("LutUI","photo_delete file="+jpeg.getName()+" already_gone=true");return;}
+        if(id<0){android.util.Log.i("LutUI","photo_delete file="+jpeg.getName()+" already_gone=true");if(!jpeg.exists()&&raw==null)deleteSidecar(jpeg);return;}
         long queried=android.os.SystemClock.elapsedRealtime();
         if(!((Boolean)deleteImage.invoke(null,resolver,external,id)).booleanValue())throw new IOException(I18n.f("相机拒绝删除 %s",jpeg.getName()));
         boolean jpegGone=!jpeg.exists(),rawGone=raw==null||!raw.exists();
         android.util.Log.i("LutUI","photo_delete file="+jpeg.getName()+" id="+id+" raw="+(raw!=null)+" jpeg_gone="+jpegGone+" raw_gone="+rawGone
             +" query_ms="+(queried-begin)+" delete_ms="+(android.os.SystemClock.elapsedRealtime()-queried));
         // ＋RAW: the Lightroom sidecar goes with its photo (not in Sony's index).
-        File sidecar=LightroomLook.sidecarOf(jpeg);if(jpegGone&&sidecar.isFile()&&!sidecar.delete())android.util.Log.w("LutUI","photo_delete sidecar_kept="+sidecar.getName());
+        if(jpegGone&&rawGone)deleteSidecar(jpeg);
         if(!jpegGone)throw new IOException(I18n.f("%s 删除后仍在卡上",jpeg.getName()));
         if(!rawGone)throw new IOException(I18n.f("%s 删除后仍在卡上",raw.getName()));
     }

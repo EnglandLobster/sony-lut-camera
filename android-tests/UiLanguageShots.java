@@ -78,6 +78,11 @@ public final class UiLanguageShots {
         // Focus failed chip and a live hint.
         h=live();h.focusState=PhotoHud.FOCUS_FAILED;h.focusFrames=new ArrayList<int[]>();
         h.showLiveHint(I18n.f("转盘档位 %s 不可用 · 按 P 档拍摄",I18n.t("全景")));shot(h,width,tag+"-hint");
+        // Loading card before live view, first and longest step and the last one.
+        h=new PhotoHud(context);h.motion(false);h.pixelAspect=1;h.name="Kodak Portra400";
+        h.loading(I18n.t("正在准备拍摄"),CaptureOpenSteps.PREPARE,CaptureOpenSteps.SHOWN);shot(h,width,tag+"-loading1");
+        h.loading(I18n.t("正在载入曝光、对焦与白平衡"),CaptureOpenSteps.CONTROLS,CaptureOpenSteps.SHOWN);shot(h,width,tag+"-loading4");
+        h.loading(I18n.t("即将就绪"),CaptureOpenSteps.SEQUENCE,CaptureOpenSteps.SHOWN);shot(h,width,tag+"-loading6");
         // Processing.
         h=new PhotoHud(context);h.motion(false);h.pixelAspect=1;h.mode="processing";h.name="Kodak Portra400";
         h.detail=I18n.t("正在应用 LUT");h.processingStage=CaptureProgress.Stage.GRADE;h.progress="1.8"+I18n.t(" 秒");

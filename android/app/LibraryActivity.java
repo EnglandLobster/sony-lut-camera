@@ -44,7 +44,7 @@ public final class LibraryActivity extends Activity {
         }
     }};
     private long createdAt,fontMs;
-    @Override public void onCreate(Bundle state){super.onCreate(state);createdAt=SystemClock.elapsedRealtime();
+    @Override public void onCreate(Bundle state){super.onCreate(state);createdAt=SystemClock.elapsedRealtime();LightroomLook.temporary=".TL~";
         if(state!=null){capturePending=state.getBoolean("capture_pending");captureAway=state.getBoolean("capture_away");}
         try{UiFont.get(this);fontMs=SystemClock.elapsedRealtime()-createdAt;}catch(RuntimeException e){android.util.Log.e("LutLibrary","font_failed",e);android.widget.TextView error=new android.widget.TextView(this);error.setText("Font could not load. Please update LUT Camera.\nMENU: Exit");setContentView(error);return;}
         page=new CameraPage(this);setContentView(page);
@@ -65,6 +65,9 @@ public final class LibraryActivity extends Activity {
         previewRequests.next();previewId="";if(page!=null)page.clearPreview();if(previews!=null){previews.clear();previews=null;}
         mode="loading";runTask(I18n.t("正在打开 LUT 库"),new Task(){public void run()throws Exception{
             long t0=SystemClock.elapsedRealtime();
+            // Before anything below creates the library folder: it tells an
+            // earlier version's card from a new user's.
+            language=UiLanguage.decide(LibraryActivity.this);I18n.use(language.language);
             previews=new LutPreview(LibraryActivity.this);long t1=SystemClock.elapsedRealtime();
             library=new LutLibrary(ProductFiles.library());catalog=new PhotoCatalog(ProductFiles.photos(),Environment.getExternalStorageDirectory());long t2=SystemClock.elapsedRealtime();
             library.retireBuiltinSamples(ProductFiles.builtins());long t3=SystemClock.elapsedRealtime();
@@ -79,27 +82,47 @@ public final class LibraryActivity extends Activity {
             collections=new LutCollections(library);
             try{collections.prune(ids(luts));}catch(IOException e){android.util.Log.w("LutLibrary","collections_prune_failed",e);}
             long t6=SystemClock.elapsedRealtime();
-            languageOnCard=UiLanguage.onCard();
+            // Templates of deleted LUTs go; those a waiting photo needs stay.
+            pruneLightroom();
             SupportDiagnostics.event("library_open","luts="+luts.size()+" since_create_ms="+(t0-createdAt)+" font_ms="+fontMs+" reference_ms="+(t1-t0)+" open_ms="+(t2-t1)
                 +" retire_ms="+(t3-t2)+" purge_ms="+(t4-t3)+" builtins_ms="+(t5-t4)+" select_ms="+(t6-t5)+" total_ms="+(t6-t0));
         }},new Runnable(){public void run(){openRetried=false;
-            if(languageOnCard==null){pickLanguage();return;}
+            finishLightroom();
+            if(language.ask){pickLanguage();return;}
             libraryOpened();}});
     }
-    /** The language saved on the card when the library opened; null asks. */
-    private String languageOnCard;
+    private LanguageChoice language;
+    private void pruneLightroom(){
+        Set<String> keep=lightroom().keys();for(LutLibrary.Entry e:luts)keep.add(LightroomLook.key(e.id,e.name));
+        LightroomLook.prune(ProductFiles.looks(),keep);
+    }
+    private static LightroomPending lightroom(){return new LightroomPending(ProductFiles.looks(),Environment.getExternalStorageDirectory());}
+    private int finishLightroom(final LutLibrary lib,String only){
+        return lightroom().finish(new LightroomPending.Tables(){public File compiled(String id)throws Exception{LutLibrary.Entry e=lib.find(id);return e==null?null:LutBinaryCache.compiled(e);}},
+            new LightroomPending.Times(){public long taken(File photo){return ReviewLoader.capturedAt(photo);}},only,
+            new LightroomPending.Log(){public void log(String name,String detail){SupportDiagnostics.event(name,detail);}});
+    }
+    /** ＋RAW: writes the Lightroom sidecars the capture process had no time
+     * for. Off the library's own queue, so LUT previews never wait for it. */
+    private void finishLightroom(){
+        final LutLibrary lib=library;if(lib==null)return;
+        Thread t=new Thread("lightroom-pending"){public void run(){
+            try{if(lib.current())finishLightroom(lib,null);}catch(Throwable e){SupportDiagnostics.event("lightroom_pending_failed",e.toString());}
+        }};
+        t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);t.start();
+    }
     private void libraryOpened(){mode="library";refreshCategories();home.open(categories,selectedId);render();requestPreview();
         if(reopenNotice){reopenNotice=false;showNotice(I18n.t("LUT 库已重新打开"),I18n.t("存储卡已更换或格式化，刚才的操作没有完成。内置 LUT 已恢复，请重新选择后再试。"));}
         if(showingCaptureRecovery)requireReleasedCapture();
     }
-    /** First start on this card: the language page before the library. */
+    /** A new user who has not chosen yet: the language page before the library. */
     private void pickLanguage(){
         mode="language";selection=Math.max(0,java.util.Arrays.asList(I18n.CHOICES).indexOf(I18n.current()));
         SupportDiagnostics.event("ui_language_page","current="+I18n.current());render();
     }
     private void chooseLanguage(String value){
-        boolean saved=UiLanguage.save(this,value);I18n.use(value);languageOnCard=I18n.decode(value);
-        SupportDiagnostics.event("ui_language","value="+value+" first_start=true card_saved="+saved);
+        boolean saved=UiLanguage.save(this,value);I18n.use(value);
+        SupportDiagnostics.event("ui_language","value="+value+" first_start=true saved="+saved);
         libraryOpened();
         if(!saved)showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));
     }
@@ -324,7 +347,7 @@ public final class LibraryActivity extends Activity {
     }
     /** Ids of the app settings rows on screen (LibraryHome.SETTINGS order). */
     private final List<String> optionIds=new ArrayList<String>();
-    /** 语言 / Language (应用设置): saved on the card and in the camera. The new language is
+    /** 语言 / Language (应用设置): saved in the camera, with a copy on the card. The new language is
      * kept, then this page is drawn again in it at once; the gallery and the
      * capture screen (Intent extra) open in it. Nothing else is reloaded. */
     private void cycleLanguage(){
@@ -424,7 +447,7 @@ public final class LibraryActivity extends Activity {
                 if(item.equals(LibraryHome.LANGUAGE))rows.add(new CameraPage.Row(I18n.settingTitle(),I18n.settingDetail(),I18n.settingValue()));
                 else if(item.equals("导入 LUT"))rows.add(new CameraPage.Row(title,I18n.t("从 SD 卡 LUTS 文件夹加入色彩"),I18n.t("打开")));
                 else if(item.equals("应用内相册"))rows.add(new CameraPage.Row(title,I18n.t("本应用拍摄的照片 · 也可按 PLAY 键"),I18n.t("打开")));
-                else if(item.equals("保存方式"))rows.add(new CameraPage.Row(title,saveOriginal()?I18n.t("另存一张未调色的 JPEG 原片"):saveRaw()?I18n.t("另存 RAW（同编号 ARW），附 Lightroom 用的 LUT"):I18n.t("只存 LUT 成片，出片最快、最省空间"),saveModeBadge(saveMode())));
+                else if(item.equals("保存方式"))rows.add(new CameraPage.Row(title,saveOriginal()?I18n.t("另存一张未调色的 JPEG 原片"):saveRaw()?I18n.t("另存 RAW（同编号 ARW），附 Lightroom 用的 XMP"):I18n.t("只存 LUT 成片，出片最快、最省空间"),saveModeBadge(saveMode())));
                 else if(item.equals(PHOTO_FORMAT))rows.add(new CameraPage.Row(title,I18n.t("画幅比例、照片像素和 JPEG 画质"),I18n.t("打开")));
                 else if(item.equals("拍摄底色"))rows.add(new CameraPage.Row(title,CaptureBaseLook.modeDetail(captureBase()),CaptureBaseLook.modeLabel(captureBase())));
                 else if(item.equals("界面动效"))rows.add(new CameraPage.Row(title,motionEnabled()?I18n.t("焦点滑动、右栏展开和页面过渡"):I18n.t("所有画面立即切换，不播放过渡"),motionEnabled()?I18n.t("开"):I18n.t("关")));
@@ -461,7 +484,7 @@ public final class LibraryActivity extends Activity {
             rows.add(new CameraPage.Row(I18n.t("使用普通照片 LUT"),I18n.t("输入是索尼显影后的 8 位图像；Log LUT 需先适配"),I18n.t("输入")));
             rows.add(new CameraPage.Row(I18n.t("自动曝光与亮度"),I18n.t("取景时按 ↓ 调曝光补偿；M 档需使用自动 ISO"),I18n.t("拍摄")));
             rows.add(saveOriginal()?new CameraPage.Row(I18n.t("一次快门，两张 JPEG"),I18n.t("原片和 LUT 成片都保存在 DCIM"),I18n.t("保存"))
-                :saveRaw()?new CameraPage.Row(I18n.t("一次快门，LUT 成片 + RAW"),I18n.t("RAW 旁附 XMP，Lightroom 打开 RAW 即带此 LUT"),I18n.t("保存"))
+                :saveRaw()?new CameraPage.Row(I18n.t("一次快门，LUT 成片 + RAW"),I18n.t("旁附 XMP，可在 Lightroom 套用此 LUT；颜色与成片相近"),I18n.t("保存"))
                 :new CameraPage.Row(I18n.t("一次快门，一张 LUT 成片"),I18n.t("需要原片或 RAW：MENU → 保存方式"),I18n.t("保存")));
             rows.add(CaptureBaseLook.MODE_FOLLOW.equals(captureBase())?new CameraPage.Row(I18n.t("拍摄底色：跟随相机"),I18n.t("相机的创意风格、照片效果会叠加在成片里"),I18n.t("底色"))
                 :new CameraPage.Row(I18n.t("拍摄底色：标准"),I18n.t("拍摄时临时用标准风格、关照片效果，退出恢复；PP 需在相机里关闭"),I18n.t("底色")));
@@ -629,9 +652,12 @@ public final class LibraryActivity extends Activity {
         if(!requireReleasedCapture())return;final LutLibrary.Entry entry=deleteEntry;
         runTask(I18n.f("正在删除 %s",entry.name),new Task(){public void run()throws Exception{
             SupportDiagnostics.event("lut_delete","lut_id="+entry.id);
+            // Its photos still waiting for a Lightroom sidecar get it first.
+            finishLightroom(library,entry.id);
             library.remove(entry.id);
             if(entry.id.equals(selectedId)){selectedId=defaultId;if(defaultId!=null)library.select(defaultId);}
             luts=library.entries();
+            pruneLightroom();
             if(collections!=null)try{collections.prune(ids(luts));}catch(IOException e){android.util.Log.w("LutLibrary","collections_prune_failed",e);}
         }},new Runnable(){public void run(){
             // The next LUT takes the deleted one's row; an emptied group → 全部.
@@ -652,7 +678,7 @@ public final class LibraryActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
-        if(request==CAPTURE_REQUEST){capturePending=false;captureAway=false;
+        if(request==CAPTURE_REQUEST){capturePending=false;captureAway=false;finishLightroom();
             captureMenuAt=data==null?-1:data.getLongExtra("capture_menu_uptime",-1);
             libraryDrawn=false;
             // Trash key in shooting: the session has closed; leave through the

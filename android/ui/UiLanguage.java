@@ -1,22 +1,39 @@
 package io.github.englandlobster.lutcamera;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import java.io.*;
 
 /** Android side of I18n: the saved 语言 / Language choice (API 10 safe: no
- * Configuration or Locale change, no restart). The card's LANGUAGE.INI decides,
- * so a new or formatted card asks again (LibraryActivity's language page); the
- * SharedPreferences copy only bridges until then. */
+ * Configuration or Locale change, no restart). LanguageChoice decides between
+ * the camera's own copy (SharedPreferences) and the card's LANGUAGE.INI. */
 final class UiLanguage {
+    /** The language page was shown; removed with the first saved choice. */
+    private static final String ASKED="asked";
     private UiLanguage(){}
-    /** The card's language, else the last one used in the camera, else Chinese. */
-    static String load(Context context){
-        String card=onCard();if(card!=null)return card;
-        try{return I18n.decode(context.getSharedPreferences(I18n.OPTIONS,0).getString(I18n.OPTION_KEY,null));}
-        catch(RuntimeException error){android.util.Log.w("LutUI","ui_language_unreadable",error);return I18n.ZH;}
+    private static SharedPreferences options(Context context){return context.getSharedPreferences(I18n.OPTIONS,0);}
+    private static String inCamera(Context context){
+        try{return LanguageChoice.known(options(context).getString(I18n.OPTION_KEY,null));}
+        catch(RuntimeException error){android.util.Log.w("LutUI","ui_language_unreadable",error);return null;}
     }
-    /** The choice saved on this card, or null: first start, another card, or unreadable. */
-    static String onCard(){
+    /** Reads only, in every process: the choice so far, else Chinese. */
+    static String load(Context context){
+        String camera=inCamera(context);return I18n.decode(camera!=null?camera:onCard());
+    }
+    /** The library opens: call before it creates its folder on the card. */
+    static LanguageChoice decide(Context context){
+        String camera=inCamera(context),card=onCard();boolean asked=options(context).getBoolean(ASKED,false);
+        String[] files=ProductFiles.library().list();boolean library=files!=null&&files.length>0;
+        LanguageChoice choice=LanguageChoice.decide(camera,card,library,asked);
+        if(choice.ask){if(!asked)options(context).edit().putBoolean(ASKED,true).commit();}
+        else if(choice.saveCamera)store(context,choice.language);
+        // Best effort: a write-protected card neither asks nor complains.
+        boolean written=choice.saveCard&&writeCard(choice.language);
+        SupportDiagnostics.event("ui_language_choice","value="+choice.language+" ask="+choice.ask+" camera="+camera+" card="+card+" library="+library+" asked="+asked+" card_written="+written);
+        return choice;
+    }
+    /** The choice on this card, or null: none, another file, or unreadable. */
+    private static String onCard(){
         File file=ProductFiles.language();
         if(!file.isFile()||file.length()>256)return null;
         try{
@@ -25,11 +42,17 @@ final class UiLanguage {
             return I18n.fromCard(new String(bytes,"UTF-8"));
         }catch(IOException error){android.util.Log.w("LutUI","ui_language_card_unreadable",error);return null;}
     }
-    /** Saves on the card (through a temporary name) and in the camera. True
-     * when the card has it: that is what stops the language page asking. */
+    private static boolean store(Context context,String language){
+        return options(context).edit().putString(I18n.OPTION_KEY,language).remove(ASKED).commit();
+    }
+    /** True when the next start opens in this language. The camera's copy is
+     * enough; the card's alone counts only while the camera has none. */
     static boolean save(Context context,String value){
-        String language=I18n.decode(value);
-        context.getSharedPreferences(I18n.OPTIONS,0).edit().putString(I18n.OPTION_KEY,language).commit();
+        String language=I18n.decode(value);boolean camera=store(context,language);
+        if(!camera&&inCamera(context)!=null)return false;
+        return writeCard(language)||camera;
+    }
+    private static boolean writeCard(String language){
         File file=ProductFiles.language(),temp=new File(file.getParentFile(),"LANGUAGE.TM~");
         try{
             LutLibrary.ensureDirectory(file.getParentFile());temp.delete();

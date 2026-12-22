@@ -9,6 +9,6 @@ final class ProductFiles {
     static File builtins(){return new File(root(),"BUILTIN");}
     /** ＋RAW: Lightroom sidecar templates and profiles per LUT (LightroomLook). */
     static File looks(){return new File(root(),"LOOKS");}
-    /** 语言 / Language on this card; missing on a new card, so it asks again. */
+    /** Copy of the 语言 / Language choice (LanguageChoice). */
     static File language(){return new File(root(),I18n.CARD_FILE);}
 }
