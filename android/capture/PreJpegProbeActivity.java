@@ -614,6 +614,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productUi()){productHud=new PhotoHud(this);frame.addView(productHud,new FrameLayout.LayoutParams(-1,-1));status.setVisibility(View.GONE);
             // 界面动效 comes with the Intent (LibraryActivity.launchCapture); this process reads no preference file for it.
             productHud.motion(uiMotion());productHud.steady=hudSteady;
+            productHud.loadingPercent=5;productHud.progress="5%";
             if(getIntent().getBooleanExtra("motion_probe",false))productHud.probeAllocations();}
         page=frame;setContentView(frame);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -741,7 +742,31 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(!surfaceGate.claim(active,prepared,closed,holder!=null))return;
         ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;
         event("surface_ready","lifecycle callback received; Android isValid is not a camera prerequisite");
+        openStep=0;loadingStep(I18n.t("正在打开相机"),15);ui.post(openNext);
+    }
+    /** Opening runs in steps, each its own message, so the loading card can
+     * show how far it is; the order of the camera calls is unchanged. A step
+     * that finds the session closed stops there. */
+    private int openStep;
+    private final Runnable openNext=new Runnable(){public void run(){
+        if(closed||destroyed)return;
         try{
+            switch(openStep++){
+                case 0:openCamera();loadingStep(I18n.t("正在设置照片尺寸与画质"),30);break;
+                case 1:openCapture();loadingStep(I18n.t("正在载入曝光、对焦与白平衡"),52);break;
+                case 2:openViewfinderControls();loadingStep(I18n.t("正在启动取景"),86);break;
+                default:startCamera();return;
+            }
+            ui.post(this);
+        }catch(Throwable e){failure("open",e);close();}
+    }};
+    /** The loading card before the first live frame: the step under way and its share of the start-up. */
+    private void loadingStep(String step,int percent){
+        if(productHud==null||!productHud.mode.equals("loading"))return;
+        productHud.detail=step;productHud.loadingPercent=percent;productHud.progress=percent+"%";productHud.update();
+    }
+    private void openCamera()throws Exception{
+        {
             // Start EE after listener registration so its readiness event is not
             // lost during open(). Retain the user's existing shooting settings.
             event("camera_api_lookup","CameraEx.OpenOptions");
@@ -755,6 +780,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("camera_zoom",zoomValues(p));
             event("camera_capabilities","drive="+p.get("drive-mode-values")+" sizes="+p.get("picture-size-values")
                 +" quality="+p.get("jpeg-quality-values")+" apsc="+apscParameters(p));
+        }
+    }
+    private void openCapture()throws Exception{
+        {
+            Camera.Parameters p=camera.getParameters();Camera.Size size=p.getPictureSize();
             if(productUi()){
                 PhotoFormat advertised=new PhotoFormat(initialCaptureSettings,null,filterStore);
                 sensorMaximum=advertised.nativeMaximum;
@@ -821,6 +851,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 event("quality_capabilities","values="+captureQuality.advertised);
                 event("quality_configured",captureQuality.detail());
             }
+        }
+    }
+    private void openViewfinderControls()throws Exception{
+        {
             if(productUi()){
                 // The camera's own picture review ("自动检视") stays as the user set
                 // it. Switched off, the firmware returns to live view 0.1-0.2 s
@@ -829,6 +863,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 // v0.10.1-beta.1 switched it off for the session.
                 openControls();
             }
+        }
+    }
+    private void startCamera()throws Exception{
+        {
+            Camera.Parameters p=camera.getParameters();
             registerCameraListeners();
             if(productUi()){
                 telemetry=new CaptureTelemetry(this,ui,new CaptureTelemetry.Observer(){
@@ -866,7 +905,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             ui.postDelayed(new Runnable(){public void run(){if(!closed&&gate.state()==PreJpegGate.State.NEW){
                 failure("preview_start_timeout",new IOException("no native preview notification; RAW registration skipped"));close();
             }}},5000);
-        }catch(Throwable e){failure("open",e);close();}
+        }
     }
     private void openCaptureSetup(boolean product)throws Exception{
         final android.content.SharedPreferences memory=getSharedPreferences("viewfinder_controls",0);
@@ -940,6 +979,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     private void onPreviewStarted(){
         event("preview_started","state="+gate.state());
+        if(productUi())ui.post(new Runnable(){public void run(){if(!closed)loadingStep(I18n.t("即将就绪"),94);}});
         if(productUi()&&review!=null)ui.post(new Runnable(){public void run(){
             if(!closed)review.refreshVideoRect();
         }});
