@@ -86,6 +86,8 @@ final class PhotoHud extends View {
     private static final String[] PROCESSING_LABELS={"拍摄","显影","调色","保存"};
     String mode="loading",name="LUT Camera",detail=I18n.t("正在准备拍摄"),footer="",progress="",tag="";
     CaptureProgress.Stage processingStage=CaptureProgress.Stage.CAPTURE;
+    /** Start-up share shown under the loading step, 0-100; -1 hides the bar. */
+    int loadingPercent=-1;
     boolean liveInfoVisible=true;
     String liveExposure="",liveCompensation="+0.0 EV",qualityLabel="",liveMode="P",liveIso="",liveWhiteBalance="";
     /** Active white balance shift ("A2 G1") over the WB readout; empty at 0,0. */
@@ -286,6 +288,12 @@ final class PhotoHud extends View {
     private void text(Canvas c,String value,float x,float y,int size,int color){label(c,value,x,y,size,color,Paint.Align.LEFT);}
     private void right(Canvas c,String value,float x,float y,int size,int color){label(c,value,x,y,size,color,Paint.Align.RIGHT);}
     private void center(Canvas c,String value,float x,float y,int size,int color){label(c,value,x,y,size,color,Paint.Align.CENTER);}
+    private void loadingBar(Canvas c,float w){
+        float right=w-28,fill=28+(right-28)*Math.min(100,loadingPercent)/100f;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(CameraPage.LINE);c.drawRect(28,212,right,218,p);
+        p.setColor(CameraPage.ACCENT);c.drawRect(28,212,fill,218,p);
+    }
     private final UiDraw.Fit fits=new UiDraw.Fit();
     /** Shortened once and reused while the text stays (UiDraw.Fit). */
     private String fit(String s,float width,int size){return fits.fit(p,s,width,size);}
@@ -654,7 +662,10 @@ final class PhotoHud extends View {
                             paragraph=paragraph.substring(count);line++;
                         }
                     }
-                }else text(c,fit(progress,w-56,19),28,244,19,CameraPage.ACCENT);
+                }else{
+                    if(mode.equals("loading")&&loadingPercent>=0)loadingBar(c,w);
+                    text(c,fit(progress,w-56,19),28,244,19,CameraPage.ACCENT);
+                }
                 if(!mode.equals("error"))text(c,fit(name,w-56,17),28,286,17,CameraPage.MUTED);
                 text(c,fit(footer,w-56,17),28,443,17,CameraPage.MUTED);
             }
