@@ -7,4 +7,6 @@ final class ProductFiles {
     static File library(){return new File(root(),"LIBRARY");}
     static File photos(){return new File(root(),"PHOTOS");}
     static File builtins(){return new File(root(),"BUILTIN");}
+    /** ＋RAW: Lightroom sidecar templates and profiles per LUT (LightroomLook). */
+    static File looks(){return new File(root(),"LOOKS");}
 }
