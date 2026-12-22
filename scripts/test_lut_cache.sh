@@ -29,3 +29,9 @@ if [[ "${SANITIZE:-0}" == 1 ]]; then
 fi
 "$compiler" "${flags[@]}" native/core.cpp native/lut_cache.cpp native/lut_cache_tests.cpp -o out/lut-cache-tests/run
 out/lut-cache-tests/run out/lut-cache-tests out/tests/ID33.CUB out/tests/DOMAIN.CUB out/tests/COLOR17.CUB out/lut-cache-tests/GRID65.CUB out/lut-cache-tests/COLOR33.CUB
+# ＋RAW's Lightroom table is read from the compiled LUT in Java: check it
+# against the text of the cube the native code just compiled.
+java_home="${JAVA_HOME:-$(/usr/libexec/java_home -v 17)}"
+mkdir -p out/lut-cache-tests/classes
+"$java_home/bin/javac" -encoding UTF-8 -d out/lut-cache-tests/classes android/storage/LightroomLook.java android/storage/LightroomPending.java android/storage/LutLibrary.java android/storage/LibraryChangedException.java android/ui/I18n.java android-tests/LightroomLookTest.java
+"$java_home/bin/java" -cp out/lut-cache-tests/classes io.github.englandlobster.lutcamera.LightroomLookTest --native out/lut-cache-tests/LAST.BIN out/lut-cache-tests/COLOR33.CUB

@@ -42,6 +42,8 @@ int main(int argc,char** argv){try{
         }
         bool failed=false;try{source.saveCompiled(std::string(argv[1])+"/MISSING/TABLE.BIN",id);}catch(const std::exception&){failed=true;}check(failed,"failed write accepted");
         compiled.loadCompiled(path,id);same(source,compiled);
+        // Kept for LightroomLookTest --native, which reads this format in Java.
+        if(arg==argc-1)source.saveCompiled(std::string(argv[1])+"/LAST.BIN",id);
         std::cout<<"PASS "<<argv[arg]<<" grid="<<source.size()<<" text_ms="<<parse<<" binary_ms="<<load<<" bytes="<<bytes.size()<<" exact_nodes_axes=true corrupt_rejection=9\n";
     }
     std::remove(path.c_str());std::remove(bad.c_str());std::cout<<"PASS exhaustive 16777216 RGB outputs identical; failed loads preserve previous LUT\n";return 0;

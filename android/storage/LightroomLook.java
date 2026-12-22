@@ -1,14 +1,20 @@
 package io.github.englandlobster.lutcamera;
 
 import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.Set;
+import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 
 /** The LUT as an Adobe Camera Raw "look", so Lightroom and Photoshop can put
- * the same LUT on the RAW afterwards (保存方式 ＋RAW).
+ * the same LUT on the RAW afterwards (保存方式 ＋RAW). Colours come close to the
+ * in-camera photo but are not identical: there the LUT runs on Sony's
+ * developed picture, here on Adobe's.
  *
- * A .cube becomes an RGB table as Camera Raw's Create Profile writes one: 3D,
+ * The LUT becomes an RGB table as Camera Raw's Create Profile writes one: 3D,
  * at most 32 divisions (a larger cube is sampled onto 32 by tetrahedral
  * lookup, as Create Profile does), samples stored as 16-bit differences from
  * the identity, then sRGB primaries and encoding, colours outside clipped,
@@ -17,155 +23,154 @@ import java.util.zip.Deflater;
  * alphabet, least significant digit first. Checked against a table Photoshop's
  * Create Profile wrote (md5, header, tail) and by an independent decoder.
  *
- * Two files come out of it: a sidecar (DSC01234.XMP beside DSC01234.ARW: the
- * look with its settings and table, over the body's "Camera Standard"
- * profile, which Lightroom Classic reads on import and Camera Raw on open),
- * and a look profile to import once into Lightroom / Camera Raw.
+ * The samples are read from the LUT's compiled TABLE.BIN (native
+ * Lut::saveCompiled, Q12), the values the camera itself grades with. Parsing
+ * the .cube text again took about 10 s per LUT on an ILCE-6300. The file is
+ * read once, two blue slices in memory at a time, so a 65³ LUT needs no more
+ * heap than a 33³ one (well under 1 MB in all).
+ *
+ * Two files come out of it: a sidecar template (copied beside each RAW, with
+ * the shot's base profile filled in), and a look profile to import once into
+ * Lightroom / Camera Raw.
  *
  * Pure Java with no Android types: the host tests run it. */
 final class LightroomLook {
     /** Create Profile's largest table; older Camera Raw reads no more. */
     static final int MAX_DIVISIONS=32;
-    /** Sony's Standard creative style, which 拍摄底色：标准 selects in camera. */
-    static final String BASE_PROFILE="Camera Standard";
     static final String GROUP="LUT Camera";
     private static final String ALPHABET="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?`'|()[]{}@%$#";
     private LightroomLook(){}
 
-    /** A 3D cube: n divisions, rgb in file order (red fastest), 16-bit. */
-    static final class Cube {
-        final int n;final char[] rgb;
-        Cube(int n,char[] rgb){this.n=n;this.rgb=rgb;}
-        /** Output channel c (0-1) at node (r,g,b). */
-        float at(int r,int g,int b,int c){return rgb[(((b*n+g)*n+r)*3)+c]/65535f;}
+    /** Adobe's camera matching profile for the Creative Style the shot was
+     * developed with, or null. Adobe has none for 黄昏, 夜景, 红叶, 黑白 and
+     * 棕褐色, and none for a Picture Effect: then the sidecar names no profile
+     * and Lightroom uses its default, instead of naming a wrong one. */
+    static String baseProfile(String colorMode,String pictureEffect){
+        if(colorMode==null||pictureEffect!=null&&!pictureEffect.equals("off"))return null;
+        String[] known={"standard","Camera Standard","vivid","Camera Vivid","neutral","Camera Neutral","portrait","Camera Portrait",
+            "landscape","Camera Landscape","clear","Camera Clear","deep","Camera Deep","light","Camera Light"};
+        for(int i=0;i<known.length;i+=2)if(known[i].equals(colorMode))return known[i+1];
+        return null;
     }
 
-    /** Reads a 3D .cube (0-1 domain). 16-bit samples keep a 65³ cube at 1.6 MB. */
-    static Cube parse(File file)throws IOException{
-        BufferedReader in=new BufferedReader(new InputStreamReader(new FileInputStream(file),"UTF-8"),65536);
-        try{
-            int n=0,count=0;char[] rgb=null;float[] v=new float[3];String line;
-            while((line=in.readLine())!=null){
-                line=line.trim();
-                if(line.length()==0||line.charAt(0)=='#')continue;
-                char first=line.charAt(0);
-                if(first>='A'&&first<='Z'){
-                    if(line.startsWith("LUT_3D_SIZE")){
-                        if(rgb!=null)throw new IOException("cube: repeated LUT_3D_SIZE");
-                        n=Integer.parseInt(line.substring(11).trim());
-                        if(n<2||n>256)throw new IOException("cube: size "+n);
-                        rgb=new char[n*n*n*3];
-                    }else if(line.startsWith("LUT_1D_SIZE"))throw new IOException("cube: 1D LUT");
-                    else if(line.startsWith("DOMAIN_MIN"))unit(line.substring(10),0f);
-                    else if(line.startsWith("DOMAIN_MAX"))unit(line.substring(10),1f);
-                    else if(line.startsWith("LUT_3D_INPUT_RANGE")){float[] r=numbers(line.substring(18),2);if(r[0]!=0f||r[1]!=1f)throw new IOException("cube: input range");}
-                    continue; // TITLE and other keywords
-                }
-                if(rgb==null)throw new IOException("cube: data before LUT_3D_SIZE");
-                if(count>=n*n*n)throw new IOException("cube: too many rows");
-                three(line,v);
-                for(int c=0;c<3;c++){float x=v[c];if(!(x>0f))x=0f;else if(x>1f)x=1f;rgb[count*3+c]=(char)Math.round(x*65535f);}
-                count++;
-            }
-            if(rgb==null||count!=n*n*n)throw new IOException("cube: "+count+" rows for size "+n);
-            return new Cube(n,rgb);
-        }finally{in.close();}
-    }
-    private static void unit(String text,float want)throws IOException{
-        float[] d=numbers(text,3);
-        for(float x:d)if(x!=want)throw new IOException("cube: domain is not 0-1");
-    }
-    private static float[] numbers(String text,int count)throws IOException{
-        String[] parts=text.trim().split("\\s+");
-        if(parts.length!=count)throw new IOException("cube: bad keyword values");
-        float[] out=new float[count];
-        try{for(int i=0;i<count;i++)out[i]=Float.parseFloat(parts[i]);}catch(NumberFormatException e){throw new IOException("cube: bad number");}
-        return out;
-    }
-    /** Three numbers separated by spaces or tabs, without split's regex. */
-    private static void three(String line,float[] out)throws IOException{
-        int at=0,len=line.length();
-        for(int c=0;c<3;c++){
-            while(at<len&&(line.charAt(at)==' '||line.charAt(at)=='\t'))at++;
-            int start=at;
-            while(at<len&&line.charAt(at)!=' '&&line.charAt(at)!='\t')at++;
-            if(start==at)throw new IOException("cube: short row");
-            try{out[c]=Float.parseFloat(line.substring(start,at));}catch(NumberFormatException e){throw new IOException("cube: bad number");}
-        }
-        while(at<len&&(line.charAt(at)==' '||line.charAt(at)=='\t'))at++;
-        if(at!=len)throw new IOException("cube: long row");
-    }
+    // ---- TABLE.BIN -> RGB table --------------------------------------------
 
+    private static final int PREFIX=8+4+64,AXES=3*256*3*4,ONE=16384;
     /** The table's divisions for a cube of n. */
     static int divisions(int n){return Math.min(n,MAX_DIVISIONS);}
 
-    /** The RGB table's bytes (DNG SDK dng_rgb_table layout, version 1). */
-    static byte[] table(Cube cube){
-        int m=divisions(cube.n);boolean keep=m==cube.n;
-        ByteArrayOutputStream out=new ByteArrayOutputStream(16+m*m*m*6+28);
-        u32(out,1);u32(out,1);u32(out,3);u32(out,m);
-        float[] s=new float[3];
-        // Red outermost in the table, red fastest in the cube.
-        for(int r=0;r<m;r++)for(int g=0;g<m;g++)for(int b=0;b<m;b++){
-            if(keep){for(int c=0;c<3;c++)s[c]=cube.at(r,g,b,c);}
-            else lookup(cube,(float)r/(m-1),(float)g/(m-1),(float)b/(m-1),s);
-            int[] index={r,g,b};
-            for(int c=0;c<3;c++){
-                float x=s[c];if(!(x>0f))x=0f;else if(x>1f)x=1f;
-                int value=Math.round(x*65535f);
-                u16(out,(value-grid(index[c],m))&0xFFFF);
+    /** The RGB table's bytes (DNG SDK dng_rgb_table layout, version 1) of a
+     * compiled LUT. lutId: the .cube's SHA-256 the file must carry. */
+    static byte[] table(File compiled,String lutId)throws IOException{
+        CRC32 crc=new CRC32();InputStream in=new FileInputStream(compiled);
+        try{
+            byte[] head=new byte[PREFIX+AXES];read(in,head,crc);
+            ByteBuffer h=ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
+            if(!new String(head,0,8,"US-ASCII").equals("SLUTB001"))throw new IOException("compiled LUT version");
+            int n=h.getInt(8);
+            if(n<2||n>65||compiled.length()!=PREFIX+AXES+(long)n*n*n*12+4)throw new IOException("compiled LUT size");
+            if(!new String(head,12,64,"US-ASCII").equals(lutId))throw new IOException("compiled LUT of another cube");
+            // Node positions in the cube (Q14) for every 8-bit input: they carry DOMAIN_MIN / MAX.
+            int[][] axis=new int[3][256];boolean unit=true;
+            for(int c=0,stride=3;c<3;c++,stride*=n)for(int v=0;v<256;v++){
+                int at=PREFIX+(c*256+v)*12;axis[c][v]=h.getInt(at)/stride*ONE+h.getInt(at+8);
+                if(Math.abs(axis[c][v]-(int)((v*(n-1L)*ONE+127)/255))>1)unit=false;
+                if(axis[c][v]<0||axis[c][v]>(n-1)*ONE||v>0&&axis[c][v]<axis[c][v-1])throw new IOException("compiled LUT axis");
             }
-        }
-        u32(out,0);   // primaries: sRGB
-        u32(out,1);   // encoding: sRGB
-        u32(out,0);   // gamut: clip
-        f64(out,0.0); // Profile Amount bounds: 0 to 200 %
-        f64(out,2.0);
-        return out.toByteArray();
+            int m=unit?divisions(n):MAX_DIVISIONS;boolean keep=unit&&m==n;
+            int[][] cell=new int[3][m],frac=new int[3][m];
+            for(int c=0;c<3;c++)for(int i=0;i<m;i++){
+                int pos;
+                if(unit)pos=(int)(((long)i*(n-1)*ONE+(m-1)/2)/(m-1));
+                else{int x=i*255,v=x/(m-1),r=x%(m-1);pos=axis[c][v]+(r==0?0:(int)((long)(axis[c][v+1]-axis[c][v])*r/(m-1)));}
+                int k=Math.min(pos/ONE,n-2);cell[c][i]=k;frac[c][i]=pos-k*ONE;
+            }
+            byte[] out=new byte[16+m*m*m*6+28];
+            u32(out,0,1);u32(out,4,1);u32(out,8,3);u32(out,12,m);
+            int[] grid=new int[m];for(int i=0;i<m;i++)grid[i]=grid(i,m);
+            // Red outermost in the table, red fastest in the cube.
+            int row=n*3;byte[] raw=new byte[n*n*12];int[] low=new int[n*n*3],high=new int[n*n*3];
+            int loaded=-1; // the slice in high; low holds the one before it
+            for(int b=0;b<m;b++){
+                int want=cell[2][b]+1;
+                while(loaded<want){int[] t=low;low=high;high=t;slice(in,raw,high,crc);loaded++;}
+                int dz=frac[2][b];
+                for(int g=0;g<m;g++){
+                    int dy=frac[1][g],line=cell[1][g]*row,at=16+(g*m+b)*6;
+                    for(int r=0;r<m;r++,at+=m*m*6){
+                        int dx=frac[0][r],p0=line+cell[0][r]*3;
+                        if(keep){
+                            int[] s=dz==0?low:high;int p=p0+(dx==0?0:3)+(dy==0?0:row);
+                            u16(out,at,unit16(s[p]<<4)-grid[r]);u16(out,at+2,unit16(s[p+1]<<4)-grid[g]);u16(out,at+4,unit16(s[p+2]<<4)-grid[b]);
+                            continue;
+                        }
+                        // The same tetrahedra and weights as native Lut::apply.
+                        int[] s1,s2;int p1,p2,w0,w1,w2,w3;
+                        if(dx>=dy){
+                            if(dy>=dz){s1=low;p1=p0+3;s2=low;p2=p1+row;w0=ONE-dx;w1=dx-dy;w2=dy-dz;w3=dz;}
+                            else if(dx>=dz){s1=low;p1=p0+3;s2=high;p2=p1;w0=ONE-dx;w1=dx-dz;w2=dz-dy;w3=dy;}
+                            else{s1=high;p1=p0;s2=high;p2=p0+3;w0=ONE-dz;w1=dz-dx;w2=dx-dy;w3=dy;}
+                        }else{
+                            if(dz>=dy){s1=high;p1=p0;s2=high;p2=p0+row;w0=ONE-dz;w1=dz-dy;w2=dy-dx;w3=dx;}
+                            else if(dz>=dx){s1=low;p1=p0+row;s2=high;p2=p1;w0=ONE-dy;w1=dy-dz;w2=dz-dx;w3=dx;}
+                            else{s1=low;p1=p0+row;s2=low;p2=p1+3;w0=ONE-dy;w1=dy-dx;w2=dx-dz;w3=dz;}
+                        }
+                        int p3=p0+3+row;
+                        // Q12 vertices within ±16 and weights summing to 2^14 fit an int.
+                        u16(out,at,unit16((low[p0]*w0+s1[p1]*w1+s2[p2]*w2+high[p3]*w3+512)>>10)-grid[r]);
+                        u16(out,at+2,unit16((low[p0+1]*w0+s1[p1+1]*w1+s2[p2+1]*w2+high[p3+1]*w3+512)>>10)-grid[g]);
+                        u16(out,at+4,unit16((low[p0+2]*w0+s1[p1+2]*w1+s2[p2+2]*w2+high[p3+2]*w3+512)>>10)-grid[b]);
+                    }
+                }
+            }
+            while(loaded<n-1){slice(in,raw,high,crc);loaded++;} // a DOMAIN that ends early
+            long sum=crc.getValue();byte[] tail=new byte[4];read(in,tail,null);
+            if((ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN).getInt()&0xFFFFFFFFL)!=sum)throw new IOException("compiled LUT checksum");
+            int end=16+m*m*m*6;
+            u32(out,end,0);   // primaries: sRGB
+            u32(out,end+4,1); // encoding: sRGB
+            u32(out,end+8,0); // gamut: clip
+            long two=Double.doubleToLongBits(2.0); // Profile Amount bounds: 0.0 to 2.0 (200 %)
+            for(int k=0;k<8;k++)out[end+20+k]=(byte)(two>>>(8*k));
+            return out;
+        }finally{in.close();}
     }
-    private static void u16(ByteArrayOutputStream out,int v){out.write(v&0xFF);out.write((v>>>8)&0xFF);}
-    private static void u32(ByteArrayOutputStream out,int v){for(int k=0;k<4;k++)out.write((v>>>(8*k))&0xFF);}
-    private static void f64(ByteArrayOutputStream out,double d){long v=Double.doubleToLongBits(d);for(int k=0;k<8;k++)out.write((int)(v>>>(8*k))&0xFF);}
+    private static void read(InputStream in,byte[] bytes,CRC32 crc)throws IOException{
+        for(int at=0;at<bytes.length;){int k=in.read(bytes,at,bytes.length-at);if(k<0)throw new IOException("compiled LUT cut short");at+=k;}
+        if(crc!=null)crc.update(bytes,0,bytes.length);
+    }
+    private static void slice(InputStream in,byte[] raw,int[] values,CRC32 crc)throws IOException{
+        read(in,raw,crc);ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(values);
+    }
+    /** 0-65536 (1.0) clipped and scaled to 0-65535. */
+    private static int unit16(int v){return v<=0?0:v>=65536?65535:v-((v+32767)>>16);}
+    private static void u16(byte[] out,int at,int v){out[at]=(byte)v;out[at+1]=(byte)(v>>8);}
+    private static void u32(byte[] out,int at,int v){for(int k=0;k<4;k++)out[at+k]=(byte)(v>>>(8*k));}
     /** The identity's 16-bit value at division i of m. */
     static int grid(int i,int m){return (int)(((long)i*0xFFFF+(m-1)/2)/(m-1));}
 
-    /** Tetrahedral interpolation in the cube, as the DNG SDK does. */
-    static void lookup(Cube cube,float pr,float pg,float pb,float[] out){
-        int n=cube.n;float xr=pr*(n-1),xg=pg*(n-1),xb=pb*(n-1);
-        int r=Math.min((int)xr,n-2),g=Math.min((int)xg,n-2),b=Math.min((int)xb,n-2);
-        float fr=xr-r,fg=xg-g,fb=xb-b;
-        // Corners passed from c000 to c111 and the weights of the three edges.
-        int ar,ag,ab,br,bg,bb;float w0,w1,w2;
-        if(fr>fg){
-            if(fg>fb){ar=1;ag=0;ab=0;br=1;bg=1;bb=0;w0=fr;w1=fg;w2=fb;}
-            else if(fr>fb){ar=1;ag=0;ab=0;br=1;bg=0;bb=1;w0=fr;w1=fb;w2=fg;}
-            else{ar=0;ag=0;ab=1;br=1;bg=0;bb=1;w0=fb;w1=fr;w2=fg;}
-        }else if(fb>fg){ar=0;ag=0;ab=1;br=0;bg=1;bb=1;w0=fb;w1=fg;w2=fr;}
-        else if(fb>fr){ar=0;ag=1;ab=0;br=0;bg=1;bb=1;w0=fg;w1=fb;w2=fr;}
-        else{ar=0;ag=1;ab=0;br=1;bg=1;bb=0;w0=fg;w1=fr;w2=fb;}
-        for(int c=0;c<3;c++){
-            float c000=cube.at(r,g,b,c),ca=cube.at(r+ar,g+ag,b+ab,c),cb=cube.at(r+br,g+bg,b+bb,c),c111=cube.at(r+1,g+1,b+1,c);
-            out[c]=c000+w0*(ca-c000)+w1*(cb-ca)+w2*(c111-cb);
-        }
-    }
-
-    /** Adobe's big-table text: length, zlib, base 85 (least significant first). */
-    static String encode(byte[] bytes){
-        ByteArrayOutputStream packed=new ByteArrayOutputStream(bytes.length/2+64);
-        u32(packed,bytes.length);
-        Deflater deflater=new Deflater(Deflater.DEFAULT_COMPRESSION);
+    /** Adobe's big-table text (ASCII): length, zlib, base 85 (least significant first). */
+    static byte[] encode(byte[] bytes){
+        Deflater deflater=new Deflater(Deflater.DEFAULT_COMPRESSION);byte[] data=new byte[bytes.length/2+1024];int size=4;
+        u32(data,0,bytes.length);
         try{
-            deflater.setInput(bytes);deflater.finish();byte[] buffer=new byte[65536];
-            while(!deflater.finished()){int k=deflater.deflate(buffer);packed.write(buffer,0,k);}
+            deflater.setInput(bytes);deflater.finish();
+            while(!deflater.finished()){
+                if(size==data.length){byte[] more=new byte[data.length+data.length/2];System.arraycopy(data,0,more,0,size);data=more;}
+                size+=deflater.deflate(data,size,data.length-size);
+            }
         }finally{deflater.end();}
-        byte[] data=packed.toByteArray();
-        StringBuilder text=new StringBuilder(data.length*5/4+5);
-        for(int i=0;i<data.length;i+=4){
-            int len=Math.min(4,data.length-i);long value=0;
-            for(int k=0;k<len;k++)value|=(long)(data[i+k]&0xFF)<<(8*k);
-            for(int k=0;k<=len;k++){text.append(ALPHABET.charAt((int)(value%85)));value/=85;}
+        byte[] digits=new byte[85];for(int i=0;i<85;i++)digits[i]=(byte)ALPHABET.charAt(i);
+        byte[] text=new byte[size/4*5+(size%4==0?0:size%4+1)];int to=0;
+        for(int i=0;i<size;i+=4){
+            int len=Math.min(4,size-i),value=0;
+            for(int k=0;k<len;k++)value|=(data[i+k]&0xFF)<<(8*k);
+            // Unsigned division by 85 without long arithmetic, slow on these CPUs.
+            int q=(value>>>1)/85<<1,r=value-q*85;if(r>=85){r-=85;q++;}
+            text[to++]=digits[r];
+            for(int k=0;k<len;k++){text[to++]=digits[q%85];q/=85;}
         }
-        return text.toString();
+        return text;
     }
 
     static String md5(byte[] bytes){
@@ -178,17 +183,19 @@ final class LightroomLook {
 
     /** A converted LUT: the table's id (its MD5) and encoded text. */
     static final class Look {
-        final String name,id,table;
-        Look(String name,String id,String table){this.name=name;this.id=id;this.table=table;}
+        final String name,id;final byte[] table;
+        Look(String name,String id,byte[] table){this.name=name;this.id=id;this.table=table;}
     }
-    static Look look(String name,Cube cube){
-        byte[] bytes=table(cube);
+    static Look look(String name,File compiled,String lutId)throws IOException{
+        byte[] bytes=table(compiled,lutId);
         return new Look(name,md5(bytes),encode(bytes));
     }
 
-    /** The photo's sidecar: Camera Standard with the look over it at 100 %. */
-    static String sidecar(Look look){
-        StringBuilder x=new StringBuilder(look.table.length()+2048);
+    /** place() writes the shot's crs:CameraProfile after this line. */
+    private static final String BASE_AFTER="crs:WhiteBalance=\"As Shot\"\n";
+    /** The sidecar without a base profile, split around the table text. */
+    static String[] sidecar(Look look){
+        StringBuilder x=new StringBuilder(2048);
         x.append("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"LUT Camera\">\n")
          .append(" <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n")
          .append("  <rdf:Description rdf:about=\"\"\n")
@@ -196,10 +203,9 @@ final class LightroomLook {
         attr(x,"   ","Version","17.0");
         attr(x,"   ","ProcessVersion","15.4");
         attr(x,"   ","WhiteBalance","As Shot");
-        attr(x,"   ","CameraProfile",BASE_PROFILE);
         attr(x,"   ","HasSettings","True");
-        attr(x,"   ","Table_"+look.id,look.table);
-        x.append(">\n   <crs:Look>\n    <rdf:Description\n");
+        String before=x.append("   crs:Table_").append(look.id).append("=\"").toString();x.setLength(0);
+        x.append("\"\n>\n   <crs:Look>\n    <rdf:Description\n");
         attr(x,"     ","Name",look.name);
         attr(x,"     ","Amount","1");
         attr(x,"     ","UUID",look.id);
@@ -215,13 +221,13 @@ final class LightroomLook {
         attr(x,"       ","RGBTable",look.id);
         x.append("/>\n     </crs:Parameters>\n    </rdf:Description>\n   </crs:Look>\n")
          .append("  </rdf:Description>\n </rdf:RDF>\n</x:xmpmeta>\n");
-        return x.toString();
+        return new String[]{before,x.toString()};
     }
 
     /** The look as a profile file, as Create Profile writes one, for
-     * Lightroom's Import Develop Profiles and Presets. */
-    static String profile(Look look){
-        StringBuilder x=new StringBuilder(look.table.length()+2048);
+     * Lightroom's Import Develop Profiles and Presets; split like sidecar(). */
+    static String[] profile(Look look){
+        StringBuilder x=new StringBuilder(2048);
         x.append("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"LUT Camera\">\n")
          .append(" <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n")
          .append("  <rdf:Description rdf:about=\"\"\n")
@@ -233,13 +239,13 @@ final class LightroomLook {
             {"CameraModelRestriction",""},{"Copyright",""},{"ContactInfo",""},{"Version","17.0"},
             {"ProcessVersion","15.4"},{"ConvertToGrayscale","False"},{"RGBTable",look.id}};
         for(String[] kv:keys)attr(x,"   ",kv[0],kv[1]);
-        attr(x,"   ","Table_"+look.id,look.table);
-        attr(x,"   ","HasSettings","True");
+        String before=x.append("   crs:Table_").append(look.id).append("=\"").toString();x.setLength(0);
+        x.append("\"\n");attr(x,"   ","HasSettings","True");
         x.append(">\n");
         alt(x,"   ","Name",look.name);
         alt(x,"   ","Group",GROUP);
         x.append("  </rdf:Description>\n </rdf:RDF>\n</x:xmpmeta>\n");
-        return x.toString();
+        return new String[]{before,x.toString()};
     }
 
     private static void attr(StringBuilder x,String indent,String key,String value){
@@ -263,51 +269,90 @@ final class LightroomLook {
 
     // ---- Files on the card -------------------------------------------------
 
+    /** Bump when the template changes: old files then get replaced (prune). */
+    private static final String FORMAT="2";
     /** 8.3 key of a LUT in the cache: its library id and its name (a renamed
      * import gets a new key). */
     static String key(String lutId,String name){
-        try{return md5((lutId+"\n"+name).getBytes("UTF-8")).substring(0,8);}
+        try{return md5((FORMAT+"\n"+lutId+"\n"+name).getBytes("UTF-8")).substring(0,8);}
         catch(UnsupportedEncodingException e){throw new IllegalStateException(e);}
     }
-    /** The cached sidecar for this LUT, made from its cube when missing:
-     * dir/KEY.SID, plus the profile dir/PROFILES/KEY.XMP. */
-    static File prepare(File dir,File cube,String lutId,String name)throws IOException{
-        String key=key(lutId,name);File cached=new File(dir,key+".SID");
+    static File cached(File dir,String lutId,String name){return new File(dir,key(lutId,name)+".SID");}
+    /** The cached sidecar template for this LUT, made from its compiled table
+     * when missing: dir/KEY.SID, plus the profile dir/PROFILES/KEY.XMP. */
+    static synchronized File prepare(File dir,File compiled,String lutId,String name)throws IOException{
+        File cached=cached(dir,lutId,name);
         if(cached.isFile()&&cached.length()>0)return cached;
-        Look look=look(name,parse(cube));
-        LutLibrary.directoryNote(dir,"FORMAT.INI","format=1\ncontent=LUT Camera Lightroom looks: KEY.SID sidecar templates, PROFILES/KEY.XMP profiles\n");
+        Look look=look(name,compiled,lutId);
+        LutLibrary.directoryNote(dir,"FORMAT.INI","format=1\ncontent=LUT Camera Lightroom looks: KEY.SID sidecar templates, PROFILES/KEY.XMP profiles, PENDING sidecars still to write\n");
         File profiles=new File(dir,"PROFILES");
         LutLibrary.directoryNote(profiles,"README.TXT","Import these into Lightroom Classic: File > Import Develop Profiles and Presets.\r\nPhotoshop / Camera Raw: copy them to the CameraRaw Settings folder.\r\n");
-        write(new File(profiles,key+".XMP"),profile(look).getBytes("UTF-8"));
-        write(cached,sidecar(look).getBytes("UTF-8"));
+        String[] text=profile(look);
+        write(new File(profiles,key(lutId,name)+".XMP"),text[0].getBytes("UTF-8"),look.table,text[1].getBytes("UTF-8"));
+        text=sidecar(look);
+        write(cached,text[0].getBytes("UTF-8"),look.table,text[1].getBytes("UTF-8"));
         return cached;
     }
+    /** Removes the cached files of every LUT not in keep (keys): deleted or
+     * renamed LUTs, older formats, interrupted writes. Notes stay. */
+    static synchronized int prune(File dir,Set<String> keep){
+        int removed=0;
+        for(File folder:new File[]{dir,new File(dir,"PROFILES")}){
+            File[] files=folder.listFiles();if(files==null)continue;
+            for(File f:files){
+                String name=f.getName();
+                if(!name.matches("[0-9A-F]{8}\\.(SID|XMP|T[ML]~)")||name.charAt(9)!='T'&&keep.contains(name.substring(0,8)))continue;
+                if(f.isFile()&&f.delete())removed++;
+            }
+        }
+        return removed;
+    }
     /** The sidecar Lightroom pairs with this JPEG's RAW: same name, .XMP. */
-    static File sidecarOf(File photo){
-        String name=photo.getName();int dot=name.lastIndexOf('.');
-        return new File(photo.getParentFile(),(dot<0?name:name.substring(0,dot))+".XMP");
+    static File sidecarOf(File photo){return sibling(photo,".XMP");}
+    static File sibling(File file,String extension){
+        String name=file.getName();int dot=name.lastIndexOf('.');
+        return new File(file.getParentFile(),(dot<0?name:name.substring(0,dot))+extension);
     }
-    /** Copies the cached sidecar beside the photo; an existing one is kept. */
-    static boolean place(File cached,File photo)throws IOException{
-        File target=sidecarOf(photo);
-        if(target.exists())return false;
-        write(target,readAll(cached));
-        return true;
+    /** Writes the cached sidecar beside a photo just stored, naming its base
+     * profile (null: none). A file of that name is a leftover of a deleted
+     * photo whose number the camera used again, so it is replaced. */
+    static void place(File cached,File photo,String baseProfile)throws IOException{
+        if(!photo.isFile())throw new FileNotFoundException(photo.getName());
+        long length=cached.length();if(length<=0||length>4L*1024*1024)throw new IOException("bad size "+cached.getName());
+        byte[] bytes=new byte[(int)length];DataInputStream in=new DataInputStream(new FileInputStream(cached));
+        try{in.readFully(bytes);}finally{in.close();}
+        int at=after(bytes,BASE_AFTER.getBytes("US-ASCII"));
+        if(at<0)throw new IOException("bad template "+cached.getName());
+        StringBuilder base=new StringBuilder();if(baseProfile!=null)attr(base,"   ","CameraProfile",baseProfile);
+        File target=sidecarOf(photo);temp(target).delete();
+        OutputStream out=new FileOutputStream(temp(target));
+        try{out.write(bytes,0,at);out.write(base.toString().getBytes("UTF-8"));out.write(bytes,at,bytes.length-at);out.flush();}
+        catch(IOException e){close(out);temp(target).delete();throw e;}
+        out.close();publish(target);
     }
+    private static int after(byte[] bytes,byte[] mark){
+        for(int i=0,end=Math.min(4096,bytes.length-mark.length);i<=end;i++){
+            int k=0;while(k<mark.length&&bytes[i+k]==mark[k])k++;
+            if(k==mark.length)return i+k;
+        }
+        return -1;
+    }
+    /** Temporary extension, one per process: the library may finish a
+     * sidecar while a new capture process makes the same template. */
+    static volatile String temporary=".TM~";
+    private static File temp(File target){return sibling(target,temporary);}
     /** Writes through a temporary name, so a cut-off write leaves no half file. */
-    static void write(File target,byte[] bytes)throws IOException{
-        String name=target.getName();int dot=name.lastIndexOf('.');
-        File temp=new File(target.getParentFile(),(dot<0?name:name.substring(0,dot))+".TM~");
-        temp.delete();
-        OutputStream out=new FileOutputStream(temp);
-        try{out.write(bytes);out.flush();}finally{out.close();}
+    static void write(File target,byte[]... parts)throws IOException{
+        temp(target).delete();
+        OutputStream out=new FileOutputStream(temp(target));
+        try{for(byte[] part:parts)out.write(part);out.flush();}
+        catch(IOException e){close(out);temp(target).delete();throw e;}
+        out.close();publish(target);
+    }
+    private static void close(OutputStream out){try{out.close();}catch(IOException ignored){}}
+    private static void publish(File target)throws IOException{
+        File temp=temp(target);
         if(target.exists()&&!target.delete()){temp.delete();throw new IOException("cannot replace "+target.getName());}
         if(!temp.renameTo(target)){temp.delete();throw new IOException("cannot write "+target.getName());}
-    }
-    static byte[] readAll(File file)throws IOException{
-        long length=file.length();if(length<=0||length>16L*1024*1024)throw new IOException("bad size "+file.getName());
-        byte[] bytes=new byte[(int)length];DataInputStream in=new DataInputStream(new FileInputStream(file));
-        try{in.readFully(bytes);}finally{in.close();}
-        return bytes;
     }
 }

@@ -34,7 +34,7 @@ final class I18n {
     static String settingDetail(){return english?"Interface language · 中文 / English":"界面语言 · 中文 / English";}
     static String settingValue(){return english?"English":"中文";}
 
-    /** First start on a card (no LANGUAGE.INI): the language page. Every
+    /** A new user's first start (LanguageChoice): the language page. Every
      * language is named in itself and the page's own text is in both, so it
      * reads the same whichever language was shown before. */
     static final String[] CHOICES={ZH,EN};
@@ -47,8 +47,8 @@ final class I18n {
     /** Mark of the language shown now on the language page. */
     static String pickerCurrent(String language){return current().equals(language)?"●":"";}
 
-    /** The choice on the SD card (SONYLUT/LANGUAGE.INI), so a new or
-     * formatted card asks again. */
+    /** The copy of the choice on the SD card (SONYLUT/LANGUAGE.INI), for a
+     * camera that has none of its own (LanguageChoice). */
     static final String CARD_FILE="LANGUAGE.INI";
     static String cardText(String language){return "language="+decode(language)+"\n";}
     /** "en" or "zh" from the card file's text; null when it names neither. */
@@ -194,7 +194,7 @@ final class I18n {
         "打开","Open",
         "本应用拍摄的照片 · 也可按 PLAY 键","Photos taken with this app · or press PLAY",
         "另存一张未调色的 JPEG 原片","Also saves an ungraded JPEG original",
-        "另存 RAW（同编号 ARW），附 Lightroom 用的 LUT","Also saves the RAW (ARW) with the LUT for Lightroom",
+        "另存 RAW（同编号 ARW），附 Lightroom 用的 XMP","Also saves the RAW (ARW) and an XMP for Lightroom",
         "只存 LUT 成片，出片最快、最省空间","LUT photo only: fastest and smallest",
         "画幅比例、照片像素和 JPEG 画质","Aspect ratio, image size and JPEG quality",
         "焦点滑动、右栏展开和页面过渡","Sliding focus, panel reveal and page transitions",
@@ -244,10 +244,12 @@ final class I18n {
         "原片和 LUT 成片都保存在 DCIM","Original and LUT photo both go to DCIM",
         "保存","Save",
         "一次快门，LUT 成片 + RAW","One shot, LUT photo + RAW",
-        "RAW 旁附 XMP，Lightroom 打开 RAW 即带此 LUT","An XMP carries this LUT to the RAW in Lightroom",
+        "旁附 XMP，可在 Lightroom 套用此 LUT；颜色与成片相近","XMP applies this LUT in Lightroom; color is close, not equal",
+        "Lightroom 用的 XMP 还没写好，照片不受影响","Lightroom XMP not written yet; the photo is fine",
+        "第 %d 步，共 %d 步","Step %d of %d",
         "正在打开相机","Opening the camera",
         "正在设置照片尺寸与画质","Setting photo size and quality",
-        "正在载入曝光、对焦与白平衡","Loading exposure, focus and white balance",
+        "正在载入曝光、对焦与白平衡","Loading exposure, focus and WB",
         "正在启动取景","Starting live view",
         "即将就绪","Almost ready",
         "一次快门，一张 LUT 成片","One shot, one LUT photo",

@@ -223,10 +223,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * RAW and the single graded store writes it beside the JPEG, like the
      * camera's RAW+JPEG. Verified on ILCE-6300 2.01; the ARW is not read back. */
     private boolean saveRaw;
-    /** ＋RAW: the LUT as a Lightroom look, made once per LUT off the capture
-     * threads (LightroomLook); each confirmed store copies it beside the RAW
-     * as DSCnnnnn.XMP. Null when the session saves no RAW. */
-    private java.util.concurrent.ExecutorService lookWriter;private java.util.concurrent.Future<File> lookTemplate;
+    /** ＋RAW: makes and places the Lightroom sidecars (LightroomLook) off
+     * the capture and work threads. */
+    private java.util.concurrent.ExecutorService lookWriter;
+    /** Adobe profile name of the style this shot is developed with, or null. */
+    private volatile String shotBase;
     /** Owner decision 2026-11-22: on bodies with Sony's named store receipt, a
      * graded-only/＋RAW shot is released for the next capture once storeImage
      * returns; the camera writes the card in the background. The receipt still
@@ -255,9 +256,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     /** The LUT was already applied in place when the failure records were stored. */
     private volatile boolean failureRecordsGraded;
     private static final class QueuedShot {
-        final long shot,pressedAt;final LutLibrary.Entry lut;volatile long token; // token: diagnostics only
+        final long shot,pressedAt;final LutLibrary.Entry lut;final String base;volatile long token; // token: diagnostics only
         volatile File file;volatile boolean failed,handedOff;long display=-1,ready=-1;boolean recorded;
-        QueuedShot(long shot,long pressedAt,LutLibrary.Entry lut){this.shot=shot;this.pressedAt=pressedAt;this.lut=lut;}
+        QueuedShot(long shot,long pressedAt,LutLibrary.Entry lut,String base){this.shot=shot;this.pressedAt=pressedAt;this.lut=lut;this.base=base;}
     }
     /** The released shot whose store is unconfirmed or whose record is unwritten. */
     private volatile QueuedShot queued;
@@ -614,7 +615,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productUi()){productHud=new PhotoHud(this);frame.addView(productHud,new FrameLayout.LayoutParams(-1,-1));status.setVisibility(View.GONE);
             // 界面动效 comes with the Intent (LibraryActivity.launchCapture); this process reads no preference file for it.
             productHud.motion(uiMotion());productHud.steady=hudSteady;
-            productHud.loadingPercent=5;productHud.progress="5%";
+            loadingStep(CaptureOpenSteps.PREPARE);
             if(getIntent().getBooleanExtra("motion_probe",false))productHud.probeAllocations();}
         page=frame;setContentView(frame);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -706,7 +707,6 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }else lutCache=Native.prepareDeviceLut(lut.getPath(),4);
             event("lut_load",Native.deviceLutLoadInfo(lutCache)+" source_and_load_ms="+(SystemClock.elapsedRealtime()-loadStart));
             event("lut_prepared","file="+lut);
-            if(productUi()&&rawPaired())prepareLightroomLook(selectedLut);
         }
         prepared=true;ui.post(new Runnable(){public void run(){open();}});
     }catch(Throwable e){failure("prepare",e);}
@@ -729,7 +729,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(method.getName().equals("equals"))return proxy==args[0];return "PreJpegProbeListener";
     }
     private void open(){
-        if(gate.state()==PreJpegGate.State.FAILED){ui.removeCallbacks(retrySurface);return;}
+        if(gate.state()==PreJpegGate.State.FAILED||finishOnRelease!=null){ui.removeCallbacks(retrySurface);return;} // failed, or MENU already leaving
         if(surfaceGate.waiting(active,prepared,closed)){
             long now=SystemClock.elapsedRealtime();
             if(surfaceWaitStarted<0){surfaceWaitStarted=now;event("surface_wait","waiting for lifecycle callback");}
@@ -742,170 +742,178 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(!surfaceGate.claim(active,prepared,closed,holder!=null))return;
         ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;
         event("surface_ready","lifecycle callback received; Android isValid is not a camera prerequisite");
-        openStep=0;loadingStep(I18n.t("正在打开相机"),15);ui.post(openNext);
+        openSteps.start();
     }
     /** Opening runs in steps, each its own message, so the loading card can
-     * show how far it is; the order of the camera calls is unchanged. A step
-     * that finds the session closed stops there. */
-    private int openStep;
-    private final Runnable openNext=new Runnable(){public void run(){
-        if(closed||destroyed)return;
-        try{
-            switch(openStep++){
-                case 0:openCamera();loadingStep(I18n.t("正在设置照片尺寸与画质"),30);break;
-                case 1:openCapture();loadingStep(I18n.t("正在载入曝光、对焦与白平衡"),52);break;
-                case 2:openViewfinderControls();loadingStep(I18n.t("正在启动取景"),86);break;
-                default:startCamera();return;
-            }
-            ui.post(this);
-        }catch(Throwable e){failure("open",e);close();}
-    }};
-    /** The loading card before the first live frame: the step under way and its share of the start-up. */
-    private void loadingStep(String step,int percent){
-        if(productHud==null||!productHud.mode.equals("loading"))return;
-        productHud.detail=step;productHud.loadingPercent=percent;productHud.progress=percent+"%";productHud.update();
-    }
-    private void openCamera()throws Exception{
-        {
-            // Start EE after listener registration so its readiness event is not
-            // lost during open(). Retain the user's existing shooting settings.
-            event("camera_api_lookup","CameraEx.OpenOptions");
-            event("camera_open_begin","preview=false inherit_setting=default");
-            cameraEx=CameraExposureDriver.openWithoutPreview(cameraType);
-            camera=(Camera)cameraType.getMethod("getNormalCamera").invoke(cameraEx);Camera.Parameters p=camera.getParameters();Camera.Size size=p.getPictureSize();
-            if(productUi())initialCaptureSettings=new CameraExposureDriver(camera).read();
-            event("camera_parameters","drive="+p.get("drive-mode")+" storage="+p.get("storage-fmt")+" hdr="+p.get("hdr-mode")+" effect="+p.get("picture-effect")+" scene="+p.get("scene-mode")+" jpeg_quality="+p.get("jpeg-quality")+" size="+(size==null?"null":size.width+"x"+size.height)
-                +" color_mode="+p.get("color-mode")+" contrast="+p.get("contrast")+" saturation="+p.get("saturation")+" sharpness="+p.get("sharpness")
-                +" picture_effect="+p.get("picture-effect")+" dro_mode="+p.get("dro-mode")+" dro_level="+p.get("dro-level")+" pro_color_mode="+p.get("pro-color-mode"));
-            event("camera_zoom",zoomValues(p));
-            event("camera_capabilities","drive="+p.get("drive-mode-values")+" sizes="+p.get("picture-size-values")
-                +" quality="+p.get("jpeg-quality-values")+" apsc="+apscParameters(p));
-        }
-    }
-    private void openCapture()throws Exception{
-        {
-            Camera.Parameters p=camera.getParameters();Camera.Size size=p.getPictureSize();
-            if(productUi()){
-                PhotoFormat advertised=new PhotoFormat(initialCaptureSettings,null,filterStore);
-                sensorMaximum=advertised.nativeMaximum;
-                if(sensorMaximum==null||sensorMaximum.area()>captureMap.entry.pixels*1100000L)
-                    throw new IOException("picture-size: invalid sensor maximum "+sensorMaximum);
-                event("capture_settings_begin","single/jpeg sensor_max="+sensorMaximum);
-                openCaptureSetup(true);
-                captureGeometry=captureSetup.target();
-                p=camera.getParameters();size=p.getPictureSize();
-            }
-            if(!"single".equals(p.get("drive-mode"))||!"jpeg".equals(p.get("storage-fmt")))throw new IOException("probe requires existing single/JPEG settings");
-            if(size==null)throw new IOException("picture-size unavailable");
-            captureGeometry.verify(size.width,size.height);
-            advertisedSizes=p.get("picture-size-values");developedGeometry=captureGeometry;
-            if(photoFiles!=null)photoFiles.expect(captureGeometry);
-            if(lutSession()&&!initOnly){
-                prepareReviewBuffers(captureGeometry);
-                event("review_buffers_ready","geometry="+captureGeometry+" review="+captureGeometry.reviewWidth()+"x"+captureGeometry.reviewHeight());
-            }
-            // Explicit recovery for the recorded 0.6.18 transaction: the native
-            // close restored quality50 but force-stop left smart zoom disabled.
-            // Run within this proven Activity lifecycle, never app_process.
-            if(getIntent().getBooleanExtra("restore_smart_zoom",false)){
-                if(!"50".equals(p.get(CaptureJpegQuality.KEY))||!"false".equals(p.get("super-resolution-zoom"))||!"false".equals(p.get("precision-zoom"))
-                        ||(!"true".equals(p.get("smart-zoom"))&&!"false".equals(p.get("smart-zoom"))))
-                    throw new IOException("recovery preconditions differ from recorded original settings");
-                if(!"true".equals(p.get("smart-zoom"))){
-                    event("recorded_zoom_restore_begin","smart-zoom=true original_run=R54CCEF1");
-                    p.set("smart-zoom","true");camera.setParameters(p);
-                }
-                if(!"true".equals(camera.getParameters().get("smart-zoom")))throw new IOException("smart zoom restore readback failed");
-                event("recorded_zoom_restore_done",zoomValues(camera.getParameters()));
-            }
-            if("develop".equals(phase)&&!"50".equals(p.get(CaptureJpegQuality.KEY)))throw new IOException("accepted Fine control requires jpeg-quality=50; current="+p.get(CaptureJpegQuality.KEY));
-            if(normalizeZoom){
-                for(String key:ZOOM_KEYS){String value=p.get(key);
-                    if(value==null){if(productUi()){event("zoom_unavailable",key);continue;}throw new IOException("missing zoom capability "+key);}
-                    if(!"true".equals(value)&&!"false".equals(value))throw new IOException("unknown zoom capability "+key+"="+value);
-                    zoomCapabilities.add(key);
-                    if(!"false".equals(value)){originalZoom.put(key,value);if(!productUi())p.set(key,"false");}}
-                if(!originalZoom.isEmpty()){
-                    event("zoom_disable_begin",originalZoom.toString());
-                    if(productUi()){
-                        originalZoom.clear();
-                        captureSetup.disableDigitalZoom(CameraExposureDriver.snapshot(p));
-                    }else camera.setParameters(p);
-                    event("zoom_disable_done",zoomValues(camera.getParameters()));
-                }
-            }
-            // Multi Frame NR makes the main firmware capture a multi-frame
-            // burst, and the RAW callback sequence is then refused (see
-            // CaptureSetup.MULTI_FRAME_NR). Off for the session, back on exit.
-            if(productUi()&&captureSetup!=null){
-                Map<String,String> now=captureParameters.read();
-                if("true".equals(now.get(CaptureSetup.MULTI_FRAME_NR))){
-                    event("multi_frame_nr_disable_begin",singleExposureState(now));
-                    try{captureSetup.disableMultiFrameNr(now);event("multi_frame_nr_disable_done",singleExposureState(captureParameters.read()));}
-                    catch(Exception refused){event("multi_frame_nr_disable_error",cause(refused).toString());}
-                }
-            }
-            if(managedJpegQuality()){
-                if(captureSetup==null)openCaptureSetup(false);
-                captureQuality=captureSetup.configureQuality(!productUi());
-                event("quality_capabilities","values="+captureQuality.advertised);
-                event("quality_configured",captureQuality.detail());
-            }
-        }
-    }
-    private void openViewfinderControls()throws Exception{
-        {
-            if(productUi()){
+     * show the one under way; the order of the camera calls is unchanged.
+     * Keys and lifecycle events now arrive between steps (CaptureOpenSteps). */
+    private final CaptureOpenSteps openSteps=new CaptureOpenSteps(new CaptureOpenSteps.Host(){
+        public boolean stopped(){return closed||destroyed||!active||finishOnRelease!=null||gate.state()==PreJpegGate.State.FAILED;}
+        public void run(int step)throws Exception{
+            switch(step){
+                case CaptureOpenSteps.CAMERA:openCamera();break;
+                case CaptureOpenSteps.FORMAT:openCapture();break;
                 // The camera's own picture review ("自动检视") stays as the user set
                 // it. Switched off, the firmware returns to live view 0.1-0.2 s
                 // after the shutter, before either record is stored; left on, only
                 // after the graded store (ILCE-6300 2.01, 2026-11-16).
                 // v0.10.1-beta.1 switched it off for the session.
-                openControls();
+                case CaptureOpenSteps.CONTROLS:if(productUi())openControls();break;
+                default:startCamera();
             }
         }
+        public void show(int step){loadingStep(step);}
+        public void post(Runnable next){ui.post(next);}
+        public void interrupted(int next){
+            event("open_interrupted","next_step="+next+" closed="+closed+" active="+active+" leaving="+(finishOnRelease!=null)+" state="+gate.state());
+            // MENU closes once its notice is drawn, a pause or lost surface
+            // already has; anything else must not leave the camera open.
+            if(finishOnRelease==null)close();
+        }
+        public void failed(Throwable e){failure("open",e);close();}
+    });
+    /** The loading card before the first live frame: the step under way. No
+     * percentage: how long each step takes differs from body to body. */
+    private void loadingStep(int step){
+        if(productHud==null||!productHud.mode.equals("loading"))return;
+        String text;
+        switch(step){
+            case CaptureOpenSteps.CAMERA:text=I18n.t("正在打开相机");break;
+            case CaptureOpenSteps.FORMAT:text=I18n.t("正在设置照片尺寸与画质");break;
+            case CaptureOpenSteps.CONTROLS:text=I18n.t("正在载入曝光、对焦与白平衡");break;
+            case CaptureOpenSteps.PREVIEW:text=I18n.t("正在启动取景");break;
+            case CaptureOpenSteps.SEQUENCE:text=I18n.t("即将就绪");break;
+            default:text=I18n.t("正在准备拍摄");
+        }
+        productHud.loading(text,step,CaptureOpenSteps.SHOWN);
+    }
+    /** Read by one opening step for the next, as when they were one block: no extra camera read. */
+    private Camera.Parameters openParameters;
+    private void openCamera()throws Exception{
+        // Start EE after listener registration so its readiness event is not
+        // lost during open(). Retain the user's existing shooting settings.
+        event("camera_api_lookup","CameraEx.OpenOptions");
+        event("camera_open_begin","preview=false inherit_setting=default");
+        cameraEx=CameraExposureDriver.openWithoutPreview(cameraType);
+        camera=(Camera)cameraType.getMethod("getNormalCamera").invoke(cameraEx);Camera.Parameters p=camera.getParameters();Camera.Size size=p.getPictureSize();
+        if(productUi())initialCaptureSettings=new CameraExposureDriver(camera).read();
+        event("camera_parameters","drive="+p.get("drive-mode")+" storage="+p.get("storage-fmt")+" hdr="+p.get("hdr-mode")+" effect="+p.get("picture-effect")+" scene="+p.get("scene-mode")+" jpeg_quality="+p.get("jpeg-quality")+" size="+(size==null?"null":size.width+"x"+size.height)
+            +" color_mode="+p.get("color-mode")+" contrast="+p.get("contrast")+" saturation="+p.get("saturation")+" sharpness="+p.get("sharpness")
+            +" picture_effect="+p.get("picture-effect")+" dro_mode="+p.get("dro-mode")+" dro_level="+p.get("dro-level")+" pro_color_mode="+p.get("pro-color-mode"));
+        event("camera_zoom",zoomValues(p));
+        event("camera_capabilities","drive="+p.get("drive-mode-values")+" sizes="+p.get("picture-size-values")
+            +" quality="+p.get("jpeg-quality-values")+" apsc="+apscParameters(p));
+        openParameters=p;
+    }
+    private void openCapture()throws Exception{
+        Camera.Parameters p=openParameters;Camera.Size size=p.getPictureSize();
+        if(productUi()){
+            PhotoFormat advertised=new PhotoFormat(initialCaptureSettings,null,filterStore);
+            sensorMaximum=advertised.nativeMaximum;
+            if(sensorMaximum==null||sensorMaximum.area()>captureMap.entry.pixels*1100000L)
+                throw new IOException("picture-size: invalid sensor maximum "+sensorMaximum);
+            event("capture_settings_begin","single/jpeg sensor_max="+sensorMaximum);
+            openCaptureSetup(true);
+            captureGeometry=captureSetup.target();
+            p=camera.getParameters();size=p.getPictureSize();
+        }
+        if(!"single".equals(p.get("drive-mode"))||!"jpeg".equals(p.get("storage-fmt")))throw new IOException("probe requires existing single/JPEG settings");
+        if(size==null)throw new IOException("picture-size unavailable");
+        captureGeometry.verify(size.width,size.height);
+        advertisedSizes=p.get("picture-size-values");developedGeometry=captureGeometry;
+        if(photoFiles!=null)photoFiles.expect(captureGeometry);
+        if(lutSession()&&!initOnly){
+            prepareReviewBuffers(captureGeometry);
+            event("review_buffers_ready","geometry="+captureGeometry+" review="+captureGeometry.reviewWidth()+"x"+captureGeometry.reviewHeight());
+        }
+        // Explicit recovery for the recorded 0.6.18 transaction: the native
+        // close restored quality50 but force-stop left smart zoom disabled.
+        // Run within this proven Activity lifecycle, never app_process.
+        if(getIntent().getBooleanExtra("restore_smart_zoom",false)){
+            if(!"50".equals(p.get(CaptureJpegQuality.KEY))||!"false".equals(p.get("super-resolution-zoom"))||!"false".equals(p.get("precision-zoom"))
+                    ||(!"true".equals(p.get("smart-zoom"))&&!"false".equals(p.get("smart-zoom"))))
+                throw new IOException("recovery preconditions differ from recorded original settings");
+            if(!"true".equals(p.get("smart-zoom"))){
+                event("recorded_zoom_restore_begin","smart-zoom=true original_run=R54CCEF1");
+                p.set("smart-zoom","true");camera.setParameters(p);
+            }
+            if(!"true".equals(camera.getParameters().get("smart-zoom")))throw new IOException("smart zoom restore readback failed");
+            event("recorded_zoom_restore_done",zoomValues(camera.getParameters()));
+        }
+        if("develop".equals(phase)&&!"50".equals(p.get(CaptureJpegQuality.KEY)))throw new IOException("accepted Fine control requires jpeg-quality=50; current="+p.get(CaptureJpegQuality.KEY));
+        if(normalizeZoom){
+            for(String key:ZOOM_KEYS){String value=p.get(key);
+                if(value==null){if(productUi()){event("zoom_unavailable",key);continue;}throw new IOException("missing zoom capability "+key);}
+                if(!"true".equals(value)&&!"false".equals(value))throw new IOException("unknown zoom capability "+key+"="+value);
+                zoomCapabilities.add(key);
+                if(!"false".equals(value)){originalZoom.put(key,value);if(!productUi())p.set(key,"false");}}
+            if(!originalZoom.isEmpty()){
+                event("zoom_disable_begin",originalZoom.toString());
+                if(productUi()){
+                    originalZoom.clear();
+                    captureSetup.disableDigitalZoom(CameraExposureDriver.snapshot(p));
+                }else camera.setParameters(p);
+                event("zoom_disable_done",zoomValues(camera.getParameters()));
+            }
+        }
+        // Multi Frame NR makes the main firmware capture a multi-frame
+        // burst, and the RAW callback sequence is then refused (see
+        // CaptureSetup.MULTI_FRAME_NR). Off for the session, back on exit.
+        if(productUi()&&captureSetup!=null){
+            Map<String,String> now=captureParameters.read();
+            if("true".equals(now.get(CaptureSetup.MULTI_FRAME_NR))){
+                event("multi_frame_nr_disable_begin",singleExposureState(now));
+                try{captureSetup.disableMultiFrameNr(now);event("multi_frame_nr_disable_done",singleExposureState(captureParameters.read()));}
+                catch(Exception refused){event("multi_frame_nr_disable_error",cause(refused).toString());}
+            }
+        }
+        if(managedJpegQuality()){
+            if(captureSetup==null)openCaptureSetup(false);
+            captureQuality=captureSetup.configureQuality(!productUi());
+            event("quality_capabilities","values="+captureQuality.advertised);
+            event("quality_configured",captureQuality.detail());
+        }
+        openParameters=p;
     }
     private void startCamera()throws Exception{
-        {
-            Camera.Parameters p=camera.getParameters();
-            registerCameraListeners();
-            if(productUi()){
-                telemetry=new CaptureTelemetry(this,ui,new CaptureTelemetry.Observer(){
-                    public void changed(CaptureReadout values){
-                        if(closed||destroyed||productHud==null)return;
-                        productHud.readout=values;
-                        if(productHud.mode.equals("live")&&productHud.liveInfoVisible)refreshReadouts();
-                    }
-                });
-                Camera.Parameters current=camera.getParameters();
-                telemetry.open(cameraEx,current);
-                if(zoomGauge){
-                    // Read-only, so on any power-zoom optics, lever or not.
-                    // Each delivery redraws the zoom bar's own box (PhotoHud.zoomChanged), never the screen.
-                    zoomTelemetry=new ZoomTelemetry(ui,productHud.zoom,new ZoomTelemetry.Observer(){
-                        public void changed(){if(!closed&&!destroyed&&productHud!=null)productHud.zoomChanged();}
-                    },new ZoomTelemetry.Log(){public void log(String name,String detail){event(name,detail);}});
-                    zoomTelemetry.open(cameraEx,current,captureModel);
+        Camera.Parameters p=openParameters;openParameters=null;
+        registerCameraListeners();
+        if(productUi()){
+            telemetry=new CaptureTelemetry(this,ui,new CaptureTelemetry.Observer(){
+                public void changed(CaptureReadout values){
+                    if(closed||destroyed||productHud==null)return;
+                    productHud.readout=values;
+                    if(productHud.mode.equals("live")&&productHud.liveInfoVisible)refreshReadouts();
                 }
-                focusFeedback.clear();focusFeedback.viewPattern(focusViewPattern);
-                focusNotifications=new FocusNotifications(ui,focusFeedback,new FocusNotifications.Observer(){
-                    public void changed(){showFocus();}
-                    public void areasChanged(FocusCameraInfo.Areas areas){
-                        if(focus!=null){focus.areasChanged(areas);refreshFocusTarget();}
-                        if(areas!=null&&(focus==null||areas.mode!=null&&areas.mode.equals(focus.area())))
-                            focusFeedback.areas(areas.mode,areas.enabled);
-                    }
-                },focusJournal);
-                focusNotifications.open(cameraEx);
-                liveHistogram=new CameraHistogram(ui,productHud.liveHistogram,histogramHost);
-                // A capability key: the parameters read at open are current for it.
-                liveHistogram.open(cameraEx,p.get("preview-analize-supported"));
+            });
+            Camera.Parameters current=camera.getParameters();
+            telemetry.open(cameraEx,current);
+            if(zoomGauge){
+                // Read-only, so on any power-zoom optics, lever or not.
+                // Each delivery redraws the zoom bar's own box (PhotoHud.zoomChanged), never the screen.
+                zoomTelemetry=new ZoomTelemetry(ui,productHud.zoom,new ZoomTelemetry.Observer(){
+                    public void changed(){if(!closed&&!destroyed&&productHud!=null)productHud.zoomChanged();}
+                },new ZoomTelemetry.Log(){public void log(String name,String detail){event(name,detail);}});
+                zoomTelemetry.open(cameraEx,current,captureModel);
             }
-            event("preview_request_begin","");camera.setPreviewDisplay(holder);camera.startPreview();event("preview_request_done","");
-            ui.postDelayed(new Runnable(){public void run(){if(!closed&&gate.state()==PreJpegGate.State.NEW){
-                failure("preview_start_timeout",new IOException("no native preview notification; RAW registration skipped"));close();
-            }}},5000);
+            focusFeedback.clear();focusFeedback.viewPattern(focusViewPattern);
+            focusNotifications=new FocusNotifications(ui,focusFeedback,new FocusNotifications.Observer(){
+                public void changed(){showFocus();}
+                public void areasChanged(FocusCameraInfo.Areas areas){
+                    if(focus!=null){focus.areasChanged(areas);refreshFocusTarget();}
+                    if(areas!=null&&(focus==null||areas.mode!=null&&areas.mode.equals(focus.area())))
+                        focusFeedback.areas(areas.mode,areas.enabled);
+                }
+            },focusJournal);
+            focusNotifications.open(cameraEx);
+            liveHistogram=new CameraHistogram(ui,productHud.liveHistogram,histogramHost);
+            // A capability key: the parameters read at open are current for it.
+            liveHistogram.open(cameraEx,p.get("preview-analize-supported"));
         }
+        event("preview_request_begin","");camera.setPreviewDisplay(holder);camera.startPreview();event("preview_request_done","");
+        ui.postDelayed(new Runnable(){public void run(){if(!closed&&gate.state()==PreJpegGate.State.NEW){
+            failure("preview_start_timeout",new IOException("no native preview notification; RAW registration skipped"));close();
+        }}},5000);
     }
     private void openCaptureSetup(boolean product)throws Exception{
         final android.content.SharedPreferences memory=getSharedPreferences("viewfinder_controls",0);
@@ -979,7 +987,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     private void onPreviewStarted(){
         event("preview_started","state="+gate.state());
-        if(productUi())ui.post(new Runnable(){public void run(){if(!closed)loadingStep(I18n.t("即将就绪"),94);}});
+        if(productUi())ui.post(new Runnable(){public void run(){if(!closed)loadingStep(CaptureOpenSteps.SEQUENCE);}});
         if(productUi()&&review!=null)ui.post(new Runnable(){public void run(){
             if(!closed)review.refreshVideoRect();
         }});
@@ -1352,6 +1360,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }}
     private void receiveRaw(final Object raw){
         try{
+            shotBase=null;
             // RAW delivery is itself evidence of a physical exposure. Some
             // bodies can omit/reorder the earlier key/shutter notification.
             if(gate.state()==PreJpegGate.State.READY)arm("raw_callback_without_shutter_notice");
@@ -1360,6 +1369,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(productUi()){
                 try{
                     Map<String,String> parameters=new CameraExposureDriver(camera).read();
+                    shotBase=LightroomLook.baseProfile(parameters.get(CaptureBaseLook.COLOR),parameters.get(CaptureBaseLook.EFFECT));
                     CaptureGeometry target=CaptureGeometry.parse(parameters.get(PhotoFormat.PICTURE));
                     if(target.withinSensor(sensorMaximum,parameters.get("picture-size-values"))){
                         if(captureQuality!=null)observeCaptureQuality("quality_at_raw",parameters);
@@ -1524,7 +1534,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     gate.saving();storeAt=SystemClock.elapsedRealtime();
                     processing(CaptureProgress.Stage.SAVE,rawPaired()?I18n.t("正在保存成片与 RAW"):I18n.t("正在保存成片"));
                     event("store_begin","type=YC role=graded release_source=true original=skipped raw_file_store="+rawPaired()+" queued="+queuedStores);
-                    QueuedShot q=queuedStores?new QueuedShot(gate.shot(),pressAt,selectedLut):null;
+                    QueuedShot q=queuedStores?new QueuedShot(gate.shot(),pressAt,selectedLut,shotBase):null;
                     if(q!=null)synchronized(storeTurn){queued=q;}
                     imageTransferred=true;
                     try{storeToCamera(imageType,image,true,developedGeometry);}
@@ -1656,8 +1666,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // The confirmation may land after the next shot replaced `queued`.
         if(q==null||q.recorded||(q.file==null&&!q.handedOff)||q.lut==null||(q.ready<0&&!force))return;
         q.recorded=true;synchronized(storeTurn){if(queued==q)queued=null;}
-        if(q.file==null){event("receipt_skipped","shot_of_file="+q.shot+" handed_off=true");return;}
-        writeReceipt(null,q.file,q.lut,Math.max(0,q.display),Math.max(0,q.ready));
+        if(q.file==null){event("receipt_skipped","shot_of_file="+q.shot+" handed_off=true lightroom_sidecar="+(rawPaired()?"unknown_file":"none"));return;}
+        writeReceipt(null,q.file,q.lut,q.base,Math.max(0,q.display),Math.max(0,q.ready));
     }
     private boolean writing(){QueuedShot q=queued;return q!=null&&q.file==null&&!q.handedOff;}
     private void writingChanged(){
@@ -1890,6 +1900,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             settingsNoticeShown=true;productHud.showSettingsNotice(settingsNotice,settingsNoticeFooter);
             event("settings_notice",settingsNotice);
         }
+        prepareLightroomLook();
         productHud.update();
         syncHistogram();
     }
@@ -2431,43 +2442,54 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void recordPair(){
         if(selectedLut==null||gradedFile==null||(paired()&&originalFile==null&&!originalHandedOff)||recordedPairShot==gate.shot())return;
         recordedPairShot=gate.shot();
-        writeReceipt(originalFile,gradedFile,selectedLut,Math.max(0,displayedAt-pressAt),Math.max(0,nextReadyAt-pressAt));
+        writeReceipt(originalFile,gradedFile,selectedLut,shotBase,Math.max(0,displayedAt-pressAt),Math.max(0,nextReadyAt-pressAt));
     }
-    private void writeReceipt(final File original,final File graded,final LutLibrary.Entry lut,final long display,final long ready){
-        if(rawPaired())writeLightroomSidecar(graded);
+    private void writeReceipt(final File original,final File graded,final LutLibrary.Entry lut,final String base,final long display,final long ready){
+        if(rawPaired())prepareLightroomLook(); // no live view since: start it now
         pendingReceipts++;
         work.post(new Runnable(){public void run(){try{
-            final PhotoCatalog.Pair pair=new PhotoCatalog(ProductFiles.photos(),sd).save(original,graded,lut.name,lut.size,display,ready,ReviewLoader.capturedAt(original!=null?original:graded));
+            long taken=ReviewLoader.capturedAt(original!=null?original:graded);
+            if(rawPaired())writeLightroomSidecar(graded,lut,taken,base);
+            final PhotoCatalog.Pair pair=new PhotoCatalog(ProductFiles.photos(),sd).save(original,graded,lut.name,lut.size,display,ready,taken);
             event("pair_catalogued","original="+original+" graded="+graded);
             ui.post(new Runnable(){public void run(){shotCatalogued(pair);}});
         }catch(final IOException e){event("catalog_failed",e.toString());ui.post(new Runnable(){public void run(){lastShotFile=null;if(!destroyed&&productHud!=null){productHud.detail=I18n.t("照片已保存在 DCIM；回看记录保存失败");productHud.update();}}});}
         finally{ui.post(new Runnable(){public void run(){receiptDone();}});}}});
     }
     private void receiptDone(){pendingReceipts--;maybeOpenGallery();if(stopAfterStore||exitAfterWrites)finishAfterWrites();exitProductProcess();}
-    /** Starts making the LUT's Lightroom look on a low-priority thread: parsing a
-     * 33³ cube takes a moment, and it must not hold the capture or work threads. */
-    private void prepareLightroomLook(final LutLibrary.Entry lut){
+    /** ＋RAW, once live view is up: makes the LUT's Lightroom look on a
+     * low-priority thread, usually before the first shot needs it. */
+    private void prepareLightroomLook(){
+        if(lookWriter!=null||!productUi()||!rawPaired()||selectedLut==null||closed)return;
+        final LutLibrary.Entry lut=selectedLut;
         lookWriter=java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory(){public Thread newThread(Runnable r){
             Thread t=new Thread(r,"lightroom-look");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;}});
-        lookTemplate=lookWriter.submit(new java.util.concurrent.Callable<File>(){public File call()throws Exception{
+        lookWriter.execute(new Runnable(){public void run(){
             long begin=SystemClock.elapsedRealtime();
-            try{File cached=LightroomLook.prepare(ProductFiles.looks(),lut.file,lut.id,lut.name);
-                event("lightroom_look_ready","file="+cached.getName()+" ms="+(SystemClock.elapsedRealtime()-begin));return cached;}
-            catch(Throwable e){event("lightroom_look_failed",e.toString());throw e instanceof Exception?(Exception)e:new Exception(e);}
+            try{File cached=lightroomLook(lut);event("lightroom_look_ready","file="+cached.getName()+" ms="+(SystemClock.elapsedRealtime()-begin));}
+            catch(Throwable e){event("lightroom_look_failed",e.toString());}
         }});
     }
-    /** Copies the look beside the confirmed photo as its .XMP (Lightroom pairs
-     * it with the same-numbered ARW). Counted like a receipt, so leaving waits
-     * for it; a failure costs only the sidecar, never the photo. */
-    private void writeLightroomSidecar(final File graded){
-        if(lookWriter==null||lookTemplate==null)return;
-        pendingReceipts++;
+    private static File lightroomLook(LutLibrary.Entry lut)throws Exception{
+        File cached=LightroomLook.cached(ProductFiles.looks(),lut.id,lut.name);
+        return cached.isFile()&&cached.length()>0?cached:LightroomLook.prepare(ProductFiles.looks(),LutBinaryCache.compiled(lut),lut.id,lut.name);
+    }
+    /** Work thread, with the photo's receipt: notes that this photo needs a
+     * sidecar (.XMP beside the same-numbered ARW), then lets the low-priority
+     * thread write it. Nothing waits for that thread: when this process ends
+     * first, the LUT library finishes the noted ones. A failure costs only
+     * the sidecar, never the photo. */
+    private void writeLightroomSidecar(final File graded,final LutLibrary.Entry lut,long taken,final String base){
+        final LightroomPending pending=new LightroomPending(ProductFiles.looks(),sd);boolean noted=false;
+        try{pending.add(graded,taken,lut.id,lut.name,base);noted=true;}
+        catch(Throwable e){event("lightroom_note_failed","photo="+graded.getName()+" "+e);}
+        final boolean retried=noted;
         try{lookWriter.execute(new Runnable(){public void run(){
-            try{File cached=lookTemplate.get();boolean placed=LightroomLook.place(cached,graded);
-                event("lightroom_sidecar","photo="+graded.getName()+" placed="+placed);}
-            catch(Throwable e){event("lightroom_sidecar_failed","photo="+graded.getName()+" "+e);}
-            finally{ui.post(new Runnable(){public void run(){receiptDone();}});}
-        }});}catch(RuntimeException e){event("lightroom_sidecar_failed","photo="+graded.getName()+" "+e);pendingReceipts--;}
+            try{LightroomLook.place(lightroomLook(lut),graded,base);pending.done(graded);
+                event("lightroom_sidecar","photo="+graded.getName()+" placed=true base="+base);}
+            catch(Throwable e){event("lightroom_sidecar_failed","photo="+graded.getName()+" noted="+retried+" "+e);
+                ui.post(new Runnable(){public void run(){if(!closed&&productHud!=null)productHud.showLiveHint(I18n.t("Lightroom 用的 XMP 还没写好，照片不受影响"));}});}
+        }});}catch(RuntimeException e){event("lightroom_sidecar_deferred","photo="+graded.getName()+" noted="+noted+" "+e);}
     }
     /** Set once a session in this process has released the camera and every receipt. */
     private static volatile boolean priorSessionReleased;
@@ -2729,6 +2751,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(lutReview!=null){if(review!=null)review.setImageBitmap(null);lutReview.recycle();lutReview=null;}
         clearOriginalReview();
         if(sourceReference!=null){sourceReference.recycle();sourceReference=null;}
+        if(lookWriter!=null)lookWriter.shutdown(); // queued sidecars still finish; the thread then ends
         event("closed","journal_write_ms="+journalWriteMs());closeJournal();if(destroyed&&thread!=null&&pendingReceipts==0)thread.quit();
         if(recoveryFence!=null)try{
             if(cleanupFailed)recoveryFence.acquire();else recoveryFence.released();
