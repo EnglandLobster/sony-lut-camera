@@ -1,0 +1,11 @@
+---
+package: io.github.englandlobster.lutcamera
+name: LUT Camera
+author: EnglandLobster
+desc: Full 3D LUT color grading in-camera, saved straight to JPEG; tested on 24 Sony models (a7/a7 II series, A5000-A6500, RX100 III-V, RX10 II/III, RX1R II, HX/WX)
+homepage: https://github.com/EnglandLobster/sony-lut-camera/blob/main/README_EN.md
+cert_sha256: f86d0177e69c0837f9b295f6b83dbd959e98eead781fa91e4a065dda84727d69
+release:
+  type: github
+  user: EnglandLobster
+  repo: sony-lut-camera
