@@ -1589,13 +1589,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * next shot while Sony writes the card. */
     private void releaseQueued(final QueuedShot q,boolean filterOutput){
         long at=SystemClock.elapsedRealtime();
-        event("store_accepted","call_ms="+(at-storeAt)+" queued=true token="+q.token+" from_press_ms="+(at-pressAt)+" written="+(q.file!=null)+" filter_output="+filterOutput,true);
+        event("store_accepted","call_ms="+(at-storeAt)+" queued=true token="+q.token+" from_press_ms="+(at-pressAt)+" written="+(q.file!=null)+" filter_output="+filterOutput);
         gate.saved();
         ui.post(new Runnable(){public void run(){
             writingChanged();
             if(!active||destroyed){close();return;}
             try{endProcessing();long start=SystemClock.elapsedRealtime();
-                // Durable: the first camera call after a queued store.
                 event("preview_stop_begin","shot="+q.shot+" written="+(q.file!=null)+" handed_off="+q.handedOff);
                 camera.stopPreview();long stopped=SystemClock.elapsedRealtime();
                 event("preview_stop_done","ms="+(stopped-start));

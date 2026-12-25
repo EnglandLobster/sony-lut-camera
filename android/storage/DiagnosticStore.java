@@ -17,10 +17,7 @@ final class DiagnosticStore implements Closeable {
     static final int FALLBACK_LIMIT=8192,FALLBACK_COUNT=2;
     private static final java.util.Set<String> DURABLE=new java.util.HashSet<String>(java.util.Arrays.asList(
         "failed","uncaught","closed","process_start","camera_open_begin","sequence_open_begin","native_exit_requested",
-        "capture_interrupted","store_wait","recovery_snapshot_failed","system_suspend",
-        // Before mapping/grading and before every Sony store. Queued stores
-        // additionally checkpoint their return on the worker before stopPreview.
-        "lut_begin","store_begin"));
+        "capture_interrupted","store_wait","recovery_snapshot_failed","system_suspend"));
     /** Events written to the card immediately instead of after the 1 s batch. */
     static boolean durable(String event){return DURABLE.contains(event);}
     private final File directory;
