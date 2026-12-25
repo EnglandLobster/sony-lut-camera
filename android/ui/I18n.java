@@ -257,6 +257,7 @@ final class I18n {
         "正在设置照片尺寸与画质","Setting photo size and quality",
         "正在载入曝光、对焦与白平衡","Loading exposure, focus and WB",
         "正在启动取景","Starting live view",
+        "正在恢复取景…","Live view is coming back…",
         "即将就绪","Almost ready",
         "一次快门，一张 LUT 成片","One shot, one LUT photo",
         "需要原片或 RAW：MENU → 保存方式","Need an original or RAW: MENU → Save Mode",
