@@ -70,7 +70,25 @@ int main(int argc,char** argv){try{
         none.prepare(lut,noCache.data(),width,height,stride,4);
         sl::apply_uyvy(lut,noCache.data(),width,height,stride,4,true,&none);
         require(noCache==expected&&none.residentBytes()==0,"zero-budget fallback differed from reference");
-        printf("PASS %s: hot retention, selective eviction, reserved admission, 8 scene changes, bit-exact tiled cache, bounds, zero budget; page_bytes=%zu\n",argv[file],page);
+        // Verify 2-pair cachedRow cold/denied/odd-pair-tail fallback on widths 6 and 14
+        // (same-chroma denied pair, diff-chroma mixed hit/denied pair, trailing single pair).
+        for(int ow : {6,14}){
+            const int oh=4;const size_t ostride=size_t(ow)*2+10;
+            std::vector<uint8_t> odd(size_t(oh)*ostride+32,0xb4);
+            for(int y=0;y<oh;y++)for(int x=0;x<ow;x+=2){
+                unsigned uv=((y==0)?1U:((x/2+y)&1U?2U:1U))*keys+1;
+                uint8_t* p=odd.data()+size_t(y)*ostride+size_t(x)*2;
+                p[0]=uint8_t(sl::YuvLutTable::keyU(uv));p[2]=uint8_t(sl::YuvLutTable::keyV(uv));
+                p[1]=uint8_t((x*17+y*41)&255);p[3]=uint8_t((x*31+y*67+128)&255);
+            }
+            auto oddRef=odd;
+            sl::apply_uyvy(lut,oddRef.data(),ow,oh,ostride,1);
+            sl::YuvLutTable onePage(page);onePage.init();
+            require(onePage.ensure(lut,keys+1,1),"single-page fixture failed");
+            sl::apply_uyvy(lut,odd.data(),ow,oh,ostride,4,true,&onePage);
+            require(odd==oddRef,"2-pair cachedRow mixed hit/denied odd-pair width diverged");
+        }
+        printf("PASS %s: hot retention, selective eviction, reserved admission, 8 scene changes, bit-exact tiled cache, 2-pair denied/odd-width, bounds, zero budget; page_bytes=%zu\n",argv[file],page);
     }
     return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}
