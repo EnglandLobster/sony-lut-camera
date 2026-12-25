@@ -16,7 +16,7 @@
 
 **[官网 lutcamera.com](https://lutcamera.com/)** · **[⬇ 下载 v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk)。＋RAW 附带 Lightroom / Camera Raw 可用的 XMP，进入拍摄时显示当前步骤，新用户首次启动可选中文或 English，新增英文安装教程。
+测试版 [v0.12.4-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.2) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.2/SonyLutCamera-v0.12.4-beta.2.apk)。套 LUT 更快，拍完更快能拍下一张；新增可选的「极速调色」和「极速抓拍」（默认关闭）；支持 DaVinci Resolve 导出的 LUT 里写明的输入范围。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -25,7 +25,7 @@
 ## 特性
 
 - **真正的完整 3D LUT 成片**：在相机里对成片的每个像素计算完整 LUT 网格。创意风格、照片效果或“胶片配方”只能用机身自带的几个参数去拟合颜色；完整 3D LUT 能还原调色师做好的整套色彩，和电脑里套 LUT 的结果一致。
-- **可选「极速调色」与「极速抓拍」（均默认关闭）**：默认使用逐像素无损调色与完整显影／拍后回看。按需在 MENU → 应用设置开启「极速调色」（L2 常驻 64×64×128 查表＋2×2 抖动，显著提速老机身）或「极速抓拍」（跳过显影与全屏回看，留在实时取景器以右上角红／黄／绿点提示状态，完整保留防漏拍保存确认）。
+- **可选「极速调色」与「极速抓拍」（均默认关闭）**：在 MENU → 应用设置里打开。「极速调色」套 LUT 更快，颜色细节略有损失；「极速抓拍」不放显影动画和拍后回看，画面留在取景，右上角圆点变绿就能拍下一张。
 - **保存方式三选一**：仅成片（默认）、＋原片（另存未套 LUT 的 JPEG）、＋RAW（另存同编号的相机 RAW）。
 - **默认全尺寸、最高画质**：使用本机原生比例的最大尺寸（A6300 为 6000×4000），自动选择机身支持的最高 JPEG 档位。全画幅机身在 APS-C 画幅下按 APS-C 尺寸保存（如 A7 II 为 3936×2624）。
 - **导入自己的 LUT**：支持 2–65³ 的 `.cube`，单个文件最大 64 MiB，按内容去重。
@@ -138,6 +138,14 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.4-beta.2**（预发行测试版）
+
+- **拍完更快能拍下一张**：套 LUT 更快，默认画质不变。A7R II（4200 万像素）实测，从按快门到能拍下一张平均由 7.1 秒降到 5.8 秒；不同机型快慢不同。
+- **极速调色**（可选，默认关）：套 LUT 更快，颜色细节略有损失。在 MENU → 应用设置里打开。
+- **极速抓拍**（可选，默认关）：不放显影动画和拍后回看，右上角圆点变绿就能拍下一张。和极速调色一起开，A7R II 实测按快门后平均约 5.3 秒取景回来。
+- **LUT 导入**：支持 DaVinci Resolve 导出的 `.cube` 里写明的输入范围（`LUT_3D_INPUT_RANGE`）。
+- 可直接覆盖 v0.12.3 和 v0.12.4-beta.1，保留已有 LUT 和照片。
 
 **v0.12.4-beta.1**（预发行测试版）
 

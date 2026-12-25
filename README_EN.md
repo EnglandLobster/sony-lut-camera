@@ -16,7 +16,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 
 **[Website: lutcamera.com](https://lutcamera.com/en/)** · **[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide](docs/USER_GUIDE_EN.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-Beta [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk). +RAW adds an XMP for Lightroom / Camera Raw, start-up shows the current step, new users choose Chinese or English on the first start, and there is an English install guide.
+Beta [v0.12.4-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.2) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.2/SonyLutCamera-v0.12.4-beta.2.apk). LUT grading is faster and the next shot is ready sooner; new optional Fast grading and Quick capture (both Off by default); the input range written in LUTs exported from DaVinci Resolve is supported.
 
 <img src="docs/images/lut-library-en.png" alt="The LUT library home screen of LUT Camera in English" width="640">
 
@@ -25,7 +25,7 @@ Beta [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases
 ## Features
 
 - **A true full 3D LUT on the final photo**: the camera evaluates the complete LUT grid for every pixel. Creative Style, Picture Effect or "film recipes" can only approximate a look with the few controls the body offers; a full 3D LUT reproduces the whole grade a colorist built, matching what you get when you apply the same LUT on a computer.
-- **Optional Fast grading and Quick capture (both Off by default)**: lossless bit-exact grading with developing animation and full-screen review stays the default. In MENU → App Settings, turn on **Fast grading** (L2-resident 64×64×128 lookup table with 2×2 Bayer dithering for much faster grading on small-cache bodies) or **Quick capture** (skips developing and full-screen review to stay on live view with a top-right red/yellow/green status dot while keeping full store-confirmation safety).
+- **Optional Fast grading and Quick capture (both Off by default)**: turn them on in MENU → App Settings. **Fast grading** applies the LUT faster with a slight loss of color detail. **Quick capture** skips the developing animation and the review after the shot and stays on live view; when the dot in the top right corner turns green, you can take the next shot.
 - **Three save modes**: LUT photo only (default), +Original (also saves a JPEG without the LUT), +RAW (also saves the camera RAW with the same file number).
 - **Full size, highest quality by default**: the body's native aspect ratio at its largest size (6000×4000 on the A6300) and the highest JPEG quality the body supports. Full-frame bodies in APS-C mode save at the APS-C size (3936×2624 on the A7 II).
 - **Bring your own LUTs**: `.cube` files from 2³ to 65³, up to 64 MiB each, de-duplicated by content.
@@ -138,6 +138,14 @@ If something goes wrong, choose **MENU → Export Diagnostics** in the app. The 
 The log contains no photos or LUT contents and is never uploaded automatically. See the [diagnostics notes](docs/DIAGNOSTICS.md) (Chinese).
 
 ## What's new
+
+**v0.12.4-beta.2** (pre-release)
+
+- **Ready for the next shot sooner**: LUT grading is faster and the default image quality is unchanged. Measured on an A7R II (42 MP), the time from pressing the shutter to being able to take the next shot went from 7.1 s to 5.8 s on average. Speed varies by model.
+- **Fast grading** (optional, Off by default): faster LUT grading with a slight loss of color detail. Turn it on in MENU → App Settings.
+- **Quick capture** (optional, Off by default): skips the developing animation and the review after the shot; when the dot in the top right corner turns green, you can take the next shot. With Fast grading also on, live view came back about 5.3 s after pressing the shutter on average on an A7R II.
+- **LUT import**: the input range written in `.cube` files exported from DaVinci Resolve (`LUT_3D_INPUT_RANGE`) is supported.
+- Installs over v0.12.3 and v0.12.4-beta.1, keeping your LUTs and photos.
 
 **v0.12.4-beta.1** (pre-release)
 
