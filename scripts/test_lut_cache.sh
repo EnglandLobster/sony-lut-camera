@@ -29,6 +29,8 @@ if [[ "${SANITIZE:-0}" == 1 ]]; then
 fi
 "$compiler" "${flags[@]}" native/core.cpp native/lut_cache.cpp native/lut_cache_tests.cpp -o out/lut-cache-tests/run
 out/lut-cache-tests/run out/lut-cache-tests out/tests/ID33.CUB out/tests/DOMAIN.CUB out/tests/COLOR17.CUB out/lut-cache-tests/GRID65.CUB out/lut-cache-tests/COLOR33.CUB
+"$compiler" "${flags[@]}" native/core.cpp native/lut_cache.cpp -Inative native/preview_fit.cpp native/cube_parse_tests.cpp -o out/lut-cache-tests/parse
+out/lut-cache-tests/parse out/lut-cache-tests
 # ＋RAW's Lightroom table is read from the compiled LUT in Java: check it
 # against the text of the cube the native code just compiled.
 java_home="${JAVA_HOME:-$(/usr/libexec/java_home -v 17)}"

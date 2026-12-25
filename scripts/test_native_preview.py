@@ -27,6 +27,13 @@ class PreviewFitTest(unittest.TestCase):
             p=Path(d)/"test.cube";p.write_text(text)
             cube,lo,hi=load_cube(p)
             np.testing.assert_allclose(tetra(cube,lo,hi,np.array([[0.,0.,0.]])),[[.5]*3])
+            ranged=text.replace("DOMAIN_MIN -1 -1 -1\nDOMAIN_MAX 1 1 1","LUT_3D_INPUT_RANGE -1 1")
+            for same in [ranged,text+"\nLUT_3D_INPUT_RANGE -1 1"]:
+                p.write_text(same);other=load_cube(p)
+                for a,b in zip(other,(cube,lo,hi)):np.testing.assert_array_equal(a,b)
+            for bad in [ranged.replace("-1 1","1 -1"),ranged.replace("-1 1","-1"),text+"\nLUT_3D_INPUT_RANGE 0 1"]:
+                p.write_text(bad)
+                with self.assertRaises(ValueError):load_cube(p)
             for bad in [text+"\n0 0 0",text.replace("DOMAIN_MAX 1 1 1","DOMAIN_MAX -1 1 1"),text.replace("0 0 0","nan 0 0")]:
                 p.write_text(bad)
                 with self.assertRaises(ValueError):load_cube(p)

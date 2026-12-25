@@ -65,7 +65,8 @@ void Lut::load(const std::string& path) {
     std::ifstream f(path.c_str());
     if(!f) throw std::runtime_error("cannot open cube: "+path);
     int n=0; double lo[3]={0,0,0},hi[3]={1,1,1};
-    bool haveLo=false,haveHi=false;
+    bool haveLo=false,haveHi=false,haveRange=false;
+    double range[2]={0,1};
     std::vector<int32_t> values;
     std::string line;
     size_t lineNo=0,totalBytes=0;
@@ -84,7 +85,7 @@ void Lut::load(const std::string& path) {
             std::string key;
             directive>>key;
             if(key=="TITLE")continue;
-            if(key=="LUT_1D_SIZE")throw std::runtime_error("1D / combined LUT unsupported");
+            if(key=="LUT_1D_SIZE" || key=="LUT_1D_INPUT_RANGE")throw std::runtime_error("1D / combined LUT unsupported");
             if(key=="LUT_3D_SIZE") {
                 std::string extra;
                 if(n || !(directive>>n) || n<2 || n>65 || (directive>>extra))
@@ -102,6 +103,18 @@ void Lut::load(const std::string& path) {
                 seen=true;
                 continue;
             }
+            // DaVinci Resolve's form of DOMAIN_*: one range for all channels.
+            if(key=="LUT_3D_INPUT_RANGE") {
+                std::string extra;
+                if(haveRange || !(directive>>range[0]>>range[1]) || (directive>>extra))
+                    throw std::runtime_error("invalid cube domain");
+                haveRange=true;
+                continue;
+            }
+            // These flags change what the values mean. The LUT here works on
+            // full-range RGB, so ignoring them would shift contrast silently.
+            if(key=="LUT_IN_VIDEO_RANGE" || key=="LUT_OUT_VIDEO_RANGE")
+                throw std::runtime_error("video range cube unsupported");
         }
         double v[3];
         if(!n || !triple(first,v))throw std::runtime_error("invalid cube data row");
@@ -112,6 +125,12 @@ void Lut::load(const std::string& path) {
         if(values.size()>size_t(n)*n*n*3) throw std::runtime_error("too many cube rows");
     }
     if(!f.eof() || !n || values.size()!=size_t(n)*n*n*3) throw std::runtime_error("truncated / invalid cube");
+    if(haveRange)for(int c=0;c<3;++c) {
+        // Both forms may appear, but only if they say the same thing.
+        if((haveLo && lo[c]!=range[0]) || (haveHi && hi[c]!=range[1]))
+            throw std::runtime_error("cube domain conflicts with LUT_3D_INPUT_RANGE");
+        lo[c]=range[0];hi[c]=range[1];
+    }
     Axis axes[3][256];
     int stride=3;
     for(int c=0;c<3;++c) {
