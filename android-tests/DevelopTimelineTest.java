@@ -16,6 +16,12 @@ public final class DevelopTimelineTest {
         t.begin(2,true);check(!t.source(1,13000)&&t.source(2,13000)&&t.reveal(13000)==0,"new shot cannot inherit old image or time");
         t.graded(2,13000);t.end();check(!t.moving(13001),"save completion interrupts animation immediately");
         t.begin(3,false);check(!t.source(3,14000)&&!t.accepts(3)&&!t.moving(14000),"disabled A/B mode");
+        t.begin(4,true);check(t.source(4,15000),"pause test source");
+        t.pause();check(t.paused()&&!t.moving(15500)&&t.reveal(15500)==0,"paused during LUT grading keeps static negative");
+        check(t.graded(4,16000)&&!t.paused()&&t.moving(16200),"graded completion clears pause and starts reveal");
+        t.pause();check(t.paused()&&!t.moving(16300),"explicit pause halts reveal frames");
+        t.resume();check(!t.paused()&&t.moving(16400),"resume restores reveal frames");
+        t.pause();t.end();check(!t.paused(),"end clears pause");
         check(DevelopTimeline.fraction(-100)==0,"negative time bounded");
         System.out.println("PASS static negative until grade, monotonic reveal, immediate stop, stale/duplicate rejection, disabled mode");
     }
