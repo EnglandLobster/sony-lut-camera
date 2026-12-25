@@ -1,7 +1,10 @@
 package io.github.englandlobster.lutcamera;
 public final class DevelopTimelineTest {
     private static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
-    public static void main(String[] args){
+    private static String between(String text,String from,String to){
+        int a=text.indexOf(from);check(a>=0,"missing "+from);int b=text.indexOf(to,a);check(b>a,"missing "+to);return text.substring(a,b);
+    }
+    public static void main(String[] args)throws Exception{
         DevelopTimeline t=new DevelopTimeline();t.begin(1,true);
         check(!t.hasSource()&&!t.moving(1000)&&t.reveal(1000)==0,"wait for real source");
         check(!t.graded(1,1000),"cannot reveal without source");
@@ -23,6 +26,14 @@ public final class DevelopTimelineTest {
         t.resume();check(!t.paused()&&t.moving(16400),"resume restores reveal frames");
         t.pause();t.end();check(!t.paused(),"end clears pause");
         check(DevelopTimeline.fraction(-100)==0,"negative time bounded");
+        check(DevelopTimeline.GRADING_TICK_MS==1000,"one redraw a second during LUT grading");
+        String capture=new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("android/capture/PreJpegProbeActivity.java")),"UTF-8");
+        String tick=between(capture,"Runnable gradingTick=","}};");
+        check(tick.contains("productHud.gradingProgress(")&&!tick.contains("update()")&&tick.contains("postDelayed(this,DevelopTimeline.GRADING_TICK_MS)"),"the grading tick redraws the seconds only");
+        check(tick.contains("!processingVisible||!lutGrading)return"),"the tick ends with grading and never runs in quick capture");
+        check(between(capture,"private void setLutGrading(","private void applyRetainedLut(").contains("ui.postDelayed(gradingTick,"),"grading starts the tick");
+        check(between(capture,"private void endProcessing(","private void message(").contains("removeCallbacks(gradingTick)")
+            &&between(capture,"protected void onPause()","protected void onDestroy()").contains("removeCallbacks(gradingTick)"),"no tick outlives the page or a pause");
         System.out.println("PASS static negative until grade, monotonic reveal, immediate stop, stale/duplicate rejection, disabled mode");
     }
 }

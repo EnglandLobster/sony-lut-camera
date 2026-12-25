@@ -348,13 +348,21 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private final CaptureProgress processingProgress=new CaptureProgress();
     private final Runnable processingTick=new Runnable(){public void run(){
         if(!active||destroyed||!processingVisible||lutGrading)return;
-        long tenths=(SystemClock.elapsedRealtime()-pressAt)/100;
-        if(productHud!=null){productHud.setVisibility(View.VISIBLE);productHud.mode="processing";productHud.detail=processingText;productHud.processingStage=processingProgress.stage();productHud.progress=(tenths/10)+"."+(tenths%10)+I18n.t(" 秒");
+        if(productHud!=null){productHud.setVisibility(View.VISIBLE);productHud.mode="processing";productHud.detail=processingText;productHud.processingStage=processingProgress.stage();productHud.progress=elapsedText();
             productHud.footer=(paired()?I18n.t("正在保存原片与成片"):rawPaired()?I18n.t("正在保存成片与 RAW"):I18n.t("正在保存成片"))+I18n.t("，请保持相机开机");productHud.update();status.setVisibility(View.GONE);}
-        else status.setText(processingText+"\n"+(tenths/10)+"."+(tenths%10)+I18n.t(" 秒"));
+        else status.setText(processingText+"\n"+elapsedText());
         // Updating the hidden legacy TextView would request a new layout and
         // defeat the product HUD's partial redraw while the negative is still.
         ui.postDelayed(this,250);
+    }};
+    private String elapsedText(){long tenths=(SystemClock.elapsedRealtime()-pressAt)/100;return (tenths/10)+"."+(tenths%10)+I18n.t(" 秒");}
+    /** Replaces processingTick during LUT grading (3-9 s on several bodies):
+     * the seconds go on, so the page does not look frozen; the rest stays still. */
+    private final Runnable gradingTick=new Runnable(){public void run(){
+        if(!active||destroyed||!processingVisible||!lutGrading)return;
+        if(productHud!=null)productHud.gradingProgress(elapsedText());
+        else status.setText(processingText+"\n"+elapsedText());
+        ui.postDelayed(this,DevelopTimeline.GRADING_TICK_MS);
     }};
     private final Runnable restoreGraphics=new Runnable(){public void run(){
         // Quick capture has no processing page, but the capture can mute the
@@ -471,7 +479,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }});}
     private void endProcessing(){
         boolean wasVisible=processingVisible;
-        lutGrading=false;
+        lutGrading=false;ui.removeCallbacks(gradingTick);
         if(productHud!=null)productHud.endDeveloping();
         processingVisible=false;awaitProcessingFrame=false;ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);
         if(!wasVisible)return;
@@ -1781,10 +1789,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         final long shot=gate.shot();
         ui.post(new Runnable(){public void run(){
             if(destroyed||closed||shot!=gate.shot())return;
-            lutGrading=grading;
+            lutGrading=grading;ui.removeCallbacks(gradingTick);
             if(grading){
                 ui.removeCallbacks(processingTick);
                 if(productHud!=null)productHud.setLutGrading(true);
+                if(active&&processingVisible)ui.postDelayed(gradingTick,DevelopTimeline.GRADING_TICK_MS);
             }else{
                 if(productHud!=null)productHud.setLutGrading(false);
                 if(active&&processingVisible){ui.removeCallbacks(processingTick);processingTick.run();}
@@ -2918,7 +2927,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         }
         if(gallery!=null)gallery.pause();
         if(productHud!=null)productHud.finishMotion(); // no frame timer survives a pause
-        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();
+        active=false;ui.removeCallbacks(exitRetry);ui.removeCallbacks(applySelection);ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;ui.removeCallbacks(hideReviewStatus);ui.removeCallbacks(processingTick);ui.removeCallbacks(gradingTick);ui.removeCallbacks(restoreGraphics);if(review!=null&&!recoveryDetached)review.stopDisplayTracking();close();
         if(productUi())settleShutterHandback("pause",false);
         super.onPause();}
     @Override protected void onDestroy(){if(productUi())lifecycle("destroy");destroyed=true;closeGallery();close();if(closed&&thread!=null&&pendingReceipts==0)thread.quit();

@@ -206,7 +206,7 @@ final class PhotoHud extends View {
     }
     /** Pause periodic processing/developing redraws while native LUT workers
      * saturate the CPU; keep the current static frame on screen until grading
-     * finishes. */
+     * finishes. Only the elapsed time goes on ({@link #gradingProgress}). */
     void setLutGrading(boolean grading){
         if(lutGrading==grading)return;
         lutGrading=grading;
@@ -226,6 +226,21 @@ final class PhotoHud extends View {
             boolean deferred=lutGradingDeferred;lutGradingDeferred=false;
             if((deferred||imageDirty||fullFramePending)&&processingVisible())requestDevelopFrame();
         }
+    }
+    private static final int PROGRESS_RIGHT=28,PROGRESS_Y=409,PROGRESS_SIZE=17;
+    /** The elapsed time's own box in view pixels, set by gradingProgress. */
+    final Rect progressDirty=new Rect();
+    /** The elapsed time during LUT grading: redraws its own box, neither the
+     * photo nor the stage line. */
+    void gradingProgress(String value){
+        if(!lutGrading||!mode.equals("processing")||value.equals(progress)||getHeight()==0)return;
+        float scale=getHeight()/480f,sx=scale/pixelAspect,w=getWidth()/sx;
+        p.setTextSize(PROGRESS_SIZE);
+        float width=Math.max(p.measureText(progress),p.measureText(value));
+        progress=value;
+        progressDirty.set((int)Math.floor((w-PROGRESS_RIGHT-width-3)*sx),(int)Math.floor((PROGRESS_Y-PROGRESS_SIZE-3)*scale),
+            (int)Math.ceil((w-PROGRESS_RIGHT+3)*sx),(int)Math.ceil((PROGRESS_Y+7)*scale));
+        invalidate(progressDirty);
     }
     void endDeveloping(){
         lutGrading=false;lutGradingDeferred=false;
@@ -365,7 +380,7 @@ final class PhotoHud extends View {
             p.setColor(passed?CameraPage.ACCENT:CameraPage.LINE);c.drawCircle(x,y,i==active?4:2.5f,p);
             center(c,I18n.t(PROCESSING_LABELS[i]),x,460,13,passed?CameraPage.TEXT:CameraPage.MUTED);
         }
-        right(c,progress,w-28,409,17,CameraPage.ACCENT);
+        right(c,progress,w-PROGRESS_RIGHT,PROGRESS_Y,PROGRESS_SIZE,CameraPage.ACCENT);
     }
     private final RectF imageBox=new RectF(),videoBox=new RectF();
     private RectF imageFrame(float w){

@@ -4,6 +4,8 @@ package io.github.englandlobster.lutcamera;
 final class DevelopTimeline {
     static final int FRAME_MS=125;
     static final long REVEAL_MS=1000;
+    /** The elapsed time while the LUT workers have the CPU: the only redraw then. */
+    static final long GRADING_TICK_MS=1000;
     private long shot,start=-1;
     private boolean active,sourceReady,paused;
     void begin(long shot,boolean enabled){this.shot=shot;active=enabled;sourceReady=false;paused=false;start=-1;}
