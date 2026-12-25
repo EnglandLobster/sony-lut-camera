@@ -128,6 +128,26 @@ public final class PhotoHudMotionTest {
         return settled;
     }
 
+    /** LUT grading: the seconds change alone, in a small box, and the screen
+     * is then what a full redraw would show. */
+    static void gradingClock(int width){
+        PhotoHud h=new PhotoHud(context);h.mode="processing";h.name="Fuji C200";h.detail="正在应用 LUT";h.footer="正在保存成片，请保持相机开机";
+        h.processingStage=CaptureProgress.Stage.GRADE;h.pixelAspect=width==720?8/9f:1;h.progress="2.4 秒";h.layout(0,0,width,480);
+        Frames f=new Frames(width,480);f.full(h,0);
+        h.gradingProgress("9.9 秒");check(h.progress.equals("2.4 秒")&&h.progressDirty.isEmpty(),"no separate clock before grading");
+        h.setLutGrading(true);
+        for(String value:new String[]{"3.4 秒","9.4 秒","10.4 秒","11.4 秒"}){
+            int[] before=pixels(f.bitmap);
+            h.gradingProgress(value);Rect d=h.progressDirty;
+            check(d.left>=0&&d.right<=width&&d.width()*d.height()<width*480/50,"the clock's own box, got "+d);
+            f.canvas.save();f.canvas.clipRect(d);h.draw(f.canvas);f.canvas.restore();
+            int[] now=pixels(f.bitmap);check(differing(before,now)>0,"the seconds change: "+value);
+            Frames whole=new Frames(width,480);whole.full(h,0);int wrong=differing(now,pixels(whole.bitmap));whole.bitmap.recycle();
+            check(wrong==0,"clock box "+value+" at "+width+" differs from a full redraw in "+wrong+" pixels");
+        }
+        h.endDeveloping();f.bitmap.recycle();
+    }
+
     static void liveLists(final int width,final boolean busy)throws Exception{
         String tag=(busy?"busy":"plain")+width;
         Frames f=new Frames(width,480);PhotoHud on=live(true),off=live(false);on.layout(0,0,width,480);off.layout(0,0,width,480);
@@ -408,6 +428,8 @@ public final class PhotoHudMotionTest {
         context=system.createPackageContext("io.github.englandlobster.lutcamera",0);
         if(args.length>0){frames=new File(args[0]);frames.mkdirs();if(!frames.isDirectory())frames=null;}
         focusTargets();
+        for(int width:new int[]{640,720})gradingClock(width);
+        System.out.println("PASS_GRADING_CLOCK seconds redraw their own box; the same picture as a full redraw at 640 and 720");
         for(int width:new int[]{640,720}){
             liveLists(width,false);
             liveLists(width,true);

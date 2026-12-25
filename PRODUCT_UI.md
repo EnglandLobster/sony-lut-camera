@@ -47,7 +47,7 @@ DISP 在 A6300、A6000、A7 等多数机身就是方向键上（扫描码 103）
 
 - MENU →「应用设置」→「极速调色」，按中央键在「关」（默认）与「开」之间切换。
 - **关（默认）**：使用逐像素无损精确调色（`YuvLutTable` 8 字节/项，与原版逐字节一致）。
-- **开**：启用原生 L2 常驻 `64×64×128` 量化直接查找表（`FastYuvTable`）与 2×2 Bayer 有序抖动，无插值、无乘法，大幅降低 Cortex-A5 等小缓存机身的调色耗时；在 100% 以上放大观察平滑渐变时可能存在轻微像素级量化近似，中性灰（`U=128, V=128`）和黑白端点（`Y=0, 255`）精确落格点。
+- **开**：启用原生 L2 常驻 `64×64×128` 量化直接查找表（`FastYuvTable`）与 2×2 Bayer 有序抖动，无插值、无乘法，大幅降低 Cortex-A5 等小缓存机身的调色耗时；在 100% 以上放大观察平滑渐变时可能存在轻微像素级量化近似，平坦区域放大后可见规则细点纹。中性灰的色度不偏色，纯黑和纯白不变；中间灰阶的亮度仍会因 128 级量化和抖动有几级偏差。
 - 偏好存在 `ui_options`（`GradingMode.OPTIONS`，键 `fast_grading`），进入拍摄时通过 Intent 参数 `fast_grading`（`GradingMode.EXTRA_FAST`）传给 `:capture` 进程，拍摄进程不直接读偏好文件（与「界面动效」一致）。测试：`android-tests/GradingModeTest.java`、`android-tests/LibraryHomeTest.java`。
 
 ### 极速抓拍
@@ -145,7 +145,7 @@ DISP 在 A6300、A6000、A7 等多数机身就是方向键上（扫描码 103）
 动画最多 8fps、使用最长 300×200、保持本张照片比例的独立缓冲；与保存等待重叠，照片保存完成立即显示成片，不等待动画。旧照片及迟到回调不得串入当前处理页。
 
 - 显影源缩略图由原生多线程 `preview_uyvy` 提取，负片由 JNI `Native.negativeThumbnail`（`sl::negative_thumbnail_rgba`，直接锁定 `Bitmap` 像素缓冲，零 Java `int[]` 分配；无 `.so` 的主机测试回退纯 Java `NegativeThumbnail.apply`，测试：`android-tests/NegativeThumbnailTest.java`）单遍生成，避免在 Android 2.3 Dalvik 解释器中触发大数组 GC。
-- 进入原生 LUT 调色窗口（`lut_begin` 到 `lut_done`）期间，`PreJpegProbeActivity` 通过 `PhotoHud.setLutGrading(true)` 暂停 `DevelopingPreview` 逐帧重绘与 `processingTick` 计时刷新，保留当前静态画面以减少与 4 个 native LUT 线程的 CPU 抢占，调色结束后在 `finally` 中恢复（测试：`android-tests/DevelopTimelineTest.java`）。
+- 进入原生 LUT 调色窗口（`lut_begin` 到 `lut_done`）期间，`PreJpegProbeActivity` 通过 `PhotoHud.setLutGrading(true)` 暂停 `DevelopingPreview` 逐帧重绘与 `processingTick`，改由 `gradingTick` 每秒更新一次秒数（`PhotoHud.gradingProgress` 只重画秒数那一小块），其余画面静止，以减少与 4 个 native LUT 线程的 CPU 抢占，调色结束后在 `finally` 中恢复（测试：`android-tests/DevelopTimelineTest.java`）。
 - 开启「极速抓拍」时（仅成片／＋RAW 连续拍摄），直接跳过显影等待页与全屏回看，画面留在实时取景器，由右上角红／黄／绿状态点提示拍摄、保存与就绪状态。
 
 ### 拍摄页动效
