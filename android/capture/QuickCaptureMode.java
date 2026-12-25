@@ -39,6 +39,13 @@ final class QuickCaptureMode {
         return STATUS_GRADING;
     }
 
+    /** Quick capture never enters the processing or review page, whose return
+     * to live view would take down a page shown during a slow save ("error",
+     * or "processing" after the 25 s notice). Without this check that page
+     * stays over the viewfinder for every later shot.
+     * @param leaving the page tells the user the session is ending */
+    static boolean restoresLive(String mode,boolean leaving){return !leaving&&!"live".equals(mode);}
+
     static int dotColor(int status){
         switch(status){
             case STATUS_READY:return COLOR_READY;

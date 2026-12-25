@@ -356,9 +356,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.postDelayed(this,250);
     }};
     private final Runnable restoreGraphics=new Runnable(){public void run(){
-        if(!active||closed||destroyed||!processingVisible)return;
+        // Quick capture has no processing page, but the capture can mute the
+        // graphics plane its status dot and readouts are drawn on just the same.
+        if(!active||closed||destroyed||!(processingVisible||quickCaptureActive()&&gate.busy()))return;
         try{
-            review.showGraphicsOutput();awaitProcessingFrame=true;status.invalidate();
+            review.showGraphicsOutput();awaitProcessingFrame=processingVisible;status.invalidate();
             event("graphics_restored","from_press_ms="+(SystemClock.elapsedRealtime()-pressAt));
         }catch(Exception e){
             // A display failure must not invalidate an in-flight photo/save.
@@ -454,6 +456,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         processingText=text;
         android.util.Log.i("LutUI","capture_progress shot="+shot+" stage="+stage+" text="+text);
         if(quickCaptureActive()){
+            if(stage==CaptureProgress.Stage.CAPTURE)quickCaptureLive();
             if(productHud!=null)productHud.setQuickCaptureStatus(QuickCaptureMode.statusFor(true,stage,true,false));
             return;
         }
@@ -1952,6 +1955,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     +" display_to_ready_ms=0 preview_resume_ms="+(nextReadyAt-rearmAt)+" cache_preserved=true quick_capture=quick");
                 if(productHud!=null){
                     status.setVisibility(View.GONE);
+                    quickCaptureLive();
                     productHud.setQuickCaptureStatus(QuickCaptureMode.STATUS_READY);
                 }
                 syncHistogram();
@@ -1975,6 +1979,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.removeCallbacks(hideReviewStatus);status.setVisibility(View.VISIBLE);status.setText(I18n.t("按快门拍照")+" · "+captureQualityDisplay());
         clearOriginalReview();if(productHud!=null){status.setVisibility(View.GONE);productLive();}
         event("viewfinder_revealed","since_ready_ms="+(SystemClock.elapsedRealtime()-nextReadyAt));
+    }
+    /** See {@link QuickCaptureMode#restoresLive}. */
+    private void quickCaptureLive(){
+        if(productHud==null||!QuickCaptureMode.restoresLive(productHud.mode,exitAfterWrites||stopAfterStore||finishOnRelease!=null))return;
+        event("quick_capture_live","from="+productHud.mode);productLive();
     }
     private void productLive(){
         if(productHud==null)return;
