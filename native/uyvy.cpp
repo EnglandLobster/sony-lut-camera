@@ -37,6 +37,36 @@ inline uint32_t satShift17(uint32_t sumPlusRound){
     return q-(q>>8);
 #endif
 }
+// Burst-read from uncached Sony DeviceMemory on ARMv7 VFPv3-D16 (no NEON):
+// vldmia {d0-d7} issues a single 64-byte (8x64-bit) AXI read burst per iteration
+// using caller-saved VFP registers only. Falls back to memcpy on v5TE/host/unaligned.
+SL_HOT_ALIGN void copyFromDevice(uint8_t* dst,const uint8_t* src,size_t bytes){
+#if defined(__ARM_ARCH_7A__) && defined(__VFP_FP__) && !defined(__SOFTFP__)
+    if(bytes>=64){
+        const size_t lead=(8U-(reinterpret_cast<uintptr_t>(src)&7U))&7U;
+        if(lead){memcpy(dst,src,lead);dst+=lead;src+=lead;bytes-=lead;}
+        if((reinterpret_cast<uintptr_t>(dst)&3U)==0&&bytes>=64){
+            size_t blocks=bytes>>6;
+            bytes&=63U;
+            const uint8_t* s=src;
+            uint8_t* d=dst;
+            __asm__ __volatile__(
+                "1:\n\t"
+                "vldmia %[s]!, {d0-d7}\n\t"
+                "subs %[n], %[n], #1\n\t"
+                "vstmia %[d]!, {d0-d7}\n\t"
+                "bne 1b\n\t"
+                : [s] "+r"(s), [d] "+r"(d), [n] "+r"(blocks)
+                :
+                : "d0","d1","d2","d3","d4","d5","d6","d7","cc","memory");
+            src=s;dst=d;
+        }
+    }
+    if(bytes)memcpy(dst,src,bytes);
+#else
+    memcpy(dst,src,bytes);
+#endif
+}
 struct Pair64 { uint64_t a,b; };
 // Keep the rare, arithmetic-heavy fallback out of the ARM lookup loop.
 __attribute__((noinline)) Pair64 uncachedPair(const Lut& lut,const uint8_t* p){
@@ -143,12 +173,18 @@ struct Work {
     char error[160];
 };
 SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
-    try{std::vector<uint8_t> rgb(w.table?0:size_t(w.width)*3),cached(w.staged?size_t(w.width)*2:0);
+    try{std::vector<uint8_t> rgb(w.table?0:size_t(w.width)*3);
+        // 64-byte aligned staging buffer so copyFromDevice always hits the
+        // VFPv3-D16 64B burst loop on aligned device rows.
+        std::vector<uint8_t> cached(w.staged?size_t(w.width)*2+64:0);
+        uint8_t* alignedRow=w.staged
+            ?reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(cached.data())+63U)&~uintptr_t(63U))
+            :nullptr;
         std::vector<uint8_t> localReady,denied;if(w.table){localReady.assign(w.snapshot,w.snapshot+65536);denied.assign(65536,0);}
         const CachedRowContext cachedCtx{w.lut,w.table,localReady.data(),denied.data(),w.table?w.table->block(0):nullptr};
         int previewY=w.preview?(std::max(0,w.begin-w.region.y)*w.preview->height+w.region.height-1)/w.region.height:0;
-        for(int y=w.begin;y<w.end;++y){uint8_t* device=w.data+size_t(y)*w.stride;uint8_t* row=w.staged?cached.data():device;
-            if(w.staged)memcpy(row,device,size_t(w.width)*2);
+        for(int y=w.begin;y<w.end;++y){uint8_t* device=w.data+size_t(y)*w.stride;uint8_t* row=w.staged?alignedRow:device;
+            if(w.staged)copyFromDevice(row,device,size_t(w.width)*2);
             const bool samples=w.preview&&previewY<w.preview->height
                 && w.region.y+previewY*w.region.height/w.preview->height==y;
             if(samples&&w.sourcePreview)
@@ -334,15 +370,16 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
 void preview_uyvy(const uint8_t* source,int width,int height,size_t stride,uint8_t* rgba,int outWidth,int outHeight,size_t outStride){
     if(!source||!rgba||width<2||width%2||height<1||outWidth<1||outHeight<1||outWidth>width||outHeight>height||stride<size_t(width)*2||outStride<size_t(outWidth)*4)
         throw std::runtime_error("invalid UYVY preview geometry");
-    std::vector<uint8_t> row(size_t(width)*2);
+    std::vector<uint8_t> storage(size_t(width)*2+64);
+    uint8_t* row=reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(storage.data())+63U)&~uintptr_t(63U));
     std::vector<uint32_t> sourceCode(outWidth);
     for(int x=0;x<outWidth;x++){
         const uint32_t sx=uint32_t(x*width/outWidth);
         sourceCode[x]=((sx&~1U)*2U)|(sx&1U);
     }
     for(int y=0;y<outHeight;y++){
-        memcpy(row.data(),source+size_t(y*height/outHeight)*stride,row.size());
-        previewRow(row.data(),rgba+size_t(y)*outStride,outWidth,sourceCode.data());
+        copyFromDevice(row,source+size_t(y*height/outHeight)*stride,size_t(width)*2);
+        previewRow(row,rgba+size_t(y)*outStride,outWidth,sourceCode.data());
     }
 }
 }
