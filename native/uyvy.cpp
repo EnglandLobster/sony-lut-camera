@@ -72,6 +72,24 @@ inline uint32_t uhadd8(uint32_t a,uint32_t b){
     return (a&b)+(((a^b)&0xFEFEFEFEU)>>1);
 #endif
 }
+inline uint32_t uxtb16(uint32_t a){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t r;
+    __asm__("uxtb16 %0, %1" : "=r"(r) : "r"(a));
+    return r;
+#else
+    return a&0x00FF00FFU;
+#endif
+}
+inline unsigned fastUv6(uint32_t d){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t u,v;
+    __asm__("ubfx %0, %2, #2, #6\n\tubfx %1, %2, #18, #6" : "=&r"(u), "=r"(v) : "r"(d));
+    return (u<<6)|v;
+#else
+    return ((d&0xFCU)<<4)|((d>>18)&0x3FU);
+#endif
+}
 // Bit-exact lossless chroma average: pack() produces u, v in [0x008000, 0xFF8000],
 // so the sum of two entries + 65536U lies in [0x020000, 0x02000000] and >> 17 is
 // strictly in [1, 256] (only pure blue U / pure red V reaches 256).
@@ -239,32 +257,74 @@ struct FastRowContext {
     const Lut* lut;
     FastYuvTable* table;
 };
-__attribute__((noinline)) int16_t fastMiss(const FastRowContext& ctx,int16_t* localSlot,unsigned uv6){
+__attribute__((noinline)) int fastMissD(const FastRowContext& ctx,int16_t* localSlot,uint32_t d){
+    const unsigned uv6=fastUv6(d);
     const int16_t idx=ctx.table->ensureSlot(*ctx.lut,uv6);
     localSlot[uv6]=idx;
-    return idx;
+    return int(idx);
 }
-// Zero-interpolation, zero-multiply, L2-resident 64x64x128 direct YUV lookup
-// with 2x2 ordered Bayer dithering via ARMv7 uqadd8/uhadd8 (no NEON).
+__attribute__((noinline)) uint32_t fastMissPair(const FastRowContext& ctx,int16_t* localSlot,uint32_t d0,uint32_t d1){
+    const unsigned uv0=fastUv6(d0),uv1=fastUv6(d1);
+    int16_t s0=localSlot[uv0];
+    if(s0<0){s0=ctx.table->ensureSlot(*ctx.lut,uv0);localSlot[uv0]=s0;}
+    int16_t s1=localSlot[uv1];
+    if(s1<0){s1=ctx.table->ensureSlot(*ctx.lut,uv1);localSlot[uv1]=s1;}
+    return uint32_t(uint16_t(s0))|(uint32_t(uint16_t(s1))<<16);
+}
+// Zero-interpolation, zero-multiply, zero-spill 2-pair interleaved L2-resident
+// 64x64x128 direct YUV lookup with 2x2 ordered Bayer dithering via ARMv7
+// uqadd8/uhadd8/uxtb16/ubfx (no NEON). Processing 2 UYVY pairs (4 pixels) per
+// iteration hides Cortex-A5's 3-cycle in-order load-use latency across pair0/pair1,
+// halves loop/miss-check branches, and eliminates per-pair dither XOR.
 SL_HOT_NOINLINE_ALIGN void fastRow(const FastRowContext& ctx,int16_t* localSlot,
                                    uint8_t* row,int width,int rowIndex){
     const uint32_t* const pool=ctx.table->pool();
-    uint32_t dither=(rowIndex&1)?0x00030103U:0x01000000U;
-    const uint32_t dXor=0x00020002U;
-    for(uint8_t* p=row,*end=row+size_t(width)*2;p!=end;p+=4){
+    const uint32_t dither0=(rowIndex&1)?0x00030103U:0x01000000U;
+    const uint32_t dither1=dither0^0x00020002U;
+    uint8_t* p=row;
+    uint8_t* const end2=row+(size_t(width&~3)*2);
+    for(;p!=end2;p+=8){
+        uint32_t in0,in1;
+        memcpy(&in0,p,sizeof(in0));
+        memcpy(&in1,p+4,sizeof(in1));
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+        in0=__builtin_bswap32(in0);in1=__builtin_bswap32(in1);
+#endif
+        const uint32_t d0=uqadd8(in0,dither0);
+        const uint32_t d1=uqadd8(in1,dither1);
+        int s0=localSlot[fastUv6(d0)];
+        int s1=localSlot[fastUv6(d1)];
+        if(__builtin_expect((s0|s1)<0,0)){
+            const uint32_t fixed=fastMissPair(ctx,localSlot,d0,d1);
+            s0=int(fixed&0xFFFFU);
+            s1=int(fixed>>16);
+        }
+        const uint32_t* const blk0=pool+(size_t(unsigned(s0))<<7);
+        const uint32_t* const blk1=pool+(size_t(unsigned(s1))<<7);
+        const uint32_t a0=blk0[(d0>>9)&0x7FU];
+        const uint32_t b0=blk0[d0>>25];
+        const uint32_t a1=blk1[(d1>>9)&0x7FU];
+        const uint32_t b1=blk1[d1>>25];
+        uint32_t out0=uxtb16(uhadd8(a0,b0))|(a0&0x0000FF00U)|(b0&0xFF000000U);
+        uint32_t out1=uxtb16(uhadd8(a1,b1))|(a1&0x0000FF00U)|(b1&0xFF000000U);
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+        out0=__builtin_bswap32(out0);out1=__builtin_bswap32(out1);
+#endif
+        memcpy(p,&out0,sizeof(out0));
+        memcpy(p+4,&out1,sizeof(out1));
+    }
+    if(width&2){
         uint32_t input;memcpy(&input,p,sizeof(input));
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         input=__builtin_bswap32(input);
 #endif
-        const uint32_t d=uqadd8(input,dither);
-        dither^=dXor;
-        const unsigned uv6=((d&0xFCU)<<4)|((d>>18)&0x3FU);
-        int16_t s=localSlot[uv6];
-        if(__builtin_expect(s<0,0))s=fastMiss(ctx,localSlot,uv6);
+        const uint32_t d=uqadd8(input,dither0);
+        int s=localSlot[fastUv6(d)];
+        if(__builtin_expect(s<0,0))s=fastMissD(ctx,localSlot,d);
         const uint32_t* const block=pool+(size_t(unsigned(s))<<7);
         const uint32_t a=block[(d>>9)&0x7FU];
         const uint32_t b=block[d>>25];
-        uint32_t output=(uhadd8(a,b)&0x00FF00FFU)|(a&0x0000FF00U)|(b&0xFF000000U);
+        uint32_t output=uxtb16(uhadd8(a,b))|(a&0x0000FF00U)|(b&0xFF000000U);
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         output=__builtin_bswap32(output);
 #endif

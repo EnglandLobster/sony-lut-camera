@@ -273,6 +273,21 @@ int main(){try{
             require(buf==ref,"staged VFP copyFromDevice/copyToDevice diverged or clobbered guard bytes");
         }
     }
+    // Verify 2-pair unrolled fastRow (including width%4==2 trailing pair and even/odd Bayer rows)
+    // matches across 1 vs 4 workers and preserves guard bytes without drift.
+    for(int fw : {2,6,14,34}){
+        const int fh=5;const size_t fstride=size_t(fw)*2+8;
+        std::vector<uint8_t> f1(size_t(fh)*fstride+16,0x9e);
+        for(int y=0;y<fh;y++)for(int x=0;x<fw*2;x++)
+            f1[size_t(y)*fstride+x]=uint8_t((x*29+y*43+11)&255);
+        auto f4=f1;
+        sl::FastYuvTable ft1,ft4;ft1.init();ft4.init();
+        sl::apply_uyvy(dynLut,f1.data(),fw,fh,fstride,1,true,nullptr,nullptr,nullptr,nullptr,nullptr,&ft1);
+        sl::apply_uyvy(dynLut,f4.data(),fw,fh,fstride,4,true,nullptr,nullptr,nullptr,nullptr,nullptr,&ft4);
+        require(f1==f4,"2-pair unrolled fastRow diverged between 1 and 4 workers on odd-pair width");
+        for(int y=0;y<fh;y++)for(int x=fw*2;x<int(fstride);x++)
+            require(f1[size_t(y)*fstride+x]==0x9e,"2-pair unrolled fastRow overwrote row guard");
+    }
     bool rejected=false;try{sl::apply_uyvy(identity,gray.data(),511,1,1024,4);}catch(const std::exception&){rejected=true;}require(rejected,"odd UYVY width accepted");
-    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, VFP copy bounds, extremes and invalid geometry");return 0;
+    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, VFP copy bounds, fastRow 2-pair unroll, extremes and invalid geometry");return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}

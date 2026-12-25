@@ -1,3 +1,9 @@
+# v0.12.4-beta.12
+
+- **对极速调色热循环 `fastRow` 做零栈溢出双像素对（4 像素）流水交错展开。**
+  - **优化目的**：缓解 Cortex-A5 单发射顺序核在 `fastRow` 中的 3 周期 load-use 停顿链（v4 实测无论活跃键占用 152 KiB 还是 442 KiB，`grade_ms` 均停留在 `901–1,074 ms`）。
+  - **优化方法**：`fastRow` 改为每迭代交错处理 2 个 UYVY 像素对（4 像素），使用 ARMv7 `uqadd8` / `uhadd8` / `uxtb16` / `ubfx`（零 NEON、零乘法、热循环零 `[sp, ...]` 栈溢出），将冷路径收拢为单次 `fastMissPair` 调用并消去逐对 `dither ^= dXor`；与 v4 `fastRow` 在偶/奇像素对宽度与所有 2×2 Bayer 相位上 100% 逐字节等价。
+
 # v0.12.4-beta.11
 
 - **升级非缓存设备内存读写为 128B 双缓冲 VFPv3-D16 读与 64B VFP 突发写回。**
