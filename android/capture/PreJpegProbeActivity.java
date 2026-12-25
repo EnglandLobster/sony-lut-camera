@@ -648,7 +648,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             recoveryFence=CaptureRecoveryFence.local(getFilesDir());
             if(recoveryFence.blocked())throw new IOException(I18n.t("上一张照片仍在保存核验，请先返回 LUT 库"));
         }
-        sd=Environment.getExternalStorageDirectory();run=productUi()?null:RunFiles.create(sd);event("prepare","phase="+phase+" save_original="+saveOriginal+" save_raw="+saveRaw+" init_only="+initOnly+" init_stage="+initStage+" run="+run+" pid="+android.os.Process.myPid()+" fresh_session="+getIntent().getBooleanExtra("fresh_session",false)+" continuous="+continuous+" verify_payloads="+verifyPayloads+" overlap_original="+overlapOriginal+" source_reference="+sourceReferenceEnabled+" probe_token="+getIntent().getStringExtra("probe_token"));
+        sd=Environment.getExternalStorageDirectory();run=productUi()?null:RunFiles.create(sd);event("prepare","phase="+phase+" save_original="+saveOriginal+" save_raw="+saveRaw+" grading_mode="+GradingMode.logValue(fastGrading())+" init_only="+initOnly+" init_stage="+initStage+" run="+run+" pid="+android.os.Process.myPid()+" fresh_session="+getIntent().getBooleanExtra("fresh_session",false)+" continuous="+continuous+" verify_payloads="+verifyPayloads+" overlap_original="+overlapOriginal+" source_reference="+sourceReferenceEnabled+" probe_token="+getIntent().getStringExtra("probe_token"));
         if(!initOnly)photoFiles=new PhotoFiles(sd,"handoff".equals(phase)?PhotoFiles.Format.ARW:PhotoFiles.Format.JPEG,!develops());
         Class<?> props=Class.forName("com.sony.scalar.sysutil.ScalarProperties");Method get=props.getMethod("getString",String.class);
         String memory=(String)get.invoke(null,"device.memory"),pixels=(String)get.invoke(null,"mem.rawimage.size.in.mega.pixel");
@@ -1750,14 +1750,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(lutApplied)throw new IllegalStateException("LUT applied twice");
         if(retainedImage==null||!((Boolean)imageType.getMethod("isValid").invoke(retainedImage)).booleanValue())
             throw new IOException("retained YC invalid before LUT");
-        event("lut_begin","trigger="+trigger+" original_confirmed="+(originalFile!=null)+" no_jpeg_decode=true");
+        event("lut_begin","trigger="+trigger+" original_confirmed="+(originalFile!=null)+" no_jpeg_decode=true grading_mode="+GradingMode.logValue(fastGrading()));
         long start=SystemClock.elapsedRealtime();processing(CaptureProgress.Stage.GRADE,I18n.t("正在应用 LUT"));
         setLutGrading(true);
         String stats;
         try{
             stats=Native.deviceLutReviewRegion(retainedImage,lutCache,lutReview,
                 fuseSourceReference?sourceReference:null,reviewCropWidth(),reviewCropHeight(),reviewSampleStep(),
-                productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null,lutDescriptor);
+                productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null,lutDescriptor,fastGrading());
         }finally{
             setLutGrading(false);
         }
@@ -2133,6 +2133,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         return controls!=null&&active&&!closed&&!reviewing&&!workerActive&&gate.state()==PreJpegGate.State.READY;
     }
     private boolean uiMotion(){return getIntent().getBooleanExtra(UiMotion.EXTRA_ENABLED,true);}
+    /** 极速调色 comes with the Intent (LibraryActivity.launchCapture); this process reads no preference file for it. */
+    private boolean fastGrading(){return getIntent().getBooleanExtra(GradingMode.EXTRA_FAST,false);}
     /** The HUD may animate only while nothing captures or changes the
      * preview: a list in live view, or the review's 原片 / LUT 成片 switch. */
     private final PhotoHud.Steady hudSteady=new PhotoHud.Steady(){public boolean steady(){

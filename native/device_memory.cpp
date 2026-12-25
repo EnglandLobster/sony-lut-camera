@@ -98,7 +98,7 @@ public:
         symbol<sl::UnmapShared>("_ZN6scalar13CameraSeqUtil17unmapSharedMemoryEPvji"),reread(m,validated)){}
 };
 void fail(JNIEnv* e,const char* msg){if(!e->ExceptionCheck())e->ThrowNew(e->FindClass("java/lang/IllegalStateException"),msg);}
-struct CachedLut {sl::Lut lut;sl::YuvLutTable table;int workers;std::string loadInfo;
+struct CachedLut {sl::Lut lut;sl::YuvLutTable table;sl::FastYuvTable fastTable;int workers;std::string loadInfo;
     explicit CachedLut(size_t budget):table(budget){}
 };
 // Cache failures use the authoritative text parser and are explicitly recorded.
@@ -219,13 +219,17 @@ void appendFixed1(std::ostringstream& out,double value){
 
 std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTable* table,int workers,
         const sl::PreviewTarget* preview=nullptr,const sl::PreviewTarget* source=nullptr,
-        int cropWidth=0,int cropHeight=0,const std::string& expected=std::string(),jclass owner=nullptr){
+        int cropWidth=0,int cropHeight=0,const std::string& expected=std::string(),jclass owner=nullptr,
+        sl::FastYuvTable* fastTable=nullptr){
     double callStart=sl::milliseconds();
     void* m=memory(e,image);
     unsigned w,h;
     double elapsed,prepare=0,properties=0,mapTime=0,unmapStart=0;
     sl::UyvyProfile profile;
-    size_t entriesBefore=table?table->populatedEntries():0,entriesPrepared=0;
+    const bool useFast=fastTable!=nullptr;
+    sl::YuvLutTable* activeTable=useFast?nullptr:table;
+    size_t entriesBefore=activeTable?activeTable->populatedEntries():0,entriesPrepared=0;
+    size_t fastKeysBefore=useFast?fastTable->populatedKeys():0;
     // Check the descriptor before mapping: the buffer written below is the
     // one validated after develop or pre-scale, with the same layout bounds.
     const sl::ImageDescriptor descriptor=describe(e,image);
@@ -242,10 +246,17 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
         w=layout.width;h=layout.height;
         size_t stride=layout.stride,first=layout.first;
         properties=sl::milliseconds()-callStart-mapTime;
-        double start=sl::milliseconds();if(table)table->prepare(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers);prepare=sl::milliseconds()-start;
-        entriesPrepared=table?table->populatedEntries():0;
-        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview,source,&visible,&profile);elapsed=sl::milliseconds()-start;
-        std::ostringstream graded;graded<<"lut_ms="<<int(elapsed)<<" workers="<<workers;
+        double start=sl::milliseconds();
+        if(useFast){
+            fastTable->init();
+        }else if(activeTable){
+            activeTable->prepare(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers);
+            prepare=sl::milliseconds()-start;
+        }
+        entriesPrepared=activeTable?activeTable->populatedEntries():0;
+        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,activeTable,preview,source,&visible,&profile,useFast?fastTable:nullptr);
+        elapsed=sl::milliseconds()-start;
+        std::ostringstream graded;graded<<"lut_ms="<<int(elapsed)<<" workers="<<workers<<" mode="<<(useFast?"fast_yuv64x64x128":"lossless");
         lutStage(e,owner,LUT_GRADED,graded.str());
         unmapStart=sl::milliseconds();
     }
@@ -254,15 +265,19 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
     const double samePairPct=profile.pairs?100.0*double(profile.samePair)/double(profile.pairs):0.0;
     const double sameUvPct=profile.pairs?100.0*double(profile.sameUv)/double(profile.pairs):0.0;
     std::ostringstream out;
-    out<<"{\"lut_size\":"<<lut.size()<<",\"lut_ms\":"<<elapsed<<",\"properties_ms\":"<<properties
+    out<<"{\"mode\":\""<<(useFast?"fast_yuv64x64x128":"lossless")
+        <<"\",\"fast_table_keys_before\":"<<fastKeysBefore
+        <<",\"fast_table_keys\":"<<(useFast?fastTable->populatedKeys():0)
+        <<",\"fast_table_bytes\":"<<(useFast?fastTable->residentBytes():0)
+        <<",\"lut_size\":"<<lut.size()<<",\"lut_ms\":"<<elapsed<<",\"properties_ms\":"<<properties
         <<",\"map_ms\":"<<mapTime<<",\"unmap_ms\":"<<unmapTime<<",\"table_prepare_ms\":"<<prepare
-        <<",\"table_resident_bytes\":"<<(table?table->residentBytes():0)
-        <<",\"cache_page_bytes\":"<<(table?table->pageBytes():0)
-        <<",\"cache_evicted_pages\":"<<(table?table->evictedPages():0)
-        <<",\"cache_sampled_pairs\":"<<(table?table->sampledPairs():0)
+        <<",\"table_resident_bytes\":"<<(activeTable?activeTable->residentBytes():0)
+        <<",\"cache_page_bytes\":"<<(activeTable?activeTable->pageBytes():0)
+        <<",\"cache_evicted_pages\":"<<(activeTable?activeTable->evictedPages():0)
+        <<",\"cache_sampled_pairs\":"<<(activeTable?activeTable->sampledPairs():0)
         <<",\"table_entries_before\":"<<entriesBefore
         <<",\"table_entries_reused\":"<<entriesPrepared
-        <<",\"table_entries\":"<<(table?table->populatedEntries():0)
+        <<",\"table_entries\":"<<(activeTable?activeTable->populatedEntries():0)
         <<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h
         <<",\"copy_in_ms\":";appendFixed1(out,profile.copyInMaxMs);
     out<<",\"copy_in_sum_ms\":";appendFixed1(out,profile.copyInSumMs);
@@ -331,7 +346,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
 }
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_deviceLutReviewRegion(
         JNIEnv* e,jclass owner,jobject image,jlong cache,jobject graded,jobject source,jint cropWidth,jint cropHeight,
-        jint step,jintArray gradedBins,jintArray sourceBins,jstring descriptor){
+        jint step,jintArray gradedBins,jintArray sourceBins,jstring descriptor,jboolean fastGrading){
     try {
         if(!cache||!graded)throw std::runtime_error("missing prepared LUT or review");
         std::string expected;
@@ -339,7 +354,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
         CachedLut& c=*reinterpret_cast<CachedLut*>(cache);
         ReviewBitmap review(e,graded),reference(e,source);
         std::string result=applyImage(e,image,c.lut,&c.table,c.workers,&review.target,
-            source?&reference.target:nullptr,cropWidth,cropHeight,expected,owner);
+            source?&reference.target:nullptr,cropWidth,cropHeight,expected,owner,
+            fastGrading?&c.fastTable:nullptr);
         review.histogram(step,gradedBins);
         reference.histogram(step,sourceBins);
         lutStage(e,nullptr,LUT_DONE);

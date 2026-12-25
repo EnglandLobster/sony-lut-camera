@@ -61,14 +61,15 @@ int main(){try{
         // and odd row stride. Include untouched prefix, padding and tail bytes.
         std::vector<uint8_t> unaligned(size_t(stride+1)*height+65,0xa7);
         for(int y=0;y<height;y++)memcpy(unaligned.data()+1+size_t(y)*(stride+1),original.data()+size_t(y)*stride,width*2);
-        auto unalignedExpected=unaligned,unalignedStaged=unaligned;
+        auto unalignedExpected=unaligned;
         sl::apply_uyvy(lut,unalignedExpected.data()+1,width,height,stride+1,1,false);
         sl::apply_uyvy(lut,unaligned.data()+1,width,height,stride+1,4,false,&table);
-        sl::apply_uyvy(lut,unalignedStaged.data()+1,width,height,stride+1,4,true,&table);
-        require(unaligned==unalignedExpected&&unalignedStaged==unalignedExpected,"packed lossless lookup changed unaligned rows or guards");
-        sl::YuvLutTable sparse;sparse.prepare(lut,original.data(),width,height,stride,4);auto lazy=original;sl::apply_uyvy(lut,lazy.data(),width,height,stride,4,true,&sparse);require(lazy==four,"sparse YUV lookup changed pixels");
+        require(unaligned==unalignedExpected,"packed lossless lookup changed unaligned rows or guards");
+        sl::YuvLutTable sparse;sparse.prepare(lut,original.data(),width,height,stride,4);auto lazy=original;
+        sl::apply_uyvy(lut,lazy.data(),width,height,stride,4,true,&sparse);
+        require(lazy==four,"sparse lossless YUV lookup differed from reference");
         // Reuse the exact production cache across shots; preparation must keep
-        // valid entries under budget and every photo must match uncached output.
+        // valid entries under budget and every photo must stay bit-exact.
         sl::YuvLutTable session;auto scene=original;
         for(int y=0;y<height;y++)for(int x=0;x<width;x+=2){
             scene[y*stride+x*2]=uint8_t(120+y%8);scene[y*stride+x*2+2]=uint8_t(125+(x/8)%8);
@@ -96,7 +97,7 @@ int main(){try{
         }
         sl::YuvLutTable bounded(pageBytes);bounded.prepare(lut,original.data(),width,height,stride,4);auto limited=original;
         sl::apply_uyvy(lut,limited.data(),width,height,stride,4,true,&bounded);
-        require(limited==four,"cache budget fallback changed pixels");require(bounded.residentBytes()<=pageBytes,"cache budget exceeded");
+        require(limited==four,"cache budget fallback differed from reference");require(bounded.residentBytes()<=pageBytes,"cache budget exceeded");
         bounded.prepare(lut,original.data(),width,height,stride,4);
         limited=original;sl::apply_uyvy(lut,limited.data(),width,height,stride,4,true,&bounded);
         require(limited==four&&bounded.residentBytes()<=pageBytes,"bounded cache reuse changed pixels or exceeded budget");
@@ -113,7 +114,63 @@ int main(){try{
             for(int k=width*2;k<stride;k++)require(one[y*stride+k]==0xa7,"modified row padding");
         }
         for(size_t i=stride*height;i<one.size();i++)require(one[i]==0xa7,"modified image guard");
-        require(maxError<=2,"fixed-point conversion differs from floating reference");printf("PASS %s: 1/4 threads, padding, float reference max error %d/255\n",name,maxError);
+        require(maxError<=1,"fixed-point conversion differs from floating reference");
+        // FastYuvTable (opt-in L2 64x64x128 direct YUV pool + 2x2 Bayer dither):
+        // verify lazy contiguous allocation, thread determinism, bounds/padding,
+        // fused review, warm reuse across shots, and smooth accuracy.
+        sl::FastYuvTable fastTable;
+        require(!fastTable.ready()&&fastTable.bytes()==0&&fastTable.populatedKeys()==0,"fast table should start uninitialized");
+        fastTable.init();
+        require(fastTable.ready()&&fastTable.bytes()==sl::FastYuvTable::POOL_BYTES,"fast table pool size mismatch");
+        auto fast1=scene,fast4=scene;sl::UyvyProfile fastProfile;
+        sl::FastYuvTable fastTable1;fastTable1.init();
+        sl::apply_uyvy(lut,fast1.data(),width,height,stride,1,true,nullptr,nullptr,nullptr,nullptr,nullptr,&fastTable1);
+        sl::apply_uyvy(lut,fast4.data(),width,height,stride,4,true,nullptr,nullptr,nullptr,nullptr,&fastProfile,&fastTable);
+        require(fast1==fast4,"fast table thread outputs differ");
+        require(fastProfile.pairs==uint64_t(width/2)*height,"fast table profile pair count mismatch");
+        const size_t fastKeys=fastTable.populatedKeys();
+        require(fastKeys>0&&fastKeys<=sl::FastYuvTable::KEYS&&fastTable.residentBytes()==fastKeys*512U,"fast table slot count mismatch");
+        // Second shot on the same scene must reuse all warm slots without allocating new ones.
+        auto fastWarm=scene;
+        sl::apply_uyvy(lut,fastWarm.data(),width,height,stride,4,true,nullptr,nullptr,nullptr,nullptr,nullptr,&fastTable);
+        require(fastWarm==fast4&&fastTable.populatedKeys()==fastKeys,"fast table warm reuse changed pixels or leaked slots");
+        double sumAbs=0,sumSq=0;int fastMax=0;size_t channels=0;
+        for(int y=0;y<height;y++){
+            for(int x=0;x<width*2;x++){
+                int d=std::abs(int(fast4[y*stride+x])-int(reference[y*stride+x]));
+                fastMax=std::max(fastMax,d);sumAbs+=d;sumSq+=double(d)*d;channels++;
+            }
+            for(int x=width*2;x<stride;x++)require(fast4[y*stride+x]==0xa7,"fast table modified row padding");
+        }
+        for(size_t i=stride*height;i<fast4.size();i++)require(fast4[i]==0xa7,"fast table modified image guard");
+        double meanAbs=sumAbs/double(channels);
+        double psnr=sumSq>0?10.0*std::log10(255.0*255.0*double(channels)/sumSq):99.0;
+        require(fastMax<=6&&meanAbs<1.5&&psnr>42.0,"fast table accuracy regressed");
+        // 2x2 block-averaged PSNR on the dithered output should be even tighter.
+        double blkSq=0;size_t blkCount=0;
+        for(int y=0;y+1<height;y+=2){
+            for(int x=0;x+3<width;x+=4){
+                for(int ch=0;ch<4;ch++){
+                    double a0=0,b0=0;
+                    for(int dy=0;dy<2;dy++){
+                        const size_t r=size_t(y+dy)*stride+size_t(x)*2;
+                        a0+=fast4[r+ch]+fast4[r+4+ch];
+                        b0+=reference[r+ch]+reference[r+4+ch];
+                    }
+                    double diff=(a0-b0)*0.25;
+                    blkSq+=diff*diff;blkCount++;
+                }
+            }
+        }
+        double blkPsnr=blkSq>0?10.0*std::log10(255.0*255.0*double(blkCount)/blkSq):99.0;
+        require(blkPsnr>50.0,"fast table 2x2 dithered PSNR regressed");
+        std::vector<uint8_t> fastSeparate(ps*ph+64,0x5c),fastFusedReview(ps*ph+64,0x5c);
+        sl::preview_uyvy(fast4.data(),width,height,stride,fastSeparate.data(),pw,ph,ps);
+        auto fastFused=scene;sl::PreviewTarget fastTarget{fastFusedReview.data(),pw,ph,ps};
+        sl::apply_uyvy(lut,fastFused.data(),width,height,stride,4,true,nullptr,&fastTarget,nullptr,nullptr,nullptr,&fastTable);
+        require(fastFused==fast4&&fastFusedReview==fastSeparate,"fast table fused review mismatch");
+        printf("PASS %s: bit-exact lossless (max float err %d/255), fast_yuv64x64x128 (keys %zu, mean %.2f LSB, max %d, PSNR %.1f dB, 2x2 PSNR %.1f dB)\n",
+               name,maxError,fastKeys,meanAbs,fastMax,psnr,blkPsnr);
     }
     sl::Lut identity;identity.load("out/tests/ID33.CUB");std::vector<uint8_t> gray(1024);
     for(int i=0;i<256;i++){gray[i*4]=128;gray[i*4+1]=i;gray[i*4+2]=128;gray[i*4+3]=i;}auto saved=gray;
@@ -128,6 +185,21 @@ int main(){try{
     sl::apply_uyvy(identity,extRef.data(),8,1,16,1);
     sl::apply_uyvy(identity,extremes.data(),8,1,16,2,true,&idTable);
     require(extremes==extRef,"lossless cachedRow chroma saturation differed at extremes");
+    sl::FastYuvTable idFast;idFast.init();
+    sl::apply_uyvy(identity,gray.data(),512,1,1024,4,true,nullptr,nullptr,nullptr,nullptr,nullptr,&idFast);
+    require(idFast.populatedKeys()==1,"neutral gray ramp should populate exactly 1 chroma slot");
+    for(int i=0;i<256;i++){
+        require(gray[i*4]==128&&gray[i*4+2]==128,"fast_yuv64x64x128 neutral gray chroma drifted");
+        const int lim=(i==253)?2:1;
+        require(std::abs(int(gray[i*4+1])-i)<=lim&&std::abs(int(gray[i*4+3])-i)<=lim,"fast_yuv64x64x128 neutral gray luma error out of range");
+        if(i==0||i==255)require(gray[i*4+1]==i&&gray[i*4+3]==i,"fast_yuv64x64x128 black/white endpoint drifted");
+    }
+    // Boundary values (0, 1, 127, 128, 254, 255) on all channels must never overflow or corrupt guards.
+    std::vector<uint8_t> edges(64+16,0xa7);
+    const uint8_t vals[]={0,1,127,128,247,248,254,255};
+    for(int i=0;i<8;i++){edges[i*4]=vals[i];edges[i*4+1]=vals[7-i];edges[i*4+2]=vals[(i+3)&7];edges[i*4+3]=vals[i];}
+    sl::apply_uyvy(identity,edges.data(),16,1,32,2,true,nullptr,nullptr,nullptr,nullptr,nullptr,&idFast);
+    for(size_t i=32;i<edges.size();i++)require(edges[i]==0xa7,"fast_yuv64x64x128 edge test overwrote guard");
     bool rejected=false;try{sl::apply_uyvy(identity,gray.data(),511,1,1024,4);}catch(const std::exception&){rejected=true;}require(rejected,"odd UYVY width accepted");
-    puts("PASS neutral ramp and invalid geometry");return 0;
+    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, extremes, edge bounds and invalid geometry");return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}

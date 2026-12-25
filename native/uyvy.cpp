@@ -28,6 +28,39 @@ inline uint64_t pack(const uint8_t* rgb){
     uint64_t v=uint32_t(32768*r-27439*g-5329*b+0x800000);
     return y|(u<<8)|(v<<32);
 }
+// Pre-placed UYVY entry for FastYuvTable: U8 (0..7) | Y8 (8..15) | V8 (16..23) | Y8 (24..31).
+// Placing Y at both byte 1 and byte 3 lets fastRow combine a pair with uhadd8 + masks only.
+inline uint32_t packFast(const uint8_t* rgb){
+    int r=rgb[0],g=rgb[1],b=rgb[2];
+    unsigned y=clip((19595*r+38470*g+7471*b+32768)>>16);
+    unsigned u=clip(((-11059*r-21709*g+32768*b+32768)>>16)+128);
+    unsigned v=clip(((32768*r-27439*g-5329*b+32768)>>16)+128);
+    return u|(y<<8)|(v<<16)|(y<<24);
+}
+// ARMv6/v7 base integer media instructions (no NEON, zero NEON ELF attributes),
+// with bit-exact portable C++ fallbacks for v5TE and host builds.
+inline uint32_t uqadd8(uint32_t a,uint32_t b){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t r;
+    __asm__("uqadd8 %0, %1, %2" : "=r"(r) : "r"(a), "r"(b));
+    return r;
+#else
+    unsigned b0=(a&255U)+(b&255U);if(b0>255U)b0=255U;
+    unsigned b1=((a>>8)&255U)+((b>>8)&255U);if(b1>255U)b1=255U;
+    unsigned b2=((a>>16)&255U)+((b>>16)&255U);if(b2>255U)b2=255U;
+    unsigned b3=(a>>24)+(b>>24);if(b3>255U)b3=255U;
+    return b0|(b1<<8)|(b2<<16)|(b3<<24);
+#endif
+}
+inline uint32_t uhadd8(uint32_t a,uint32_t b){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t r;
+    __asm__("uhadd8 %0, %1, %2" : "=r"(r) : "r"(a), "r"(b));
+    return r;
+#else
+    return (a&b)+(((a^b)&0xFEFEFEFEU)>>1);
+#endif
+}
 // Bit-exact lossless chroma average: pack() produces u, v in [0x008000, 0xFF8000],
 // so the sum of two entries + 65536U lies in [0x020000, 0x02000000] and >> 17 is
 // strictly in [1, 256] (only pure blue U / pure red V reaches 256).
@@ -146,6 +179,42 @@ SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,in
     }
     sameUvTotal+=rowSameUv;
 }
+struct FastRowContext {
+    const Lut* lut;
+    FastYuvTable* table;
+};
+__attribute__((noinline)) int16_t fastMiss(const FastRowContext& ctx,int16_t* localSlot,unsigned uv6){
+    const int16_t idx=ctx.table->ensureSlot(*ctx.lut,uv6);
+    localSlot[uv6]=idx;
+    return idx;
+}
+// Zero-interpolation, zero-multiply, L2-resident 64x64x128 direct YUV lookup
+// with 2x2 ordered Bayer dithering via ARMv7 uqadd8/uhadd8 (no NEON).
+SL_HOT_NOINLINE_ALIGN void fastRow(const FastRowContext& ctx,int16_t* localSlot,
+                                   uint8_t* row,int width,int rowIndex){
+    const uint32_t* const pool=ctx.table->pool();
+    uint32_t dither=(rowIndex&1)?0x00030103U:0x01000000U;
+    const uint32_t dXor=0x00020002U;
+    for(uint8_t* p=row,*end=row+size_t(width)*2;p!=end;p+=4){
+        uint32_t input;memcpy(&input,p,sizeof(input));
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+        input=__builtin_bswap32(input);
+#endif
+        const uint32_t d=uqadd8(input,dither);
+        dither^=dXor;
+        const unsigned uv6=((d&0xFCU)<<4)|((d>>18)&0x3FU);
+        int16_t s=localSlot[uv6];
+        if(__builtin_expect(s<0,0))s=fastMiss(ctx,localSlot,uv6);
+        const uint32_t* const block=pool+(size_t(unsigned(s))<<7);
+        const uint32_t a=block[(d>>9)&0x7FU];
+        const uint32_t b=block[d>>25];
+        uint32_t output=(uhadd8(a,b)&0x00FF00FFU)|(a&0x0000FF00U)|(b&0xFF000000U);
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+        output=__builtin_bswap32(output);
+#endif
+        memcpy(p,&output,sizeof(output));
+    }
+}
 // Word-packed BT.601 UYVY->RGBA review sampler (bit-exact with bytewise loop):
 // one 32-bit load per UYVY pair and one 32-bit RGBA store per preview pixel.
 SL_HOT_ALIGN void previewRow(const uint8_t* row,uint8_t* out,int outWidth,const uint32_t* sourceCode){
@@ -174,7 +243,9 @@ struct Work {
     size_t stride;
     bool staged;
     YuvLutTable* table;
+    FastYuvTable* fastTable;
     const uint8_t* snapshot;
+    const int16_t* fastSnapshot;
     const PreviewTarget *preview,*sourcePreview;
     const uint32_t* previewCode;
     sl::UyvyRegion region;
@@ -184,15 +255,19 @@ struct Work {
     char error[160];
 };
 SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
-    try{std::vector<uint8_t> rgb(w.table?0:size_t(w.width)*3);
+    try{std::vector<uint8_t> rgb(w.table||w.fastTable?0:size_t(w.width)*3);
         // 64-byte aligned staging buffer so copyFromDevice always hits the
         // VFPv3-D16 64B burst loop on aligned device rows.
         std::vector<uint8_t> cached(w.staged?size_t(w.width)*2+64:0);
         uint8_t* alignedRow=w.staged
             ?reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(cached.data())+63U)&~uintptr_t(63U))
             :nullptr;
-        std::vector<uint8_t> localReady,denied;if(w.table){localReady.assign(w.snapshot,w.snapshot+65536);denied.assign(65536,0);}
+        std::vector<uint8_t> localReady,denied;
+        std::vector<int16_t> localSlot;
+        if(w.fastTable){localSlot.assign(w.fastSnapshot,w.fastSnapshot+FastYuvTable::KEYS);}
+        else if(w.table){localReady.assign(w.snapshot,w.snapshot+65536);denied.assign(65536,0);}
         const CachedRowContext cachedCtx{w.lut,w.table,localReady.data(),denied.data(),w.table?w.table->block(0):nullptr};
+        const FastRowContext fastCtx{w.lut,w.fastTable};
         int previewY=w.preview?(std::max(0,w.begin-w.region.y)*w.preview->height+w.region.height-1)/w.region.height:0;
         uint64_t copyInNs=0,gradeNs=0,copyOutNs=0,previewNs=0,sameUv=0;
         uint64_t t=w.measure?monotonicNs():0;
@@ -208,7 +283,8 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
                 previewRow(row+w.region.x*2,w.sourcePreview->rgba+size_t(previewY)*w.sourcePreview->stride,w.preview->width,w.previewCode);
                 if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
             }
-            if(w.table){cachedRow(cachedCtx,row,w.width,sameUv);}else{
+            if(w.fastTable){fastRow(fastCtx,localSlot.data(),row,w.width,y);}
+            else if(w.table){cachedRow(cachedCtx,row,w.width,sameUv);}else{
             for(int x=0;x<w.width;x+=2){const uint8_t* p=row+x*2;
                 int u=int(p[0])-128,v=int(p[2])-128;
                 int r=(91881*v+32768)>>16,g=(-22554*u-46802*v+32768)>>16,b=(116130*u+32768)>>16;
@@ -261,6 +337,69 @@ SL_HOT_ALIGN void* build(void* opaque){Build& b=*static_cast<Build*>(opaque);try
 const size_t YuvLutTable::ENTRY_BYTES;
 const size_t YuvLutTable::KEY_BYTES;
 const size_t YuvLutTable::TABLE_BYTES;
+const size_t FastYuvTable::CHROMA_LEVELS;
+const size_t FastYuvTable::KEYS;
+const size_t FastYuvTable::Y_LEVELS;
+const size_t FastYuvTable::ENTRY_BYTES;
+const size_t FastYuvTable::KEY_BYTES;
+const size_t FastYuvTable::POOL_BYTES;
+const int16_t FastYuvTable::EMPTY;
+FastYuvTable::FastYuvTable():pool_(nullptr),nextSlot_(0){
+    std::fill(slot_,slot_+KEYS,EMPTY);
+    pthread_mutex_init(&lock_,nullptr);
+}
+FastYuvTable::~FastYuvTable(){
+    if(pool_)munmap(pool_,POOL_BYTES);
+    pthread_mutex_destroy(&lock_);
+}
+void FastYuvTable::init(){
+    if(!pool_){
+        void* p=mmap(nullptr,POOL_BYTES,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+        if(p==MAP_FAILED)throw std::runtime_error("cannot reserve fast YUV table");
+        pool_=static_cast<uint32_t*>(p);
+    }
+}
+void FastYuvTable::snapshot(int16_t* dst) const{
+    pthread_mutex_lock(&lock_);
+    memcpy(dst,slot_,sizeof(slot_));
+    pthread_mutex_unlock(&lock_);
+}
+size_t FastYuvTable::populatedKeys() const{
+    pthread_mutex_lock(&lock_);
+    const size_t count=nextSlot_;
+    pthread_mutex_unlock(&lock_);
+    return count;
+}
+int16_t FastYuvTable::ensureSlot(const Lut& lut,unsigned uv6){
+    if(uv6>=KEYS||!pool_||!lut.size())throw std::runtime_error("invalid fast YUV key");
+    pthread_mutex_lock(&lock_);
+    int16_t idx=slot_[uv6];
+    if(idx==EMPTY){
+        try{
+            if(nextSlot_>=KEYS)throw std::runtime_error("fast YUV table overflow");
+            idx=int16_t(nextSlot_);
+            uint32_t* dst=pool_+size_t(idx)*Y_LEVELS;
+            const int u=chromaVal(uv6>>6)-128,v=chromaVal(uv6&63U)-128;
+            const int r=(91881*v+32768)>>16;
+            const int g=(-22554*u-46802*v+32768)>>16;
+            const int blue=(116130*u+32768)>>16;
+            uint8_t rgb[Y_LEVELS*3];
+            for(unsigned y7=0;y7<Y_LEVELS;y7++){
+                const int yy=lumaVal(y7);
+                rgb[y7*3]=clip(yy+r);rgb[y7*3+1]=clip(yy+g);rgb[y7*3+2]=clip(yy+blue);
+            }
+            lut.apply(rgb,int(Y_LEVELS));
+            for(unsigned y7=0;y7<Y_LEVELS;y7++)dst[y7]=packFast(rgb+y7*3);
+            slot_[uv6]=idx;
+            nextSlot_=uint16_t(idx+1);
+        }catch(...){
+            pthread_mutex_unlock(&lock_);
+            throw;
+        }
+    }
+    pthread_mutex_unlock(&lock_);
+    return idx;
+}
 YuvLutTable::YuvLutTable(size_t budget):rgb_(nullptr),ready_(65536,0),
     pageBytes_(systemPageBytes()),keysPerPage_(pageBytes_/KEY_BYTES),
     pages_(65536/keysPerPage_,0),reserved_(pages_.size(),0),
@@ -373,9 +512,10 @@ void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]) {
 }
 SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged,
                 YuvLutTable* table,const PreviewTarget* preview,const PreviewTarget* sourcePreview,
-                const UyvyRegion* previewRegion,UyvyProfile* profile){
+                const UyvyRegion* previewRegion,UyvyProfile* profile,FastYuvTable* fastTable){
     if(!data||!lut.size()||width<2||width%2||height<1||stride<size_t(width)*2||workers<1||workers>4)throw std::runtime_error("invalid UYVY image");
-    if(table&&table->bytes()!=YuvLutTable::TABLE_BYTES)throw std::runtime_error("uninitialized YUV table");
+    if(fastTable&&!fastTable->ready())throw std::runtime_error("uninitialized fast YUV table");
+    if(!fastTable&&table&&table->bytes()!=YuvLutTable::TABLE_BYTES)throw std::runtime_error("uninitialized YUV table");
     const UyvyRegion region=previewRegion?*previewRegion:UyvyRegion{0,0,width,height};
     if(!region.fits(width,height))throw std::runtime_error("invalid UYVY preview region");
     if(preview&&(!preview->rgba||preview->width<1||preview->height<1||preview->width>region.width||preview->height>region.height||preview->stride<size_t(preview->width)*4))throw std::runtime_error("invalid fused review geometry");
@@ -383,7 +523,10 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
             sourcePreview->height!=preview->height||sourcePreview->stride<size_t(preview->width)*4))
         throw std::runtime_error("invalid fused source review geometry");
     Work tasks[4];pthread_t threads[3];int started=0;
-    const std::vector<uint8_t> ready=table?table->snapshot():std::vector<uint8_t>();
+    YuvLutTable* activeTable=fastTable?nullptr:table;
+    const std::vector<uint8_t> ready=activeTable?activeTable->snapshot():std::vector<uint8_t>();
+    std::vector<int16_t> fastSnap(fastTable?FastYuvTable::KEYS:0);
+    if(fastTable)fastTable->snapshot(fastSnap.data());
     std::vector<uint32_t> previewCode(preview?preview->width:0);
     for(size_t x=0;x<previewCode.size();x++){
         const uint32_t sx=uint32_t(int(x)*region.width/preview->width);
@@ -391,7 +534,7 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
     }
     const bool measure=profile!=nullptr;
     for(int i=0;i<workers;++i)
-        tasks[i]=Work{&lut,data,width,height*i/workers,height*(i+1)/workers,stride,staged,table,ready.data(),
+        tasks[i]=Work{&lut,data,width,height*i/workers,height*(i+1)/workers,stride,staged,activeTable,fastTable,ready.data(),fastSnap.data(),
                       preview,sourcePreview,previewCode.data(),region,measure,0,0,0,0,0,0,0,0,{0}};
     for(int i=1;i<workers;++i){if(pthread_create(&threads[started],nullptr,run,&tasks[i])){
         for(int j=0;j<started;++j)pthread_join(threads[j],nullptr);throw std::runtime_error("UYVY worker creation failed");}++started;}

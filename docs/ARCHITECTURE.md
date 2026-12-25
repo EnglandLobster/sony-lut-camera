@@ -84,7 +84,8 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 `libsonylut.so`（`native/`，C++11，ARMv7-A 编译 `-marm`、不启用 NEON）直接在 Sony `DeviceMemory` 上对 8 位全范围 UYVY 显影图像执行 LUT 调色并同步采样回看位图：
 
 - **热函数对齐**：`SL_HOT_ALIGN` / `SL_HOT_NOINLINE_ALIGN`（64 字节对齐）与构建期条件 `-falign-functions=64` 固定 `Lut::apply`、`cachedRow`、`previewRow`、`apply_uyvy` 等热函数入口，避免无关链接布局变化引入 I-cache / 分支目标对齐抖动。
-- **无损缓存路径（`YuvLutTable`）**：每项 8 字节（`Y8 | Cb24 | Cr24`），保留与逐像素参考实现逐字节一致的无损输出；色度键按 2×2 `(U,V)` 瓦片映射（`YuvLutTable::key` / `keyU` / `keyV`）提升相邻色度的 4 KiB 页局部性；`cachedRow` 移除逐对 `pld` 预取，使用同 UV 快路径与 ARMv7 单周期 `usat`（`satShift17`）完成色度均值与饱和。
+- **无损缓存路径（`YuvLutTable`）**：默认（「极速调色：关」）走此路径。每项 8 字节（`Y8 | Cb24 | Cr24`），保留与逐像素参考实现逐字节一致的无损输出；色度键按 2×2 `(U,V)` 瓦片映射（`YuvLutTable::key` / `keyU` / `keyV`）提升相邻色度的 4 KiB 页局部性；`cachedRow` 移除逐对 `pld` 预取，使用同 UV 快路径与 ARMv7 单周期 `usat`（`satShift17`）完成色度均值与饱和。
+- **极速调色路径（`GradingMode` + `FastYuvTable`）**：用户在「应用设置」→「极速调色」开启后，`LibraryActivity` 通过 `ui_options` 持久化并用 Intent extra `fast_grading` 传入 `:capture`，再经 JNI `Native.deviceLutReviewRegion(..., boolean fastGrading)` 路由到 `FastYuvTable`。该表将输入量化为 `64×64` 色度键 × `128` 亮度级（每键 512 字节，`U|Y<<8|V<<16|Y<<24`），按顺序懒分配到连续匿名 `mmap` 槽位池（实拍 ~250–350 活跃键仅占 ~128–180 KiB 连续物理内存，常驻 L2），每个工作线程先复制 8 KiB `slot_[4096]` 到私有栈（常驻 L1D）消除跨核缓存行抖动；热循环 `fastRow` 使用 2×2 有序 Bayer 抖动与 ARMv7 整数媒体指令 `uqadd8` / `uhadd8`（零乘法、零栈溢出、零 NEON；v5TE 与主机走位精确 C++ 回退），并保持中性灰（`U=V=128`）和黑白端点（`Y=0, 255`）精确无偏移。
 - **非缓存设备内存突发读（`copyFromDevice`）**：`DeviceMemory` 为非缓存映射，ARMv7-A 在开启 VFPv3-D16 且零 NEON 的前提下用 `vldmia/vstmia {d0-d7}` 对 64 字节对齐的暂存行做 64 字节 AXI 突发读（`run()` 与 `preview_uyvy()` 共用），ARMv5TE／主机及非对齐尾部自动回退 `memcpy`。
 - **融合回看采样（`previewRow`）**：预计算源像素偏移编码（`previewCode`），每像素 1 次 32 位 UYVY 载入 + 1 次 32 位 RGBA 写入，输出与逐字节版逐字节一致。
 
