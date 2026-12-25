@@ -30,14 +30,15 @@ inline uint32_t satU8(int x){
     return clip(x);
 #endif
 }
-// Bit-exact lossless pack: Y8 (0..7) | Cb24 (8..31) | Cr24 (32..55).
-// Averaging two entries matches the reference per-pixel integer formula bit-for-bit.
-inline uint64_t pack(const uint8_t* rgb){
-    int r=rgb[0],g=rgb[1],b=rgb[2];
-    uint64_t y=clip((19595*r+38470*g+7471*b+32768)>>16);
-    uint64_t u=uint32_t(-11059*r-21709*g+32768*b+0x800000);
-    uint64_t v=uint32_t(32768*r-27439*g-5329*b+0x800000);
-    return y|(u<<8)|(v<<32);
+// Bit-exact lossless entry: R8 (0..7) | G8 (8..15) | B8 (16..23) | ~Y8 (24..31).
+// The chroma of a pair is an exact integer function of the two graded RGB
+// values, so it is summed at lookup instead of being stored with 24-bit terms.
+// Black is 0xFF000000 and zero would mean RGB 0 with Y 255, which no colour
+// has: an untouched zero page therefore reads as "not computed yet".
+inline uint32_t pack(const uint8_t* rgb){
+    const int r=rgb[0],g=rgb[1],b=rgb[2];
+    const uint32_t y=clip((19595*r+38470*g+7471*b+32768)>>16);
+    return uint32_t(r)|(uint32_t(g)<<8)|(uint32_t(b)<<16)|((y^255U)<<24);
 }
 // Pre-placed UYVY entry for FastYuvTable: U8 (0..7) | Y8 (8..15) | V8 (16..23) | Y8 (24..31).
 // Placing Y at both byte 1 and byte 3 lets fastRow combine a pair with uhadd8 + masks only.
@@ -90,20 +91,70 @@ inline unsigned fastUv6(uint32_t d){
     return ((d&0xFCU)<<4)|((d>>18)&0x3FU);
 #endif
 }
-// Bit-exact lossless chroma average: pack() produces u, v in [0x008000, 0xFF8000],
-// so the sum of two entries + 65536U lies in [0x020000, 0x02000000] and >> 17 is
-// strictly in [1, 256] (only pure blue U / pure red V reaches 256).
-// ARMv7 USAT executes the >> 17 shift and [0,255] saturation in one cycle.
-inline uint32_t satShift17(uint32_t sumPlusRound){
+// (sum + lo(xy)*lo(k) + hi(xy)*hi(k)) with signed halfword products.
+inline int32_t dualMla(uint32_t xy,uint32_t k,int32_t sum){
 #if defined(__ARM_ARCH_7A__)
-    uint32_t r;
-    __asm__("usat %0, #8, %1, asr #17" : "=r"(r) : "r"(sumPlusRound));
+    int32_t r;
+    __asm__("smlad %0, %1, %2, %3" : "=r"(r) : "r"(xy), "r"(k), "r"(sum));
     return r;
 #else
-    const uint32_t q=sumPlusRound>>17;
-    return q-(q>>8);
+    return int32_t(xy&0xFFFFU)*int16_t(k&0xFFFFU)+int32_t(xy>>16)*int16_t(k>>16)+sum;
 #endif
 }
+// (sum + lo(x)*lo(k)) and (sum + lo(x)*hi(k)).
+inline int32_t mlaLow(uint32_t x,uint32_t k,int32_t sum){
+#if defined(__ARM_ARCH_7A__)
+    int32_t r;
+    __asm__("smlabb %0, %1, %2, %3" : "=r"(r) : "r"(x), "r"(k), "r"(sum));
+    return r;
+#else
+    return int32_t(x)*int16_t(k&0xFFFFU)+sum;
+#endif
+}
+inline int32_t mlaHigh(uint32_t x,uint32_t k,int32_t sum){
+#if defined(__ARM_ARCH_7A__)
+    int32_t r;
+    __asm__("smlabt %0, %1, %2, %3" : "=r"(r) : "r"(x), "r"(k), "r"(sum));
+    return r;
+#else
+    return int32_t(x)*int16_t(k>>16)+sum;
+#endif
+}
+// clamp(x >> 17, 0, 255); callers keep x >> 17 in [-1, 254].
+inline uint32_t satShift17(int32_t x){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t r;
+    __asm__("usat %0, #8, %1, asr #17" : "=r"(r) : "r"(x));
+    return r;
+#else
+    return x<0?0U:uint32_t(x)>>17;
+#endif
+}
+// The top bytes of a and b as 0x00bb00aa.
+inline uint32_t topBytes(uint32_t a,uint32_t b){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t r;
+    __asm__("pkhtb %0, %2, %1, asr #16\n\tuxtb16 %0, %0, ror #8" : "=r"(r) : "r"(a), "r"(b));
+    return r;
+#else
+    return (a>>24)|((b>>24)<<16);
+#endif
+}
+// Coefficients of 255-U and 255-V over the summed RGB of a pair. Working on
+// the complement keeps every coefficient inside a signed halfword and matches
+// the stored ~Y, so a single NOT at the end restores all four bytes.
+struct PairCoefficients {
+    uint32_t u,v,g;
+    int32_t round;
+    PairCoefficients():u(0x80002B33U),v(0x14D18000U),g((27439U<<16)|21709U),round(0xFEFFFF){
+        // Opaque to the optimizer: four registers instead of rebuilding the
+        // constants for every pair.
+        __asm__("" : "+r"(u), "+r"(v), "+r"(g), "+r"(round));
+    }
+};
+// Other workers may be filling the same block. An entry is one aligned word
+// that is either zero or final, so a relaxed load needs no lock or snapshot.
+inline uint32_t entryAt(const uint32_t* block,uint32_t y){return __atomic_load_n(block+y,__ATOMIC_RELAXED);}
 // Double-buffered 128-byte burst read from uncached Sony DeviceMemory on ARMv7
 // VFPv3-D16 (no NEON): back-to-back vldmia {d0-d7} and {d8-d15} keep two 64B AXI
 // read bursts in flight before storing to the 64B-aligned L1 staging row.
@@ -179,21 +230,29 @@ SL_HOT_NOINLINE_ALIGN void copyToDevice(uint8_t* dst,const uint8_t* src,size_t b
     memcpy(dst,src,bytes);
 #endif
 }
-struct Pair64 { uint64_t a,b; };
+struct EntryPair { uint32_t a,b; };
 // Keep the rare, arithmetic-heavy fallback out of the ARM lookup loop.
-__attribute__((noinline)) Pair64 uncachedPair(const Lut& lut,const uint8_t* p){
+__attribute__((noinline)) EntryPair uncachedPair(const Lut& lut,const uint8_t* p){
     int u=int(p[0])-128,v=int(p[2])-128;
     int r=(91881*v+32768)>>16,g=(-22554*u-46802*v+32768)>>16,blue=(116130*u+32768)>>16;
     uint8_t rgb[6];for(int k=0;k<2;k++){int y=p[k*2+1];rgb[k*3]=clip(y+r);rgb[k*3+1]=clip(y+g);rgb[k*3+2]=clip(y+blue);}
     lut.apply(rgb,2);
-    return Pair64{pack(rgb),pack(rgb+3)};
+    return EntryPair{pack(rgb),pack(rgb+3)};
 }
+// Work outside the lookup loop, counted per worker in the miss path only, so the
+// first photo (which computes most colors) can be told from the later ones.
+struct MissStats {
+    uint64_t fills,uncached,sampledNs;
+    // Two clock reads per fill would show in the result: one fill in 16 is timed.
+    static const uint64_t SAMPLE=16;
+    MissStats():fills(0),uncached(0),sampledNs(0){}
+};
 struct CachedRowContext {
     const Lut* lut;
     YuvLutTable* table;
-    uint8_t* ready;
     uint8_t* denied;
-    const uint64_t* base;
+    const uint32_t* base;
+    MissStats* stats;
 };
 // Compact 6-instruction ARMv7 equivalent of YuvLutTable::key(rawUv&255, rawUv>>16),
 // avoiding constant-pool loads and extra register clobbers in cachedRow.
@@ -217,91 +276,51 @@ inline unsigned tileKeyRawUv(uint32_t rawUv){
 inline unsigned lumaMask(uint32_t input){
     return (1U<<((input>>13)&7U))|(1U<<(input>>29));
 }
-inline uint32_t packCachedPair(uint64_t a,uint64_t b){
-    const uint32_t u=(uint32_t(a)>>8)+(uint32_t(b)>>8);
-    const uint32_t v=uint32_t(a>>32)+uint32_t(b>>32);
-    uint32_t output=(uint32_t(uint8_t(a))<<8)|(uint32_t(uint8_t(b))<<24)
-        |satShift17(u+65536U)|(satShift17(v+65536U)<<16);
+inline uint32_t packCachedPair(const PairCoefficients& k,uint32_t a,uint32_t b){
+    // Per-pixel reference: U = (65536 + sum(-11059R - 21709G + 32768B + 0x800000)) >> 17,
+    // clamped to 255 (V likewise). 255-U is this sum with the signs flipped.
+    const uint32_t rb=uxtb16(a)+uxtb16(b);
+    const uint32_t g=((a>>8)&255U)+((b>>8)&255U);
+    const uint32_t u=satShift17(dualMla(rb,k.u,mlaLow(g,k.g,k.round)));
+    const uint32_t v=satShift17(dualMla(rb,k.v,mlaHigh(g,k.g,k.round)));
+    uint32_t output=~(u|(v<<16)|(topBytes(a,b)<<8));
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
     output=__builtin_bswap32(output);
 #endif
     return output;
 }
-// 4-argument scalar-return cold miss handlers keep stack args and 16-byte sret
-// buffers completely out of the cachedRow hot loop.
-__attribute__((noinline)) unsigned missedPairWrite(const CachedRowContext& ctx,uint8_t* p,
-                                                   uint32_t input,unsigned uv){
-    const unsigned y0=(input>>8)&255U,y1=input>>24;
-    const unsigned mask=lumaMask(input);
-    Pair64 pair;
-    if(!ctx.denied[uv]){
-        if(ctx.table->ensure(*ctx.lut,uv,mask)){
-            ctx.ready[uv]|=mask;
-            const uint64_t* block=ctx.table->block(uv);
-            pair=Pair64{block[y0],block[y1]};
-        }else{
-            ctx.denied[uv]=1;
+// Rare path, out of the lookup loop: compute the missing blocks, or the pair
+// itself when the table budget cannot hold them.
+__attribute__((noinline)) void missedPairWrite(const CachedRowContext& ctx,uint8_t* p,uint32_t input){
+    const unsigned uv=tileKeyRawUv(uxtb16(input));
+    const uint32_t* const block=ctx.base+(size_t(uv)<<8);
+    EntryPair pair{entryAt(block,(input>>8)&255U),entryAt(block,input>>24)};
+    if(!pair.a||!pair.b){
+        bool filled=false;
+        if(!ctx.denied[uv]){
+            const bool timed=ctx.stats->fills%MissStats::SAMPLE==0;
+            const uint64_t begin=timed?monotonicNs():0;
+            filled=ctx.table->ensure(*ctx.lut,uv,lumaMask(input));
+            if(filled){
+                ctx.stats->fills++;
+                if(timed)ctx.stats->sampledNs+=monotonicNs()-begin;
+            }
+        }
+        if(filled)pair=EntryPair{entryAt(block,(input>>8)&255U),entryAt(block,input>>24)};
+        else{
+            ctx.denied[uv]=1;ctx.stats->uncached++;
             pair=uncachedPair(*ctx.lut,p);
         }
-    }else{
-        pair=uncachedPair(*ctx.lut,p);
     }
-    const uint32_t out=packCachedPair(pair.a,pair.b);
+    const uint32_t out=packCachedPair(PairCoefficients(),pair.a,pair.b);
     memcpy(p,&out,sizeof(out));
-    return ctx.ready[uv];
 }
-__attribute__((noinline)) unsigned missedTwoSame(const CachedRowContext& ctx,uint8_t* p,
-                                                 uint32_t in0,uint32_t in1){
-    const unsigned uv=tileKeyRawUv(uxtb16(in0));
-    const unsigned mask0=lumaMask(in0),mask1=lumaMask(in1);
-    unsigned r=ctx.ready[uv];
-    const uint64_t* const blk=ctx.base+(size_t(uv)<<8);
-    if((mask0&~r)==0U){
-        const uint32_t out0=packCachedPair(blk[(in0>>8)&255U],blk[in0>>24]);
-        memcpy(p,&out0,sizeof(out0));
-    }else{
-        r=missedPairWrite(ctx,p,in0,uv);
-    }
-    if((mask1&~r)==0U){
-        const uint32_t out1=packCachedPair(blk[(in1>>8)&255U],blk[in1>>24]);
-        memcpy(p+4,&out1,sizeof(out1));
-        return 1U;
-    }
-    missedPairWrite(ctx,p+4,in1,uv);
-    return 0U;
-}
-__attribute__((noinline)) void missedTwoDiff(const CachedRowContext& ctx,uint8_t* p,
-                                             uint32_t in0,uint32_t in1){
-    const unsigned uv0=tileKeyRawUv(uxtb16(in0));
-    const unsigned uv1=tileKeyRawUv(uxtb16(in1));
-    const unsigned mask0=lumaMask(in0),mask1=lumaMask(in1);
-    if((mask0&~ctx.ready[uv0])==0U){
-        const uint64_t* const blk0=ctx.base+(size_t(uv0)<<8);
-        const uint32_t out0=packCachedPair(blk0[(in0>>8)&255U],blk0[in0>>24]);
-        memcpy(p,&out0,sizeof(out0));
-    }else{
-        missedPairWrite(ctx,p,in0,uv0);
-    }
-    if((mask1&~ctx.ready[uv1])==0U){
-        const uint64_t* const blk1=ctx.base+(size_t(uv1)<<8);
-        const uint32_t out1=packCachedPair(blk1[(in1>>8)&255U],blk1[in1>>24]);
-        memcpy(p+4,&out1,sizeof(out1));
-    }else{
-        missedPairWrite(ctx,p+4,in1,uv1);
-    }
-}
-// Pin the bit-exact lossless ARM lookup loop to a 64-byte boundary so unrelated
-// link layout changes cannot shift its I-cache / branch-target alignment.
-// Process 2 UYVY pairs (4 pixels) per iteration:
-// - Adjacent same-chroma fast path (rawUv0 == rawUv1, ~42% of pairs on real photos)
-//   performs a single key/ready/block resolution and reuses one block for 4 lookups.
-// - Different-chroma pairs interleave both ready[uv] loads and base+uv*256 address
-//   calculations with a single combined BIC/ORR miss check, and prefetch pair 1's
-//   block entry ~22 instructions ahead of use to overlap Cortex-A5 L2 miss latency
-//   with pair 0's pack/store.
+// Pin the lossless lookup loop to a 64-byte boundary so unrelated link layout
+// changes cannot shift its I-cache / branch-target alignment. Two UYVY pairs
+// (4 pixels) per iteration; pairs that share their chroma resolve one block.
 SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,int width,uint64_t& sameUvTotal){
-    const uint64_t* const base=ctx.base;
-    uint8_t* const ready=ctx.ready;
+    const uint32_t* const base=ctx.base;
+    const PairCoefficients k;
     uint32_t rowSameUv=0U;
     uint8_t* p=row;
     uint8_t* const end2=row+(size_t(width&~3)*2);
@@ -313,36 +332,23 @@ SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,in
         in0=__builtin_bswap32(in0);in1=__builtin_bswap32(in1);
 #endif
         const unsigned rawUv0=uxtb16(in0),rawUv1=uxtb16(in1);
-        const uint64_t* blk0;
-        const uint64_t* blk1;
-        if(rawUv0==rawUv1){
-            const unsigned uv=tileKeyRawUv(rawUv0);
-            const unsigned r=ready[uv];
-            const unsigned mask01=lumaMask(in0)|lumaMask(in1);
-            blk0=base+(size_t(uv)<<8);
-            blk1=blk0;
-            if(__builtin_expect((mask01&~r)!=0U,0)){
-                rowSameUv+=missedTwoSame(ctx,p,in0,in1);
-                continue;
-            }
-            rowSameUv++;
-        }else{
-            const unsigned uv0=tileKeyRawUv(rawUv0);
-            const unsigned uv1=tileKeyRawUv(rawUv1);
-            const unsigned r0=ready[uv0];
-            const unsigned r1=ready[uv1];
-            const unsigned miss=(lumaMask(in0)&~r0)|(lumaMask(in1)&~r1);
-            blk0=base+(size_t(uv0)<<8);
-            blk1=base+(size_t(uv1)<<8);
-            if(__builtin_expect(miss!=0U,0)){
-                missedTwoDiff(ctx,p,in0,in1);
-                continue;
-            }
+        const uint32_t* const blk0=base+(size_t(tileKeyRawUv(rawUv0))<<8);
+        const uint32_t* blk1=blk0;
+        if(rawUv0==rawUv1)rowSameUv++;
+        else{
+            blk1=base+(size_t(tileKeyRawUv(rawUv1))<<8);
             __builtin_prefetch(blk1+((in1>>8)&255U),0,0);
         }
-        const uint32_t out0=packCachedPair(blk0[(in0>>8)&255U],blk0[in0>>24]);
+        const uint32_t a0=entryAt(blk0,(in0>>8)&255U),b0=entryAt(blk0,in0>>24);
+        const uint32_t a1=entryAt(blk1,(in1>>8)&255U),b1=entryAt(blk1,in1>>24);
+        if(__builtin_expect(!a0||!b0||!a1||!b1,0)){
+            missedPairWrite(ctx,p,in0);
+            missedPairWrite(ctx,p+4,in1);
+            continue;
+        }
+        const uint32_t out0=packCachedPair(k,a0,b0);
         memcpy(p,&out0,sizeof(out0));
-        const uint32_t out1=packCachedPair(blk1[(in1>>8)&255U],blk1[in1>>24]);
+        const uint32_t out1=packCachedPair(k,a1,b1);
         memcpy(p+4,&out1,sizeof(out1));
     }
     if(width&2){
@@ -350,16 +356,12 @@ SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,in
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         input=__builtin_bswap32(input);
 #endif
-        const unsigned uv=tileKeyRawUv(uxtb16(input));
-        const unsigned r=ready[uv];
-        const unsigned mask=lumaMask(input);
-        const uint64_t* const blk=base+(size_t(uv)<<8);
-        if(__builtin_expect((mask&~r)==0U,1)){
-            const uint32_t out=packCachedPair(blk[(input>>8)&255U],blk[input>>24]);
+        const uint32_t* const blk=base+(size_t(tileKeyRawUv(uxtb16(input)))<<8);
+        const uint32_t a=entryAt(blk,(input>>8)&255U),b=entryAt(blk,input>>24);
+        if(__builtin_expect(a&&b,1)){
+            const uint32_t out=packCachedPair(k,a,b);
             memcpy(p,&out,sizeof(out));
-        }else{
-            missedPairWrite(ctx,p,input,uv);
-        }
+        }else missedPairWrite(ctx,p,input);
     }
     sameUvTotal+=rowSameUv;
 }
@@ -503,7 +505,6 @@ struct Work {
     bool staged;
     YuvLutTable* table;
     FastYuvTable* fastTable;
-    const uint8_t* snapshot;
     const int16_t* fastSnapshot;
     const PreviewTarget *preview,*sourcePreview;
     const uint32_t* previewCode;
@@ -513,6 +514,7 @@ struct Work {
     bool measure;
     uint64_t copyInNs,gradeNs,copyOutNs,previewNs,workerNs;
     uint64_t pairs,sameUv;
+    uint64_t fills,uncached,fillNs;
     int gradedBins[128];
     int sourceBins[128];
     char error[160];
@@ -525,11 +527,12 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
         uint8_t* alignedRow=w.staged
             ?reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(cached.data())+63U)&~uintptr_t(63U))
             :nullptr;
-        std::vector<uint8_t> localReady,denied;
+        std::vector<uint8_t> denied;
         std::vector<int16_t> localSlot;
         if(w.fastTable){localSlot.assign(w.fastSnapshot,w.fastSnapshot+FastYuvTable::KEYS);}
-        else if(w.table){localReady.assign(w.snapshot,w.snapshot+65536);denied.assign(65536,0);}
-        const CachedRowContext cachedCtx{w.lut,w.table,localReady.data(),denied.data(),w.table?w.table->block(0):nullptr};
+        else if(w.table)denied.assign(65536,0);
+        MissStats misses;
+        const CachedRowContext cachedCtx{w.lut,w.table,denied.data(),w.table?w.table->block(0):nullptr,&misses};
         const FastRowContext fastCtx{w.lut,w.fastTable};
         const int chunkRows=32;
         uint64_t copyInNs=0,gradeNs=0,copyOutNs=0,previewNs=0,sameUv=0,processedRows=0;
@@ -598,11 +601,12 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
             w.workerNs=t-workerStart;
             w.pairs=processedRows*uint64_t(w.width/2);
             w.sameUv=sameUv;
+            w.fills=misses.fills;w.uncached=misses.uncached;w.fillNs=misses.sampledNs*MissStats::SAMPLE;
         }
     }catch(const std::exception& e){snprintf(w.error,sizeof(w.error),"%s",e.what());}
     catch(...){snprintf(w.error,sizeof(w.error),"UYVY worker failed");}return nullptr;
 }
-struct Build {const Lut* lut;uint64_t* table;uint8_t* ready;const int* indices;int begin,end;unsigned mask;char error[160];};
+struct Build {const Lut* lut;uint32_t* table;uint8_t* ready;const int* indices;int begin,end;unsigned mask;char error[160];};
 SL_HOT_ALIGN void* build(void* opaque){Build& b=*static_cast<Build*>(opaque);try{
     for(int i=b.begin;i<b.end;i++){int uv=b.indices[i];
         int u=int(YuvLutTable::keyU(unsigned(uv)))-128,v=int(YuvLutTable::keyV(unsigned(uv)))-128;
@@ -612,7 +616,7 @@ SL_HOT_ALIGN void* build(void* opaque){Build& b=*static_cast<Build*>(opaque);try
             int first=bit*32;
             for(int j=0;j<32;j++){int y=first+j;rgb[j*3]=clip(y+r);rgb[j*3+1]=clip(y+g);rgb[j*3+2]=clip(y+blue);}
             b.lut->apply(rgb,32);
-            for(int j=0;j<32;j++)b.table[size_t(uv)*256+first+j]=pack(rgb+j*3);
+            for(int j=0;j<32;j++)__atomic_store_n(b.table+size_t(uv)*256+first+j,pack(rgb+j*3),__ATOMIC_RELAXED);
         }
         b.ready[uv]|=missing;
     }
@@ -693,7 +697,7 @@ YuvLutTable::YuvLutTable(size_t budget):rgb_(nullptr),ready_(65536,0),
     pthread_mutex_init(&budgetLock_,nullptr);
 }
 YuvLutTable::~YuvLutTable(){if(rgb_)munmap(rgb_,bytes());for(int i=0;i<64;i++)pthread_mutex_destroy(&locks_[i]);pthread_mutex_destroy(&budgetLock_);}
-void YuvLutTable::init(){if(!rgb_){void* p=mmap(nullptr,TABLE_BYTES,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);if(p==MAP_FAILED)throw std::runtime_error("cannot reserve YUV cache");rgb_=static_cast<uint64_t*>(p);}}
+void YuvLutTable::init(){if(!rgb_){void* p=mmap(nullptr,TABLE_BYTES,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);if(p==MAP_FAILED)throw std::runtime_error("cannot reserve YUV cache");rgb_=static_cast<uint32_t*>(p);}}
 size_t YuvLutTable::residentBytes() const{return usedPages_*pageBytes_;}
 size_t YuvLutTable::populatedEntries() const{
     size_t blocks=0;for(uint8_t mask:ready_)blocks+=__builtin_popcount(unsigned(mask));return blocks*32;
@@ -815,7 +819,6 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
     if(wantSourceHist&&!sourcePreview)throw std::runtime_error("invalid fused source histogram target");
     Work tasks[4];pthread_t threads[3];int started=0;
     YuvLutTable* activeTable=fastTable?nullptr:table;
-    const std::vector<uint8_t> ready=activeTable?activeTable->snapshot():std::vector<uint8_t>();
     std::vector<int16_t> fastSnap(fastTable?FastYuvTable::KEYS:0);
     if(fastTable)fastTable->snapshot(fastSnap.data());
     std::vector<uint32_t> previewCode(preview?preview->width:0);
@@ -826,9 +829,9 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
     const bool measure=profile!=nullptr;
     volatile int nextRow=0;
     for(int i=0;i<workers;++i)
-        tasks[i]=Work{&lut,data,width,height,&nextRow,stride,staged,activeTable,fastTable,ready.data(),fastSnap.data(),
+        tasks[i]=Work{&lut,data,width,height,&nextRow,stride,staged,activeTable,fastTable,fastSnap.data(),
                       preview,sourcePreview,previewCode.data(),region,histStep,wantGradedHist,wantSourceHist,
-                      measure,0,0,0,0,0,0,0,{0},{0},{0}};
+                      measure,0,0,0,0,0,0,0,0,0,0,{0},{0},{0}};
     for(int i=1;i<workers;++i){if(pthread_create(&threads[started],nullptr,run,&tasks[i])){
         for(int j=0;j<started;++j)pthread_join(threads[j],nullptr);throw std::runtime_error("UYVY worker creation failed");}++started;}
     run(&tasks[0]);for(int i=0;i<started;++i)pthread_join(threads[i],nullptr);
@@ -850,6 +853,7 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
             out.previewMaxMs=std::max(out.previewMaxMs,prev);out.previewSumMs+=prev;
             out.workerMaxMs=std::max(out.workerMaxMs,wrk);out.workerSumMs+=wrk;
             out.pairs+=tasks[i].pairs;out.sameUv+=tasks[i].sameUv;
+            out.fills+=tasks[i].fills;out.uncached+=tasks[i].uncached;out.fillSumMs+=tasks[i].fillNs/1e6;
         }
         *profile=out;
     }

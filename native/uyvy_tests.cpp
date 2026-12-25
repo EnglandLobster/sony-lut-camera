@@ -42,9 +42,9 @@ int main(){try{
     for(const char* name:{"out/tests/ID33.CUB","out/tests/COLOR17.CUB"}){
         sl::Lut lut;lut.load(name);auto one=original,four=original,direct=original;
         sl::YuvLutTable geometry;const size_t pageBytes=geometry.pageBytes(),pageKeys=geometry.keysPerPage();
-        require(pageKeys==pageBytes/2048,"keys per page mismatch for 8-byte bit-exact entries");
+        require(pageKeys==pageBytes/1024,"keys per page mismatch for 4-byte bit-exact entries");
         sl::YuvLutTable incremental(pageBytes);incremental.init();
-        require(incremental.bytes()==size_t(256)*256*256*8,"table virtual reservation should be 128 MiB");
+        require(incremental.bytes()==size_t(256)*256*256*4,"table virtual reservation should be 64 MiB");
         require(incremental.ensure(lut,0,1)&&incremental.populatedEntries()==32,"first luma range not built exactly");
         require(incremental.ensure(lut,0,129)&&incremental.populatedEntries()==64,"luma ranges overwritten or rebuilt");
         require(incremental.ensure(lut,1,2)&&incremental.populatedEntries()==96,"shared page budget rejected valid range");
@@ -242,6 +242,7 @@ int main(){try{
             p[2]=uint8_t((x*13+y*3+40)&255);p[3]=uint8_t((x*5+y*9+17)&255);
         }
         d4=d1;
+        std::vector<uint8_t> again=d1,full=d1;
         const sl::UyvyRegion dreg={4,dh>16?5:2,dw-8,dh>16?dh-10:dh-4};
         const int pw=16,ph=dh>16?11:5;
         std::vector<uint8_t> p1(size_t(ph)*pw*4,0),p4(size_t(ph)*pw*4,0);
@@ -256,6 +257,15 @@ int main(){try{
         require(p1==p4,"dynamic 32-row lossless fused preview diverged between 1 and 4 workers");
         require(s1==s4,"dynamic 32-row lossless fused sourcePreview diverged between 1 and 4 workers");
         require(dp4.pairs==uint64_t(dh)*uint64_t(dw/2),"dynamic 32-row pairs count mismatch");
+        // What the journal tells apart: the first photo computes blocks, the same
+        // photo again computes none, and a full table computes pair by pair.
+        require(dp1.fills>0&&dp1.uncached==0&&dp1.fillSumMs>0,"first photo did not report its computed blocks");
+        sl::UyvyProfile da,df;
+        sl::apply_uyvy(dynLut,again.data(),dw,dh,dstride,4,true,&dt4,nullptr,nullptr,nullptr,&da);
+        require(again==d1&&da.fills==0&&da.uncached==0&&da.fillSumMs==0,"known colors were computed again");
+        sl::YuvLutTable none(0);none.init();
+        sl::apply_uyvy(dynLut,full.data(),dw,dh,dstride,4,true,&none,nullptr,nullptr,nullptr,&df);
+        require(full==d1&&df.fills==0&&df.uncached==df.pairs,"a full table did not report the pairs computed one by one");
     }
     // Verify copyFromDevice (128B+64B+tail) and copyToDevice (64B+tail) across aligned and
     // unaligned base addresses and row byte widths exercising 0, 1, and multiple 128B/64B bursts.
