@@ -8,6 +8,20 @@
 static int clamp(double x){return std::max(0,std::min(255,int(std::floor(x+0.5))));}
 static void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 int main(){try{
+    {
+        std::vector<uint8_t> seen(65536,0);
+        for(unsigned u=0;u<256;u++)for(unsigned v=0;v<256;v++){
+            unsigned uv=sl::YuvLutTable::key(u,v);
+            require(uv<65536&&!seen[uv],"2x2 tile key is not a bijection");
+            seen[uv]=1;
+            require(sl::YuvLutTable::keyU(uv)==u&&sl::YuvLutTable::keyV(uv)==v,"2x2 tile key inverse mismatch");
+        }
+        for(unsigned u=0;u<256;u+=2)for(unsigned v=0;v<256;v+=2){
+            unsigned t0=sl::YuvLutTable::key(u,v)/4;
+            require(sl::YuvLutTable::key(u,v+1)/4==t0&&sl::YuvLutTable::key(u+1,v)/4==t0
+                    &&sl::YuvLutTable::key(u+1,v+1)/4==t0,"2x2 chroma tile not contiguous");
+        }
+    }
     const int width=512,height=128,stride=width*2+32;unsigned seed=17;
     std::vector<uint8_t> original(stride*height+64,0xa7);
     for(int y=0;y<height;y++)for(int x=0;x<width*2;x++){seed=seed*1664525U+1013904223U;original[y*stride+x]=seed>>24;}
@@ -27,8 +41,10 @@ int main(){try{
     puts("PASS direct review sampling, RGBA channels, source preservation and bounds");
     for(const char* name:{"out/tests/ID33.CUB","out/tests/COLOR17.CUB"}){
         sl::Lut lut;lut.load(name);auto one=original,four=original,direct=original;
-        sl::YuvLutTable geometry;const size_t pageBytes=geometry.pageBytes(),pageKeys=pageBytes/2048;
+        sl::YuvLutTable geometry;const size_t pageBytes=geometry.pageBytes(),pageKeys=geometry.keysPerPage();
+        require(pageKeys==pageBytes/2048,"keys per page mismatch for 8-byte bit-exact entries");
         sl::YuvLutTable incremental(pageBytes);incremental.init();
+        require(incremental.bytes()==size_t(256)*256*256*8,"table virtual reservation should be 128 MiB");
         require(incremental.ensure(lut,0,1)&&incremental.populatedEntries()==32,"first luma range not built exactly");
         require(incremental.ensure(lut,0,129)&&incremental.populatedEntries()==64,"luma ranges overwritten or rebuilt");
         require(incremental.ensure(lut,1,2)&&incremental.populatedEntries()==96,"shared page budget rejected valid range");
@@ -91,6 +107,16 @@ int main(){try{
     sl::Lut identity;identity.load("out/tests/ID33.CUB");std::vector<uint8_t> gray(1024);
     for(int i=0;i<256;i++){gray[i*4]=128;gray[i*4+1]=i;gray[i*4+2]=128;gray[i*4+3]=i;}auto saved=gray;
     sl::apply_uyvy(identity,gray.data(),512,1,1024,4);require(gray==saved,"neutral identity changed");
+    sl::YuvLutTable idTable;idTable.init();sl::apply_uyvy(identity,gray.data(),512,1,1024,4,true,&idTable);
+    require(gray==saved,"cached neutral identity changed");
+    // Pure saturated blue/red extremes verify lossless satShift17 clamping at 256->255.
+    std::vector<uint8_t> extremes(16);
+    const uint8_t extPairs[16]={255,29,107,29, 85,76,255,76, 0,255,0,255, 255,0,255,0};
+    memcpy(extremes.data(),extPairs,sizeof(extPairs));
+    auto extRef=extremes;
+    sl::apply_uyvy(identity,extRef.data(),8,1,16,1);
+    sl::apply_uyvy(identity,extremes.data(),8,1,16,2,true,&idTable);
+    require(extremes==extRef,"lossless cachedRow chroma saturation differed at extremes");
     bool rejected=false;try{sl::apply_uyvy(identity,gray.data(),511,1,1024,4);}catch(const std::exception&){rejected=true;}require(rejected,"odd UYVY width accepted");
     puts("PASS neutral ramp and invalid geometry");return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}

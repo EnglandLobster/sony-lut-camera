@@ -129,7 +129,7 @@ void Lut::load(const std::string& path) {
     for(int c=0;c<3;++c) std::copy(axes[c],axes[c]+256,axes_[c]);
 }
 
-void Lut::apply(uint8_t* rgb,size_t pixels) const {
+SL_HOT_ALIGN void Lut::apply(uint8_t* rgb,size_t pixels) const {
     if(!n_) throw std::runtime_error("no LUT loaded");
     for(size_t x=0;x<pixels;++x,rgb+=3) {
         const Axis& r=axes_[0][rgb[0]];const Axis& g=axes_[1][rgb[1]];const Axis& b=axes_[2][rgb[2]];

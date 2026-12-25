@@ -5,6 +5,14 @@
 #include <string>
 #include <vector>
 
+#if defined(__GNUC__) || defined(__clang__)
+#define SL_HOT_ALIGN __attribute__((aligned(64)))
+#define SL_HOT_NOINLINE_ALIGN __attribute__((noinline, aligned(64)))
+#else
+#define SL_HOT_ALIGN
+#define SL_HOT_NOINLINE_ALIGN
+#endif
+
 namespace sl {
 struct Axis { int base, delta, fraction; };
 class Lut {
@@ -14,7 +22,7 @@ public:
     // The caller verifies sourceId against the source file's SHA-256.
     void loadCompiled(const std::string& path,const std::string& sourceId);
     void saveCompiled(const std::string& path,const std::string& sourceId) const;
-    void apply(uint8_t* rgb, size_t pixels) const;
+    SL_HOT_ALIGN void apply(uint8_t* rgb, size_t pixels) const;
     size_t bytes() const { return values_.size()*sizeof(int32_t)+sizeof(axes_); }
     int size() const { return n_; }
     // Read-only numeric contract for alternate backends; no LUT re-parsing or

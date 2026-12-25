@@ -14,68 +14,119 @@ size_t systemPageBytes(){
     return size_t(bytes);
 }
 inline uint8_t clip(int x){return uint8_t(x<0?0:x>255?255:x);}
-uint64_t pack(const uint8_t* rgb){
-    int r=rgb[0],g=rgb[1],b=rgb[2];unsigned y=clip((19595*r+38470*g+7471*b+32768)>>16);
-    unsigned u=unsigned(-11059*r-21709*g+32768*b+0x800000),v=unsigned(32768*r-27439*g-5329*b+0x800000);
-    return uint64_t(y)|(uint64_t(u)<<8)|(uint64_t(v)<<32);
+// Bit-exact lossless pack: Y8 (0..7) | Cb24 (8..31) | Cr24 (32..55).
+// Averaging two entries matches the reference per-pixel integer formula bit-for-bit.
+inline uint64_t pack(const uint8_t* rgb){
+    int r=rgb[0],g=rgb[1],b=rgb[2];
+    uint64_t y=clip((19595*r+38470*g+7471*b+32768)>>16);
+    uint64_t u=uint32_t(-11059*r-21709*g+32768*b+0x800000);
+    uint64_t v=uint32_t(32768*r-27439*g-5329*b+0x800000);
+    return y|(u<<8)|(v<<32);
 }
+// Bit-exact lossless chroma average: pack() produces u, v in [0x008000, 0xFF8000],
+// so the sum of two entries + 65536U lies in [0x020000, 0x02000000] and >> 17 is
+// strictly in [1, 256] (only pure blue U / pure red V reaches 256).
+// ARMv7 USAT executes the >> 17 shift and [0,255] saturation in one cycle.
+inline uint32_t satShift17(uint32_t sumPlusRound){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t r;
+    __asm__("usat %0, #8, %1, asr #17" : "=r"(r) : "r"(sumPlusRound));
+    return r;
+#else
+    const uint32_t q=sumPlusRound>>17;
+    return q-(q>>8);
+#endif
+}
+struct Pair64 { uint64_t a,b; };
 // Keep the rare, arithmetic-heavy fallback out of the ARM lookup loop.
-__attribute__((noinline)) void uncachedPair(const Lut& lut,const uint8_t* p,uint64_t& a,uint64_t& b){
+__attribute__((noinline)) Pair64 uncachedPair(const Lut& lut,const uint8_t* p){
     int u=int(p[0])-128,v=int(p[2])-128;
     int r=(91881*v+32768)>>16,g=(-22554*u-46802*v+32768)>>16,blue=(116130*u+32768)>>16;
     uint8_t rgb[6];for(int k=0;k<2;k++){int y=p[k*2+1];rgb[k*3]=clip(y+r);rgb[k*3+1]=clip(y+g);rgb[k*3+2]=clip(y+blue);}
-    lut.apply(rgb,2);a=pack(rgb);b=pack(rgb+3);
+    lut.apply(rgb,2);
+    return Pair64{pack(rgb),pack(rgb+3)};
 }
-__attribute__((noinline)) void missedPair(const Lut& lut,YuvLutTable& table,uint8_t* ready,uint8_t* denied,
-                                         const uint8_t* p,unsigned uv,unsigned mask,unsigned y0,unsigned y1,uint64_t& a,uint64_t& b){
-    if(!denied[uv]){
-        if(table.ensure(lut,uv,mask)){
-            ready[uv]|=mask;const uint64_t* block=table.block(uv);a=block[y0];b=block[y1];return;
+struct CachedRowContext {
+    const Lut* lut;
+    YuvLutTable* table;
+    uint8_t* ready;
+    uint8_t* denied;
+    const uint64_t* base;
+};
+__attribute__((noinline)) Pair64 missedPair(const CachedRowContext& ctx,const uint8_t* p,
+                                            unsigned uv,unsigned mask,unsigned y0,unsigned y1){
+    if(!ctx.denied[uv]){
+        if(ctx.table->ensure(*ctx.lut,uv,mask)){
+            ctx.ready[uv]|=mask;const uint64_t* block=ctx.table->block(uv);
+            return Pair64{block[y0],block[y1]};
         }
-        denied[uv]=1;
+        ctx.denied[uv]=1;
     }
-    uncachedPair(lut,p,a,b);
+    return uncachedPair(*ctx.lut,p);
 }
-void cachedRow(const Lut& lut,YuvLutTable& table,uint8_t* ready,uint8_t* denied,uint8_t* row,int width){
+// Pin the bit-exact lossless ARM lookup loop to a 64-byte boundary so unrelated
+// link layout changes cannot shift its I-cache / branch-target alignment.
+SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,int width){
+    const uint64_t* const base=ctx.base;
+    uint8_t* const ready=ctx.ready;
+    unsigned lastRawUv=0xFFFFFFFFU,lastReady=0;
+    const uint64_t* lastBlock=base;
     for(uint8_t* p=row,*end=row+size_t(width)*2;p!=end;p+=4){
-        if(end-p>32){
-            const uint8_t* next=p+32;const uint64_t* future=table.block(unsigned(next[0])*256+next[2]);
-            __builtin_prefetch(future+next[1],0,1);__builtin_prefetch(future+next[3],0,1);
-        }
         // One word per packed pair avoids four byte loads/stores on Cortex-A5.
         // memcpy preserves the contract for unaligned rows and strict aliasing.
         uint32_t input;memcpy(&input,p,sizeof(input));
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         input=__builtin_bswap32(input);
 #endif
-        const unsigned uv=((input&255)<<8)|((input>>16)&255);
-        const unsigned y0=(input>>8)&255,y1=input>>24;
+        const unsigned rawUv=input&0x00FF00FFU;
+        const unsigned y0=(input>>8)&255U,y1=input>>24;
         // Calculate exact values only for the 32-level ranges actually used.
         // Many chroma keys in a detailed scene cover a narrow luma interval.
         const unsigned mask=(1U<<(y0>>5))|(1U<<(y1>>5));
         uint64_t a,b;
-        if((ready[uv]&mask)==mask){const uint64_t* block=table.block(uv);a=block[y0];b=block[y1];}
-        else missedPair(lut,table,ready,denied,p,uv,mask,y0,y1,a,b);
-        // Cast before shifting: on 32-bit ARM the low word already contains
-        // Y8 + Cb24, and the high word contains only Cr24. Avoid wide shifts
-        // and rebuilding the same UV address for the two luma samples.
-        const unsigned u=(uint32_t(a)>>8)+(uint32_t(b)>>8);
-        const unsigned v=uint32_t(a>>32)+uint32_t(b>>32);
+        if(rawUv==lastRawUv&&(lastReady&mask)==mask){
+            a=lastBlock[y0];b=lastBlock[y1];
+        }else{
+            const unsigned uv=YuvLutTable::key(rawUv&255U,rawUv>>16);
+            unsigned r=ready[uv];
+            const uint64_t* block=base+size_t(uv)*256;
+            if(__builtin_expect((r&mask)==mask,1)){a=block[y0];b=block[y1];}
+            else{
+                const Pair64 pair=missedPair(ctx,p,uv,mask,y0,y1);
+                a=pair.a;b=pair.b;
+                r=ready[uv];
+            }
+            lastRawUv=rawUv;lastReady=r;lastBlock=block;
+        }
+        const uint32_t u=(uint32_t(a)>>8)+(uint32_t(b)>>8);
+        const uint32_t v=uint32_t(a>>32)+uint32_t(b>>32);
         uint32_t output=(uint32_t(uint8_t(a))<<8)|(uint32_t(uint8_t(b))<<24)
-            |uint32_t(clip((u+65536)>>17))|(uint32_t(clip((v+65536)>>17))<<16);
+            |satShift17(u+65536U)|(satShift17(v+65536U)<<16);
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         output=__builtin_bswap32(output);
 #endif
         memcpy(p,&output,sizeof(output));
     }
 }
-void previewRow(const uint8_t* row,uint8_t* out,int outWidth,const int* sourceX){
+// Word-packed BT.601 UYVY->RGBA review sampler (bit-exact with bytewise loop):
+// one 32-bit load per UYVY pair and one 32-bit RGBA store per preview pixel.
+SL_HOT_ALIGN void previewRow(const uint8_t* row,uint8_t* out,int outWidth,const uint32_t* sourceCode){
     for(int x=0;x<outWidth;x++){
-        int sx=sourceX[x];const uint8_t* p=row+(sx&~1)*2;
-        int yy=p[(sx&1)*2+1],u=int(p[0])-128,v=int(p[2])-128;
-        out[x*4]=clip(yy+((91881*v+32768)>>16));
-        out[x*4+1]=clip(yy+((-22554*u-46802*v+32768)>>16));
-        out[x*4+2]=clip(yy+((116130*u+32768)>>16));out[x*4+3]=255;
+        const uint32_t code=sourceCode[x];
+        uint32_t pair;memcpy(&pair,row+(code&~1U),sizeof(pair));
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+        pair=__builtin_bswap32(pair);
+#endif
+        const int yy=int((code&1U)?(pair>>24):((pair>>8)&255U));
+        const int u=int(pair&255U)-128,v=int((pair>>16)&255U)-128;
+        const uint32_t r=clip(yy+((91881*v+32768)>>16));
+        const uint32_t g=clip(yy+((-22554*u-46802*v+32768)>>16));
+        const uint32_t b=clip(yy+((116130*u+32768)>>16));
+        uint32_t pixel=r|(g<<8)|(b<<16)|0xFF000000U;
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+        pixel=__builtin_bswap32(pixel);
+#endif
+        memcpy(out+size_t(x)*4,&pixel,sizeof(pixel));
     }
 }
 struct Work {
@@ -87,21 +138,22 @@ struct Work {
     YuvLutTable* table;
     const uint8_t* snapshot;
     const PreviewTarget *preview,*sourcePreview;
-    const int* previewX;
+    const uint32_t* previewCode;
     sl::UyvyRegion region;
     char error[160];
 };
-void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
-    try{std::vector<uint8_t> rgb(size_t(w.width)*3),cached(w.staged?size_t(w.width)*2:0);
+SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
+    try{std::vector<uint8_t> rgb(w.table?0:size_t(w.width)*3),cached(w.staged?size_t(w.width)*2:0);
         std::vector<uint8_t> localReady,denied;if(w.table){localReady.assign(w.snapshot,w.snapshot+65536);denied.assign(65536,0);}
+        const CachedRowContext cachedCtx{w.lut,w.table,localReady.data(),denied.data(),w.table?w.table->block(0):nullptr};
         int previewY=w.preview?(std::max(0,w.begin-w.region.y)*w.preview->height+w.region.height-1)/w.region.height:0;
         for(int y=w.begin;y<w.end;++y){uint8_t* device=w.data+size_t(y)*w.stride;uint8_t* row=w.staged?cached.data():device;
             if(w.staged)memcpy(row,device,size_t(w.width)*2);
             const bool samples=w.preview&&previewY<w.preview->height
                 && w.region.y+previewY*w.region.height/w.preview->height==y;
             if(samples&&w.sourcePreview)
-                previewRow(row+w.region.x*2,w.sourcePreview->rgba+size_t(previewY)*w.sourcePreview->stride,w.preview->width,w.previewX);
-            if(w.table){cachedRow(*w.lut,*w.table,localReady.data(),denied.data(),row,w.width);}else{
+                previewRow(row+w.region.x*2,w.sourcePreview->rgba+size_t(previewY)*w.sourcePreview->stride,w.preview->width,w.previewCode);
+            if(w.table){cachedRow(cachedCtx,row,w.width);}else{
             for(int x=0;x<w.width;x+=2){const uint8_t* p=row+x*2;
                 int u=int(p[0])-128,v=int(p[2])-128;
                 int r=(91881*v+32768)>>16,g=(-22554*u-46802*v+32768)>>16,b=(116130*u+32768)>>16;
@@ -117,7 +169,7 @@ void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
             }
             }
             if(samples){
-                previewRow(row+w.region.x*2,w.preview->rgba+size_t(previewY)*w.preview->stride,w.preview->width,w.previewX);previewY++;
+                previewRow(row+w.region.x*2,w.preview->rgba+size_t(previewY)*w.preview->stride,w.preview->width,w.previewCode);previewY++;
             }
             if(w.staged)memcpy(device,row,size_t(w.width)*2);
         }
@@ -125,9 +177,9 @@ void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
     catch(...){snprintf(w.error,sizeof(w.error),"UYVY worker failed");}return nullptr;
 }
 struct Build {const Lut* lut;uint64_t* table;uint8_t* ready;const int* indices;int begin,end;unsigned mask;char error[160];};
-void* build(void* opaque){Build& b=*static_cast<Build*>(opaque);try{
+SL_HOT_ALIGN void* build(void* opaque){Build& b=*static_cast<Build*>(opaque);try{
     for(int i=b.begin;i<b.end;i++){int uv=b.indices[i];
-        int u=(uv>>8)-128,v=(uv&255)-128;
+        int u=int(YuvLutTable::keyU(unsigned(uv)))-128,v=int(YuvLutTable::keyV(unsigned(uv)))-128;
         int r=(91881*v+32768)>>16,g=(-22554*u-46802*v+32768)>>16,blue=(116130*u+32768)>>16;
         uint8_t rgb[32*3];unsigned missing=b.mask&~b.ready[uv];
         for(unsigned bit=0;bit<8;bit++)if(missing&(1U<<bit)){
@@ -140,8 +192,11 @@ void* build(void* opaque){Build& b=*static_cast<Build*>(opaque);try{
     }
 }catch(const std::exception& e){snprintf(b.error,sizeof(b.error),"%s",e.what());}catch(...){snprintf(b.error,sizeof(b.error),"YUV table build failed");}return nullptr;}
 }
+const size_t YuvLutTable::ENTRY_BYTES;
+const size_t YuvLutTable::KEY_BYTES;
+const size_t YuvLutTable::TABLE_BYTES;
 YuvLutTable::YuvLutTable(size_t budget):rgb_(nullptr),ready_(65536,0),
-    pageBytes_(systemPageBytes()),keysPerPage_(pageBytes_/2048),
+    pageBytes_(systemPageBytes()),keysPerPage_(pageBytes_/KEY_BYTES),
     pages_(65536/keysPerPage_,0),reserved_(pages_.size(),0),
     usedPages_(0),limitPages_(std::min(budget/pageBytes_,pages_.size())),
     reservedPages_(0),evictedPages_(0),sampledPairs_(0){
@@ -149,7 +204,7 @@ YuvLutTable::YuvLutTable(size_t budget):rgb_(nullptr),ready_(65536,0),
     pthread_mutex_init(&budgetLock_,nullptr);
 }
 YuvLutTable::~YuvLutTable(){if(rgb_)munmap(rgb_,bytes());for(int i=0;i<64;i++)pthread_mutex_destroy(&locks_[i]);pthread_mutex_destroy(&budgetLock_);}
-void YuvLutTable::init(){if(!rgb_){void* p=mmap(nullptr,size_t(256)*256*256*8,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);if(p==MAP_FAILED)throw std::runtime_error("cannot reserve YUV cache");rgb_=static_cast<uint64_t*>(p);}}
+void YuvLutTable::init(){if(!rgb_){void* p=mmap(nullptr,TABLE_BYTES,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);if(p==MAP_FAILED)throw std::runtime_error("cannot reserve YUV cache");rgb_=static_cast<uint64_t*>(p);}}
 size_t YuvLutTable::residentBytes() const{return usedPages_*pageBytes_;}
 size_t YuvLutTable::populatedEntries() const{
     size_t blocks=0;for(uint8_t mask:ready_)blocks+=__builtin_popcount(unsigned(mask));return blocks*32;
@@ -205,7 +260,7 @@ void YuvLutTable::prepare(const Lut& lut,const uint8_t* image,int width,int heig
         for(int sx=0;sx<columns;sx++){
             size_t pair=(size_t(2*sx+1)*(width/2))/(2*columns);
             const uint8_t* p=row+pair*4;
-            hits[(unsigned(p[0])*256+p[2])/keysPerPage_]++;
+            hits[key(p[0],p[2])/keysPerPage_]++;
         }
     }
     sampledPairs_=size_t(columns)*rows;
@@ -250,11 +305,11 @@ void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]) {
         }
     }
 }
-void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged,
+SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged,
                 YuvLutTable* table,const PreviewTarget* preview,const PreviewTarget* sourcePreview,
                 const UyvyRegion* previewRegion){
     if(!data||!lut.size()||width<2||width%2||height<1||stride<size_t(width)*2||workers<1||workers>4)throw std::runtime_error("invalid UYVY image");
-    if(table&&table->bytes()!=size_t(256)*256*256*8)throw std::runtime_error("uninitialized YUV table");
+    if(table&&table->bytes()!=YuvLutTable::TABLE_BYTES)throw std::runtime_error("uninitialized YUV table");
     const UyvyRegion region=previewRegion?*previewRegion:UyvyRegion{0,0,width,height};
     if(!region.fits(width,height))throw std::runtime_error("invalid UYVY preview region");
     if(preview&&(!preview->rgba||preview->width<1||preview->height<1||preview->width>region.width||preview->height>region.height||preview->stride<size_t(preview->width)*4))throw std::runtime_error("invalid fused review geometry");
@@ -263,11 +318,14 @@ void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,
         throw std::runtime_error("invalid fused source review geometry");
     Work tasks[4];pthread_t threads[3];int started=0;
     const std::vector<uint8_t> ready=table?table->snapshot():std::vector<uint8_t>();
-    std::vector<int> previewX(preview?preview->width:0);
-    for(size_t x=0;x<previewX.size();x++)previewX[x]=int(x)*region.width/preview->width;
+    std::vector<uint32_t> previewCode(preview?preview->width:0);
+    for(size_t x=0;x<previewCode.size();x++){
+        const uint32_t sx=uint32_t(int(x)*region.width/preview->width);
+        previewCode[x]=((sx&~1U)*2U)|(sx&1U);
+    }
     for(int i=0;i<workers;++i)
         tasks[i]=Work{&lut,data,width,height*i/workers,height*(i+1)/workers,stride,staged,table,ready.data(),
-                      preview,sourcePreview,previewX.data(),region,{0}};
+                      preview,sourcePreview,previewCode.data(),region,{0}};
     for(int i=1;i<workers;++i){if(pthread_create(&threads[started],nullptr,run,&tasks[i])){
         for(int j=0;j<started;++j)pthread_join(threads[j],nullptr);throw std::runtime_error("UYVY worker creation failed");}++started;}
     run(&tasks[0]);for(int i=0;i<started;++i)pthread_join(threads[i],nullptr);
@@ -277,10 +335,14 @@ void preview_uyvy(const uint8_t* source,int width,int height,size_t stride,uint8
     if(!source||!rgba||width<2||width%2||height<1||outWidth<1||outHeight<1||outWidth>width||outHeight>height||stride<size_t(width)*2||outStride<size_t(outWidth)*4)
         throw std::runtime_error("invalid UYVY preview geometry");
     std::vector<uint8_t> row(size_t(width)*2);
-    std::vector<int> sourceX(outWidth);for(int x=0;x<outWidth;x++)sourceX[x]=x*width/outWidth;
+    std::vector<uint32_t> sourceCode(outWidth);
+    for(int x=0;x<outWidth;x++){
+        const uint32_t sx=uint32_t(x*width/outWidth);
+        sourceCode[x]=((sx&~1U)*2U)|(sx&1U);
+    }
     for(int y=0;y<outHeight;y++){
         memcpy(row.data(),source+size_t(y*height/outHeight)*stride,row.size());
-        previewRow(row.data(),rgba+size_t(y)*outStride,outWidth,sourceX.data());
+        previewRow(row.data(),rgba+size_t(y)*outStride,outWidth,sourceCode.data());
     }
 }
 }

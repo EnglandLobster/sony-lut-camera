@@ -3,6 +3,16 @@
 namespace sl {
 class YuvLutTable {
 public:
+    static const size_t ENTRY_BYTES=sizeof(uint64_t);
+    static const size_t KEY_BYTES=256U*ENTRY_BYTES;
+    static const size_t TABLE_BYTES=size_t(256)*256*256*ENTRY_BYTES;
+    // 2x2 (U,V) tile index: keeps nearby chroma keys on the same or adjacent
+    // 4 KiB physical pages while preserving bit-exact 64-bit entries.
+    static inline unsigned key(unsigned u,unsigned v){
+        return ((u&0xFEU)<<8)|((v&0xFEU)<<1)|((u&1U)<<1)|(v&1U);
+    }
+    static inline unsigned keyU(unsigned uv){return ((uv>>8)&0xFEU)|((uv>>1)&1U);}
+    static inline unsigned keyV(unsigned uv){return ((uv>>1)&0xFEU)|(uv&1U);}
     explicit YuvLutTable(size_t budget=32U*1024*1024);
     ~YuvLutTable();
     void init();
@@ -11,10 +21,11 @@ public:
     bool ensure(const Lut& lut,unsigned uv,unsigned lumaMask);
     std::vector<uint8_t> snapshot() const{return ready_;}
     const uint64_t* block(unsigned uv) const {return rgb_+size_t(uv)*256;}
-    size_t bytes() const{return rgb_?size_t(256)*256*256*8:0;}
+    size_t bytes() const{return rgb_?TABLE_BYTES:0;}
     size_t residentBytes() const;
     size_t populatedEntries() const;
     size_t pageBytes() const{return pageBytes_;}
+    size_t keysPerPage() const{return keysPerPage_;}
     size_t evictedPages() const{return evictedPages_;}
     size_t sampledPairs() const{return sampledPairs_;}
 private:
