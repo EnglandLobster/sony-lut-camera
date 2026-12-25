@@ -136,9 +136,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(!modeDial.physical())return;
         event("mode_dial_position","code="+position+" name="+ControlLayout.dialName(position)+" status="+CameraInputs.dialStatus());
         controls.dialChanged(position);
+        cachedShotParameters=null;
     }};
     private CaptureSetup captureSetup;
     private CameraExposureDriver captureParameters;
+    private volatile CaptureShotParameters cachedShotParameters;
     private CaptureGeometry captureGeometry=new CaptureGeometry(6000,4000);
     private CaptureGeometry sensorMaximum, developedGeometry, logicalOutputSize, reviewGeometry;
     private String advertisedSizes, captureApsc;
@@ -1055,6 +1057,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     captureGeometry.verify(registeredSize.width,registeredSize.height);
                 }
                 if(showSettings){
+                    cacheShotParameters(snapshot);
                     event("capture_settings_ready","single/jpeg/"+captureGeometry+" requested {"
                         +captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
                     settingsNotice=CaptureSettingsNotice.between(initialCaptureSettings,snapshot,captureQuality);
@@ -1367,21 +1370,30 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             gate.raw();rawAt=SystemClock.elapsedRealtime();event("raw_received","from_press_ms="+(rawAt-pressAt));workerActive=true;
             CaptureGeometry targetThisShot=null,nativeTierThisShot=null;
             if(productUi()){
-                try{
-                    Map<String,String> parameters=new CameraExposureDriver(camera).read();
-                    shotBase=LightroomLook.baseProfile(parameters.get(CaptureBaseLook.COLOR),parameters.get(CaptureBaseLook.EFFECT));
-                    CaptureGeometry target=CaptureGeometry.parse(parameters.get(PhotoFormat.PICTURE));
-                    if(target.withinSensor(sensorMaximum,parameters.get("picture-size-values"))){
-                        if(captureQuality!=null)observeCaptureQuality("quality_at_raw",parameters);
-                        else updateFormatReadback(parameters,target);
-                        shotFormatVerified=true;
-                        targetThisShot=target;
-                        if(target.same(logicalOutputSize))
-                            nativeTierThisShot=PhotoFormat.sameAspectTier(parameters,sensorMaximum);
-                        event("develop_settings",developSettings(parameters));
-                    }else event("photo_format_readback_unavailable","out_of_bounds="+target);
-                }catch(Exception error){event("photo_format_readback_unavailable",error.toString());}
-                event("photo_format","requested {"+captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
+                CaptureShotParameters cached=cachedShotParameters;
+                if(cached!=null&&cached.valid){
+                    shotBase=cached.shotBase;
+                    shotFormatVerified=true;
+                    targetThisShot=cached.target;
+                    if(cached.target.same(logicalOutputSize))nativeTierThisShot=cached.nativeTier;
+                    event("photo_format","source=cached requested {"+captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
+                }else{
+                    try{
+                        Map<String,String> parameters=new CameraExposureDriver(camera).read();
+                        CaptureShotParameters fresh=CaptureShotParameters.from(parameters,sensorMaximum);
+                        shotBase=fresh.shotBase;
+                        if(fresh.valid){
+                            if(captureQuality!=null)observeCaptureQuality("quality_at_raw",parameters);
+                            else updateFormatReadback(parameters,fresh.target);
+                            shotFormatVerified=true;
+                            targetThisShot=fresh.target;
+                            if(fresh.target.same(logicalOutputSize))nativeTierThisShot=fresh.nativeTier;
+                            cachedShotParameters=fresh;
+                            event("develop_settings",fresh.developSettings);
+                        }else event("photo_format_readback_unavailable","out_of_bounds="+fresh.outOfBounds);
+                    }catch(Exception error){event("photo_format_readback_unavailable",error.toString());}
+                    event("photo_format","source=live requested {"+captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
+                }
             }
             processing(develops()?CaptureProgress.Stage.DEVELOP:CaptureProgress.Stage.SAVE,develops()?I18n.t("正在显影"):I18n.t("正在保存原片"));
             // RAW delivery confirms exposure is complete. Follow Sony's
@@ -1396,15 +1408,21 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(gate.state()!=PreJpegGate.State.FAILED)failure("raw_state",e);
         }
     }
-    private static String developSettings(Map<String,String> parameters){
-        StringBuilder detail=new StringBuilder();
-        for(String key:new String[]{"scene-mode","iso-sensitivity","shutter-speed-nume","shutter-speed-deno",
-            "color-mode","contrast","saturation","sharpness","picture-effect","dro-mode","dro-level",
-            "long-exposure-nr","lens-correction-shading-whole"}){
-            String value=parameters.get(key);
-            if(value!=null)detail.append(key).append('=').append(value).append(' ');
+    private void cacheShotParameters(Map<String,String> snapshot){
+        try{
+            CaptureShotParameters prepared=CaptureShotParameters.from(snapshot,sensorMaximum);
+            if(prepared.valid){
+                if(captureQuality==null)updateFormatReadback(snapshot,prepared.target);
+                cachedShotParameters=prepared;
+                event("develop_settings","source=cached "+prepared.developSettings);
+            }else{
+                cachedShotParameters=null;
+                event("photo_format_readback_unavailable","stage=register out_of_bounds="+prepared.outOfBounds);
+            }
+        }catch(Exception error){
+            cachedShotParameters=null;
+            event("photo_format_readback_unavailable","stage=register "+error);
         }
-        return detail.toString().trim();
     }
 
     /** Work thread, a failure after exposure. Sony keeps the camera until every
@@ -2648,7 +2666,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             return;
         }
         if(productUi()){recordPair();recordQueued(queued,true);}
-        closed=true;closeAwaitingShutter=false;ui.removeCallbacks(shutterStopTimeout);ui.removeCallbacks(storeWatchdog);
+        closed=true;closeAwaitingShutter=false;cachedShotParameters=null;ui.removeCallbacks(shutterStopTimeout);ui.removeCallbacks(storeWatchdog);
         if(storeObserverThread!=null)storeObserverThread.quit();
         if(recoveryDetached&&review!=null)review.stopDisplayTracking();
         ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;
