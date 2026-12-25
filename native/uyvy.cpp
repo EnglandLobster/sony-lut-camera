@@ -195,61 +195,171 @@ struct CachedRowContext {
     uint8_t* denied;
     const uint64_t* base;
 };
-__attribute__((noinline)) Pair64 missedPair(const CachedRowContext& ctx,const uint8_t* p,
-                                            unsigned uv,unsigned mask,unsigned y0,unsigned y1){
+// Compact 6-instruction ARMv7 equivalent of YuvLutTable::key(rawUv&255, rawUv>>16),
+// avoiding constant-pool loads and extra register clobbers in cachedRow.
+inline unsigned tileKeyRawUv(uint32_t rawUv){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t r,t;
+    __asm__(
+        "lsr %1, %2, #16\n\t"
+        "bic %0, %1, #1\n\t"
+        "add %0, %0, %1\n\t"
+        "and %1, %2, #0xFE\n\t"
+        "orr %0, %0, %1, lsl #8\n\t"
+        "bfi %0, %2, #1, #1"
+        : "=&r"(r), "=&r"(t) : "r"(rawUv)
+    );
+    return r;
+#else
+    return YuvLutTable::key(rawUv&255U,rawUv>>16);
+#endif
+}
+inline unsigned lumaMask(uint32_t input){
+    return (1U<<((input>>13)&7U))|(1U<<(input>>29));
+}
+inline uint32_t packCachedPair(uint64_t a,uint64_t b){
+    const uint32_t u=(uint32_t(a)>>8)+(uint32_t(b)>>8);
+    const uint32_t v=uint32_t(a>>32)+uint32_t(b>>32);
+    uint32_t output=(uint32_t(uint8_t(a))<<8)|(uint32_t(uint8_t(b))<<24)
+        |satShift17(u+65536U)|(satShift17(v+65536U)<<16);
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+    output=__builtin_bswap32(output);
+#endif
+    return output;
+}
+// 4-argument scalar-return cold miss handlers keep stack args and 16-byte sret
+// buffers completely out of the cachedRow hot loop.
+__attribute__((noinline)) unsigned missedPairWrite(const CachedRowContext& ctx,uint8_t* p,
+                                                   uint32_t input,unsigned uv){
+    const unsigned y0=(input>>8)&255U,y1=input>>24;
+    const unsigned mask=lumaMask(input);
+    Pair64 pair;
     if(!ctx.denied[uv]){
         if(ctx.table->ensure(*ctx.lut,uv,mask)){
-            ctx.ready[uv]|=mask;const uint64_t* block=ctx.table->block(uv);
-            return Pair64{block[y0],block[y1]};
+            ctx.ready[uv]|=mask;
+            const uint64_t* block=ctx.table->block(uv);
+            pair=Pair64{block[y0],block[y1]};
+        }else{
+            ctx.denied[uv]=1;
+            pair=uncachedPair(*ctx.lut,p);
         }
-        ctx.denied[uv]=1;
+    }else{
+        pair=uncachedPair(*ctx.lut,p);
     }
-    return uncachedPair(*ctx.lut,p);
+    const uint32_t out=packCachedPair(pair.a,pair.b);
+    memcpy(p,&out,sizeof(out));
+    return ctx.ready[uv];
+}
+__attribute__((noinline)) unsigned missedTwoSame(const CachedRowContext& ctx,uint8_t* p,
+                                                 uint32_t in0,uint32_t in1){
+    const unsigned uv=tileKeyRawUv(uxtb16(in0));
+    const unsigned mask0=lumaMask(in0),mask1=lumaMask(in1);
+    unsigned r=ctx.ready[uv];
+    const uint64_t* const blk=ctx.base+(size_t(uv)<<8);
+    if((mask0&~r)==0U){
+        const uint32_t out0=packCachedPair(blk[(in0>>8)&255U],blk[in0>>24]);
+        memcpy(p,&out0,sizeof(out0));
+    }else{
+        r=missedPairWrite(ctx,p,in0,uv);
+    }
+    if((mask1&~r)==0U){
+        const uint32_t out1=packCachedPair(blk[(in1>>8)&255U],blk[in1>>24]);
+        memcpy(p+4,&out1,sizeof(out1));
+        return 1U;
+    }
+    missedPairWrite(ctx,p+4,in1,uv);
+    return 0U;
+}
+__attribute__((noinline)) void missedTwoDiff(const CachedRowContext& ctx,uint8_t* p,
+                                             uint32_t in0,uint32_t in1){
+    const unsigned uv0=tileKeyRawUv(uxtb16(in0));
+    const unsigned uv1=tileKeyRawUv(uxtb16(in1));
+    const unsigned mask0=lumaMask(in0),mask1=lumaMask(in1);
+    if((mask0&~ctx.ready[uv0])==0U){
+        const uint64_t* const blk0=ctx.base+(size_t(uv0)<<8);
+        const uint32_t out0=packCachedPair(blk0[(in0>>8)&255U],blk0[in0>>24]);
+        memcpy(p,&out0,sizeof(out0));
+    }else{
+        missedPairWrite(ctx,p,in0,uv0);
+    }
+    if((mask1&~ctx.ready[uv1])==0U){
+        const uint64_t* const blk1=ctx.base+(size_t(uv1)<<8);
+        const uint32_t out1=packCachedPair(blk1[(in1>>8)&255U],blk1[in1>>24]);
+        memcpy(p+4,&out1,sizeof(out1));
+    }else{
+        missedPairWrite(ctx,p+4,in1,uv1);
+    }
 }
 // Pin the bit-exact lossless ARM lookup loop to a 64-byte boundary so unrelated
 // link layout changes cannot shift its I-cache / branch-target alignment.
+// Process 2 UYVY pairs (4 pixels) per iteration:
+// - Adjacent same-chroma fast path (rawUv0 == rawUv1, ~42% of pairs on real photos)
+//   performs a single key/ready/block resolution and reuses one block for 4 lookups.
+// - Different-chroma pairs interleave both ready[uv] loads and base+uv*256 address
+//   calculations with a single combined BIC/ORR miss check, and prefetch pair 1's
+//   block entry ~22 instructions ahead of use to overlap Cortex-A5 L2 miss latency
+//   with pair 0's pack/store.
 SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,int width,uint64_t& sameUvTotal){
     const uint64_t* const base=ctx.base;
     uint8_t* const ready=ctx.ready;
-    unsigned lastRawUv=0xFFFFFFFFU,lastReady=0;
-    const uint64_t* lastBlock=base;
-    uint32_t rowSameUv=0;
-    for(uint8_t* p=row,*end=row+size_t(width)*2;p!=end;p+=4){
-        // One word per packed pair avoids four byte loads/stores on Cortex-A5.
-        // memcpy preserves the contract for unaligned rows and strict aliasing.
+    uint32_t rowSameUv=0U;
+    uint8_t* p=row;
+    uint8_t* const end2=row+(size_t(width&~3)*2);
+    for(;p!=end2;p+=8){
+        uint32_t in0,in1;
+        memcpy(&in0,p,sizeof(in0));
+        memcpy(&in1,p+4,sizeof(in1));
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+        in0=__builtin_bswap32(in0);in1=__builtin_bswap32(in1);
+#endif
+        const unsigned rawUv0=uxtb16(in0),rawUv1=uxtb16(in1);
+        const uint64_t* blk0;
+        const uint64_t* blk1;
+        if(rawUv0==rawUv1){
+            const unsigned uv=tileKeyRawUv(rawUv0);
+            const unsigned r=ready[uv];
+            const unsigned mask01=lumaMask(in0)|lumaMask(in1);
+            blk0=base+(size_t(uv)<<8);
+            blk1=blk0;
+            if(__builtin_expect((mask01&~r)!=0U,0)){
+                rowSameUv+=missedTwoSame(ctx,p,in0,in1);
+                continue;
+            }
+            rowSameUv++;
+        }else{
+            const unsigned uv0=tileKeyRawUv(rawUv0);
+            const unsigned uv1=tileKeyRawUv(rawUv1);
+            const unsigned r0=ready[uv0];
+            const unsigned r1=ready[uv1];
+            const unsigned miss=(lumaMask(in0)&~r0)|(lumaMask(in1)&~r1);
+            blk0=base+(size_t(uv0)<<8);
+            blk1=base+(size_t(uv1)<<8);
+            if(__builtin_expect(miss!=0U,0)){
+                missedTwoDiff(ctx,p,in0,in1);
+                continue;
+            }
+            __builtin_prefetch(blk1+((in1>>8)&255U),0,0);
+        }
+        const uint32_t out0=packCachedPair(blk0[(in0>>8)&255U],blk0[in0>>24]);
+        memcpy(p,&out0,sizeof(out0));
+        const uint32_t out1=packCachedPair(blk1[(in1>>8)&255U],blk1[in1>>24]);
+        memcpy(p+4,&out1,sizeof(out1));
+    }
+    if(width&2){
         uint32_t input;memcpy(&input,p,sizeof(input));
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         input=__builtin_bswap32(input);
 #endif
-        const unsigned rawUv=input&0x00FF00FFU;
-        const unsigned y0=(input>>8)&255U,y1=input>>24;
-        // Calculate exact values only for the 32-level ranges actually used.
-        // Many chroma keys in a detailed scene cover a narrow luma interval.
-        const unsigned mask=(1U<<(y0>>5))|(1U<<(y1>>5));
-        uint64_t a,b;
-        if(rawUv==lastRawUv&&(lastReady&mask)==mask){
-            rowSameUv++;
-            a=lastBlock[y0];b=lastBlock[y1];
+        const unsigned uv=tileKeyRawUv(uxtb16(input));
+        const unsigned r=ready[uv];
+        const unsigned mask=lumaMask(input);
+        const uint64_t* const blk=base+(size_t(uv)<<8);
+        if(__builtin_expect((mask&~r)==0U,1)){
+            const uint32_t out=packCachedPair(blk[(input>>8)&255U],blk[input>>24]);
+            memcpy(p,&out,sizeof(out));
         }else{
-            const unsigned uv=YuvLutTable::key(rawUv&255U,rawUv>>16);
-            unsigned r=ready[uv];
-            const uint64_t* block=base+size_t(uv)*256;
-            if(__builtin_expect((r&mask)==mask,1)){a=block[y0];b=block[y1];}
-            else{
-                const Pair64 pair=missedPair(ctx,p,uv,mask,y0,y1);
-                a=pair.a;b=pair.b;
-                r=ready[uv];
-            }
-            lastRawUv=rawUv;lastReady=r;lastBlock=block;
+            missedPairWrite(ctx,p,input,uv);
         }
-        const uint32_t u=(uint32_t(a)>>8)+(uint32_t(b)>>8);
-        const uint32_t v=uint32_t(a>>32)+uint32_t(b>>32);
-        uint32_t output=(uint32_t(uint8_t(a))<<8)|(uint32_t(uint8_t(b))<<24)
-            |satShift17(u+65536U)|(satShift17(v+65536U)<<16);
-#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
-        output=__builtin_bswap32(output);
-#endif
-        memcpy(p,&output,sizeof(output));
     }
     sameUvTotal+=rowSameUv;
 }

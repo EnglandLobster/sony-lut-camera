@@ -288,6 +288,34 @@ int main(){try{
         for(int y=0;y<fh;y++)for(int x=fw*2;x<int(fstride);x++)
             require(f1[size_t(y)*fstride+x]==0x9e,"2-pair unrolled fastRow overwrote row guard");
     }
+    // Verify 2-pair unrolled lossless cachedRow across widths 2, 4, 6, 8, 10, 14 covering
+    // same-chroma runs, alternating-chroma runs, partial luma-mask misses, cold/warm passes,
+    // and odd-pair tail (width%4==2) matches exact uncached reference bit-for-bit.
+    for(int lw : {2,4,6,8,10,14}){
+        const int lh=6;const size_t lstride=size_t(lw)*2+8;
+        std::vector<uint8_t> src(size_t(lh)*lstride+16,0x6d);
+        for(int y=0;y<lh;y++)for(int x=0;x<lw;x+=2){
+            uint8_t* p=src.data()+size_t(y)*lstride+size_t(x)*2;
+            const bool sameRun=(y%3==0);
+            const bool altRun=(y%3==1);
+            const uint8_t u=sameRun?uint8_t(96+y*5):(altRun?uint8_t((x&2)?180:64):uint8_t((x*11+y*17)&255));
+            const uint8_t v=sameRun?uint8_t(144-y*3):(altRun?uint8_t((x&2)?72:192):uint8_t((x*19+y*7+33)&255));
+            // Exercise different 32-luma buckets within the same chroma run (partial-mask miss).
+            p[0]=u;p[1]=uint8_t(((x*19)+(y*37))&255);
+            p[2]=v;p[3]=uint8_t(((x*23)+(y*53)+97)&255);
+        }
+        auto ref=src,cold=src,warm=src;
+        sl::apply_uyvy(dynLut,ref.data(),lw,lh,lstride,1);
+        sl::YuvLutTable lt;lt.init();
+        sl::UyvyProfile cp,wp;
+        sl::apply_uyvy(dynLut,cold.data(),lw,lh,lstride,4,true,&lt,nullptr,nullptr,nullptr,&cp);
+        sl::apply_uyvy(dynLut,warm.data(),lw,lh,lstride,4,true,&lt,nullptr,nullptr,nullptr,&wp);
+        require(cold==ref,"2-pair lossless cachedRow cold pass diverged from reference");
+        require(warm==ref,"2-pair lossless cachedRow warm pass diverged from reference");
+        if(lw>=4)require(wp.sameUv>=uint64_t(lw/4)*2U,"2-pair lossless cachedRow sameUv count missed same-chroma rows");
+        for(int y=0;y<lh;y++)for(int x=lw*2;x<int(lstride);x++)
+            require(cold[size_t(y)*lstride+x]==0x6d&&warm[size_t(y)*lstride+x]==0x6d,"2-pair lossless cachedRow overwrote row guard");
+    }
     bool rejected=false;try{sl::apply_uyvy(identity,gray.data(),511,1,1024,4);}catch(const std::exception&){rejected=true;}require(rejected,"odd UYVY width accepted");
-    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, VFP copy bounds, fastRow 2-pair unroll, extremes and invalid geometry");return 0;
+    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, VFP copy bounds, fastRow & cachedRow 2-pair unroll, extremes and invalid geometry");return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}
