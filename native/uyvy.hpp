@@ -91,9 +91,18 @@ struct UyvyProfile {
         copyOutMaxMs(0),copyOutSumMs(0),previewMaxMs(0),previewSumMs(0),
         workerMaxMs(0),workerSumMs(0),pairs(0),samePair(0),sameUv(0){}
 };
+struct PreviewHistogram {
+    int step;
+    int* gradedBins;
+    int* sourceBins;
+    PreviewHistogram():step(0),gradedBins(nullptr),sourceBins(nullptr){}
+    PreviewHistogram(int step,int* gradedBins,int* sourceBins)
+        :step(step),gradedBins(gradedBins),sourceBins(sourceBins){}
+};
 void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]);
 void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged=true,YuvLutTable* table=nullptr,const PreviewTarget* preview=nullptr,
-                const PreviewTarget* sourcePreview=nullptr,const UyvyRegion* previewRegion=nullptr,UyvyProfile* profile=nullptr,FastYuvTable* fastTable=nullptr);
+                const PreviewTarget* sourcePreview=nullptr,const UyvyRegion* previewRegion=nullptr,UyvyProfile* profile=nullptr,FastYuvTable* fastTable=nullptr,
+                const PreviewHistogram* histogram=nullptr);
 void preview_uyvy(const uint8_t* source,int width,int height,size_t stride,uint8_t* rgba,int outWidth,int outHeight,size_t outStride,int workers=1);
 void negative_thumbnail_rgba(const uint8_t* src,size_t srcStride,uint8_t* dst,size_t dstStride,int width,int height);
 }

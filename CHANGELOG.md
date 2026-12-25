@@ -1,3 +1,9 @@
+# v0.12.4-beta.14
+
+- **零乘法查表 `previewRow`、调色并行融合直方图与保存后并发恢复取景。**
+  - **优化目的**：消除 A5100 v5 实测中 `previewRow` 逐像素 3 次乘法（`99–137 ms`，4 核累计 `353 ms`）、调色后单线程冷扫两张 `750×500` 直方图（`~35–40 ms`），以及 `store_accepted` 后等待 `ReviewView.onDraw` 再经 `UI -> work -> UI` 跳转触发 `rearm()` 造成的 `294 ms` 串行尾延迟。
+  - **优化方法**：① `previewRow` 改用 3 KiB L1 常驻静态色度表（`kPreviewYuvTables`）+ ARMv7 `usat`，实现零乘法、零分支且与 BT.601 公式 100% 逐字节一致；② `apply_uyvy` 增加可选 `PreviewHistogram`，在工作线程写完回看行后趁行数据热在 L1D 内并行累加 128 档亮度直方图并归约，消去调色后的单线程 `review.histogram` / `reference.histogram`；③ 正常连续排队拍摄在 `releaseQueued` 设好回看视图后立即并发触发 `rearm(q.shot)` 与首帧绘制重叠（保留 `stopPreview -> prepareFilter -> startPreview` 安全序列及 `verifyPayloads` 严格展示后顺序），并兼容 `PreviewStart` 与 `first_frame` 任意先后顺序。
+
 # v0.12.4-beta.13
 
 - **对无损调色热循环 `cachedRow` 做双像素对（4 像素）交错展开与同色度快路径优化。**

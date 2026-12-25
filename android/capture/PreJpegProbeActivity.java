@@ -407,7 +407,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(awaitFirstFrame&&getDrawable()!=null){
                 awaitFirstFrame=false;final long shownAt=SystemClock.elapsedRealtime();
                 final long shot=gate.shot();displayedAt=shownAt;
-                savedStatus(I18n.f("成片 %s 秒",seconds(shownAt-pressAt))+(continuous?I18n.t(" · 正在准备下一张"):paired()?I18n.t(" · 已保存原片 + LUT"):rawPaired()?I18n.t(" · 已保存 LUT 成片 + RAW"):I18n.t(" · 已保存 LUT 成片")));
+                if(nextReadyAt>0&&gate.state()==PreJpegGate.State.READY)
+                    savedStatus(I18n.f("成片 %s 秒 · 下张可拍 %s 秒",seconds(shownAt-pressAt),seconds(nextReadyAt-pressAt)));
+                else
+                    savedStatus(I18n.f("成片 %s 秒",seconds(shownAt-pressAt))+(continuous?I18n.t(" · 正在准备下一张"):paired()?I18n.t(" · 已保存原片 + LUT"):rawPaired()?I18n.t(" · 已保存 LUT 成片 + RAW"):I18n.t(" · 已保存 LUT 成片")));
                 work.post(new Runnable(){public void run(){
                     if(closed||shot!=gate.shot())return;
                     event("first_frame","shutter_to_displayed_ms="+(shownAt-pressAt)+" journal_write_ms="+journalWriteMs()+" journal_shot_ms="+(journalWriteMs()-journalAtPress)+" original="+originalFile+" graded="+gradedFile);
@@ -1558,7 +1561,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     imageTransferred=true;
                     try{storeToCamera(imageType,image,true,developedGeometry);}
                     catch(Exception error){if(q!=null)synchronized(storeTurn){if(queued==q)queued=null;}throw error;}
-                    if(q!=null){q.token=storeCompletion.token();releaseQueued(q,filterOutput);return;}
+                    if(q!=null){
+                        q.token=storeCompletion.token();
+                        if(!rawTransferred){release(raw);rawTransferred=true;}
+                        releaseQueued(q,filterOutput);
+                        return;
+                    }
                 }else{
                     gate.saving();storeAt=SystemClock.elapsedRealtime();event("store_begin","type=YC release_source=true");
                     processing(CaptureProgress.Stage.SAVE,I18n.t("正在保存原片"));
@@ -1609,6 +1617,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void releaseQueued(final QueuedShot q,boolean filterOutput){
         long at=SystemClock.elapsedRealtime();
         event("store_accepted","call_ms="+(at-storeAt)+" queued=true token="+q.token+" from_press_ms="+(at-pressAt)+" written="+(q.file!=null)+" filter_output="+filterOutput);
+        // Buffers are already released/transferred on this work thread; clear
+        // workerActive before posting so UI can overlap rearm with first draw.
+        workerActive=false;
         gate.saved();
         ui.post(new Runnable(){public void run(){
             writingChanged();
@@ -1619,6 +1630,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 event("preview_stop_done","ms="+(stopped-start));
                 review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
                 android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped)+" queued=true");
+                if(continuous&&!verifyPayloads)rearm(q.shot);
             }catch(Throwable e){failure("show_review",e);}
         }});
     }
@@ -1906,11 +1918,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         try{
             if(!gate.rearmed(shot))throw new IllegalStateException("capture state changed while unlocking");
             nextReadyAt=SystemClock.elapsedRealtime();
-            event("next_ready","shutter_to_ready_ms="+(nextReadyAt-pressAt)+" displayed_ms="+(displayedAt-pressAt)
-                +" display_to_ready_ms="+(nextReadyAt-displayedAt)+" preview_resume_ms="+(nextReadyAt-rearmAt)+" cache_preserved=true");
-            savedStatus(I18n.f("成片 %s 秒 · 下张可拍 %s 秒",seconds(displayedAt-pressAt),seconds(nextReadyAt-pressAt)));
+            long shownAt=displayedAt>0?displayedAt:nextReadyAt;
+            long displayToReady=displayedAt>0?Math.max(0,nextReadyAt-displayedAt):0;
+            event("next_ready","shutter_to_ready_ms="+(nextReadyAt-pressAt)+" displayed_ms="+(shownAt-pressAt)
+                +" display_to_ready_ms="+displayToReady+" preview_resume_ms="+(nextReadyAt-rearmAt)+" cache_preserved=true");
+            savedStatus(I18n.f("成片 %s 秒 · 下张可拍 %s 秒",seconds(shownAt-pressAt),seconds(nextReadyAt-pressAt)));
             QueuedShot q=queued;
-            if(q!=null&&q.shot==shot){q.display=displayedAt-pressAt;q.ready=nextReadyAt-pressAt;recordQueued(q,false);}
+            if(q!=null&&q.shot==shot){q.display=shownAt-pressAt;q.ready=nextReadyAt-pressAt;recordQueued(q,false);}
             if(productUi())recordPair();
             maybeOpenGallery();
         }catch(Throwable e){failure("unlock_next_shot",e);}
@@ -2482,7 +2496,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void recordPair(){
         if(selectedLut==null||gradedFile==null||(paired()&&originalFile==null&&!originalHandedOff)||recordedPairShot==gate.shot())return;
         recordedPairShot=gate.shot();
-        writeReceipt(originalFile,gradedFile,selectedLut,shotBase,Math.max(0,displayedAt-pressAt),Math.max(0,nextReadyAt-pressAt));
+        long shownAt=displayedAt>0?displayedAt:nextReadyAt;
+        writeReceipt(originalFile,gradedFile,selectedLut,shotBase,Math.max(0,shownAt-pressAt),Math.max(0,nextReadyAt-pressAt));
     }
     private void writeReceipt(final File original,final File graded,final LutLibrary.Entry lut,final String base,final long display,final long ready){
         if(rawPaired())prepareLightroomLook(); // no live view since: start it now

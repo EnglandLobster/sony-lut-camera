@@ -441,9 +441,35 @@ SL_HOT_NOINLINE_ALIGN void fastRow(const FastRowContext& ctx,int16_t* localSlot,
         memcpy(p,&output,sizeof(output));
     }
 }
-// Word-packed BT.601 UYVY->RGBA review sampler (bit-exact with bytewise loop):
-// one 32-bit load per UYVY pair and one 32-bit RGBA store per preview pixel.
-SL_HOT_ALIGN void previewRow(const uint8_t* row,uint8_t* out,int outWidth,const uint32_t* sourceCode){
+// L1-resident (3 KiB) chroma lookup tables for zero-multiply BT.601 YCbCr->RGB.
+// Exact integer decomposition of:
+//   r = yy + ((91881*(v-128) + 32768) >> 16)
+//   g = yy + ((-22554*(u-128) - 46802*(v-128) + 32768) >> 16)
+//   b = yy + ((116130*(u-128) + 32768) >> 16)
+struct PreviewYuvTables {
+    int16_t crToR[256];
+    int16_t cbToB[256];
+    int32_t cbToG[256];
+    int32_t crToG[256];
+    PreviewYuvTables(){
+        for(int i=0;i<256;i++){
+            const int d=i-128;
+            crToR[i]=int16_t((91881*d+32768)>>16);
+            cbToB[i]=int16_t((116130*d+32768)>>16);
+            cbToG[i]=-22554*d;
+            crToG[i]=-46802*d+32768;
+        }
+    }
+};
+static const PreviewYuvTables kPreviewYuvTables;
+// Word-packed zero-multiply BT.601 UYVY->RGBA review sampler (bit-exact with
+// bytewise formula): one 32-bit load per UYVY pair, L1 table lookups, branchless
+// ARMv7 usat saturation, and one 32-bit RGBA store per preview pixel.
+SL_HOT_NOINLINE_ALIGN void previewRow(const uint8_t* row,uint8_t* out,int outWidth,const uint32_t* sourceCode){
+    const int16_t* const crToR=kPreviewYuvTables.crToR;
+    const int16_t* const cbToB=kPreviewYuvTables.cbToB;
+    const int32_t* const cbToG=kPreviewYuvTables.cbToG;
+    const int32_t* const crToG=kPreviewYuvTables.crToG;
     for(int x=0;x<outWidth;x++){
         const uint32_t code=sourceCode[x];
         uint32_t pair;memcpy(&pair,row+(code&~1U),sizeof(pair));
@@ -451,15 +477,21 @@ SL_HOT_ALIGN void previewRow(const uint8_t* row,uint8_t* out,int outWidth,const 
         pair=__builtin_bswap32(pair);
 #endif
         const int yy=int((code&1U)?(pair>>24):((pair>>8)&255U));
-        const int u=int(pair&255U)-128,v=int((pair>>16)&255U)-128;
-        const uint32_t r=satU8(yy+((91881*v+32768)>>16));
-        const uint32_t g=satU8(yy+((-22554*u-46802*v+32768)>>16));
-        const uint32_t b=satU8(yy+((116130*u+32768)>>16));
+        const unsigned u=pair&255U,v=(pair>>16)&255U;
+        const uint32_t r=satU8(yy+int(crToR[v]));
+        const uint32_t g=satU8(yy+((cbToG[u]+crToG[v])>>16));
+        const uint32_t b=satU8(yy+int(cbToB[u]));
         uint32_t pixel=r|(g<<8)|(b<<16)|0xFF000000U;
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         pixel=__builtin_bswap32(pixel);
 #endif
         memcpy(out+size_t(x)*4,&pixel,sizeof(pixel));
+    }
+}
+static inline void histogramRow(const uint8_t* rgba,int width,int step,int (&bins)[128]){
+    for(int x=step/2;x<width;x+=step){
+        const uint8_t* p=rgba+size_t(x)*4;
+        ++bins[(77*p[0]+150*p[1]+29*p[2]+128)>>9];
     }
 }
 struct Work {
@@ -476,9 +508,13 @@ struct Work {
     const PreviewTarget *preview,*sourcePreview;
     const uint32_t* previewCode;
     sl::UyvyRegion region;
+    int histStep;
+    bool wantGradedHist,wantSourceHist;
     bool measure;
     uint64_t copyInNs,gradeNs,copyOutNs,previewNs,workerNs;
     uint64_t pairs,samePair,sameUv;
+    int gradedBins[128];
+    int sourceBins[128];
     char error[160];
 };
 SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
@@ -507,6 +543,11 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
             int previewY=w.preview
                 ?int((int64_t(std::max(0,chunkBegin-w.region.y))*w.preview->height+w.region.height-1)/w.region.height)
                 :0;
+            int nextHistY=-1;
+            if(w.preview&&w.histStep>0){
+                const int half=w.histStep/2;
+                nextHistY=previewY<=half?half:half+((previewY-half+w.histStep-1)/w.histStep)*w.histStep;
+            }
             for(int y=chunkBegin;y<chunkEnd;++y){uint8_t* device=w.data+size_t(y)*w.stride;uint8_t* row=w.staged?alignedRow:device;
                 if(w.staged){
                     copyFromDevice(row,device,size_t(w.width)*2);
@@ -514,8 +555,11 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
                 }
                 const bool samples=w.preview&&previewY<w.preview->height
                     && w.region.y+previewY*w.region.height/w.preview->height==y;
+                const bool histRow=samples&&previewY==nextHistY;
                 if(samples&&w.sourcePreview){
-                    previewRow(row+w.region.x*2,w.sourcePreview->rgba+size_t(previewY)*w.sourcePreview->stride,w.preview->width,w.previewCode);
+                    uint8_t* outRow=w.sourcePreview->rgba+size_t(previewY)*w.sourcePreview->stride;
+                    previewRow(row+w.region.x*2,outRow,w.preview->width,w.previewCode);
+                    if(histRow&&w.wantSourceHist)histogramRow(outRow,w.preview->width,w.histStep,w.sourceBins);
                     if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
                 }
                 if(w.fastTable){fastRow(fastCtx,localSlot.data(),row,w.width,y);}
@@ -536,7 +580,11 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
                 }
                 if(w.measure){uint64_t now=monotonicNs();gradeNs+=now-t;t=now;}
                 if(samples){
-                    previewRow(row+w.region.x*2,w.preview->rgba+size_t(previewY)*w.preview->stride,w.preview->width,w.previewCode);previewY++;
+                    uint8_t* outRow=w.preview->rgba+size_t(previewY)*w.preview->stride;
+                    previewRow(row+w.region.x*2,outRow,w.preview->width,w.previewCode);
+                    if(histRow&&w.wantGradedHist)histogramRow(outRow,w.preview->width,w.histStep,w.gradedBins);
+                    previewY++;
+                    if(histRow)nextHistY+=w.histStep;
                     if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
                 }
                 if(w.staged){
@@ -748,7 +796,8 @@ void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]) {
 }
 SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged,
                 YuvLutTable* table,const PreviewTarget* preview,const PreviewTarget* sourcePreview,
-                const UyvyRegion* previewRegion,UyvyProfile* profile,FastYuvTable* fastTable){
+                const UyvyRegion* previewRegion,UyvyProfile* profile,FastYuvTable* fastTable,
+                const PreviewHistogram* histogram){
     if(!data||!lut.size()||width<2||width%2||height<1||stride<size_t(width)*2||workers<1||workers>4)throw std::runtime_error("invalid UYVY image");
     if(fastTable&&!fastTable->ready())throw std::runtime_error("uninitialized fast YUV table");
     if(!fastTable&&table&&table->bytes()!=YuvLutTable::TABLE_BYTES)throw std::runtime_error("uninitialized YUV table");
@@ -758,6 +807,12 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
     if(sourcePreview&&(!preview||!sourcePreview->rgba||sourcePreview->width!=preview->width||
             sourcePreview->height!=preview->height||sourcePreview->stride<size_t(preview->width)*4))
         throw std::runtime_error("invalid fused source review geometry");
+    const bool wantGradedHist=histogram&&histogram->gradedBins!=nullptr;
+    const bool wantSourceHist=histogram&&histogram->sourceBins!=nullptr;
+    const int histStep=(wantGradedHist||wantSourceHist)?histogram->step:0;
+    if((wantGradedHist||wantSourceHist)&&histStep<1)throw std::runtime_error("invalid histogram step");
+    if(wantGradedHist&&!preview)throw std::runtime_error("invalid fused histogram target");
+    if(wantSourceHist&&!sourcePreview)throw std::runtime_error("invalid fused source histogram target");
     Work tasks[4];pthread_t threads[3];int started=0;
     YuvLutTable* activeTable=fastTable?nullptr:table;
     const std::vector<uint8_t> ready=activeTable?activeTable->snapshot():std::vector<uint8_t>();
@@ -772,11 +827,18 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
     volatile int nextRow=0;
     for(int i=0;i<workers;++i)
         tasks[i]=Work{&lut,data,width,height,&nextRow,stride,staged,activeTable,fastTable,ready.data(),fastSnap.data(),
-                      preview,sourcePreview,previewCode.data(),region,measure,0,0,0,0,0,0,0,0,{0}};
+                      preview,sourcePreview,previewCode.data(),region,histStep,wantGradedHist,wantSourceHist,
+                      measure,0,0,0,0,0,0,0,0,{0},{0},{0}};
     for(int i=1;i<workers;++i){if(pthread_create(&threads[started],nullptr,run,&tasks[i])){
         for(int j=0;j<started;++j)pthread_join(threads[j],nullptr);throw std::runtime_error("UYVY worker creation failed");}++started;}
     run(&tasks[0]);for(int i=0;i<started;++i)pthread_join(threads[i],nullptr);
     for(int i=0;i<workers;++i)if(tasks[i].error[0])throw std::runtime_error(tasks[i].error);
+    if(wantGradedHist){
+        for(int i=0;i<workers;++i)for(int b=0;b<128;++b)histogram->gradedBins[b]+=tasks[i].gradedBins[b];
+    }
+    if(wantSourceHist){
+        for(int i=0;i<workers;++i)for(int b=0;b<128;++b)histogram->sourceBins[b]+=tasks[i].sourceBins[b];
+    }
     if(profile){
         UyvyProfile out;
         for(int i=0;i<workers;++i){
