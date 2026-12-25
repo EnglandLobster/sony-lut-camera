@@ -29,15 +29,16 @@ public final class DiagnosticDispatchTest {
         set("role","CAP");
         set("flusher",new Handler());
         set("sd",new DiagnosticStore(dir,"CAP","header"));
+        SupportDiagnostics.event("camera_open_begin","init");
         SupportDiagnostics.event("armed","one");
         SupportDiagnostics.event("lut_begin","grading");
         SupportDiagnostics.event("lut_native_stage","mapped");
         SupportDiagnostics.event("store_begin","graded");
-        SupportDiagnostics.event("store_accepted","queued",true);
+        SupportDiagnostics.event("store_accepted","queued");
         SupportDiagnostics.flushPending();
         String before=read(log);
-        check(before.contains("lut_begin")&&before.contains("store_begin")&&before.contains("store_accepted"),"checkpoints");
-        check(!before.contains("armed")&&!before.contains("mapped"),"timer crossed active shot");
+        check(before.contains("camera_open_begin"),"durable open checkpoint");
+        check(!before.contains("armed")&&!before.contains("lut_begin")&&!before.contains("mapped")&&!before.contains("store_begin")&&!before.contains("store_accepted"),"normal capture hot path stays batched");
         Thread producer=new Thread(new Runnable(){public void run(){
             for(int i=0;i<210;i++)SupportDiagnostics.event("af_done","index="+i);
             SupportDiagnostics.event("preview_stop_begin","queued");
