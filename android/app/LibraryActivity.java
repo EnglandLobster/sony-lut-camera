@@ -408,7 +408,8 @@ public final class LibraryActivity extends Activity {
         if(text.contains("truncated")||text.contains("too many cube rows"))return I18n.t("数据行数与阶数不符，请重新导出 CUBE");
         if(text.contains("1D / combined"))return I18n.t("只支持独立 3D LUT，请导出为 3D CUBE");
         if(text.contains("cube size"))return I18n.t("支持 2–65 阶 3D LUT，请检查 LUT_3D_SIZE");
-        if(text.contains("domain"))return I18n.t("输入范围无效，请检查 DOMAIN_MIN / MAX");
+        if(text.contains("domain"))return I18n.t("输入范围无效，请检查 DOMAIN 或 LUT_3D_INPUT_RANGE");
+        if(text.contains("video range"))return I18n.t("不支持视频范围 LUT，请改用全范围 3D CUBE");
         if(text.contains("cube data row")||text.contains("cube output"))return I18n.t("CUBE 数值格式不正确，请重新导出");
         // API10 reports "path (No space left on device)", later releases ENOSPC.
         if(text.contains("ENOSPC")||text.contains("No space left on device"))return I18n.t("存储空间不足，请检查 SD 卡剩余空间");

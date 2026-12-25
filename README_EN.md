@@ -14,7 +14,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform: Sony PMCA](https://img.shields.io/badge/platform-Sony%20PMCA-black)](docs/compatibility/README.md)
 
-**[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide](docs/USER_GUIDE_EN.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
+**[Website: lutcamera.com](https://lutcamera.com/en/)** · **[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide](docs/USER_GUIDE_EN.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
 Beta [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk). +RAW adds an XMP for Lightroom / Camera Raw, start-up shows the current step, new users choose Chinese or English on the first start, and there is an English install guide.
 

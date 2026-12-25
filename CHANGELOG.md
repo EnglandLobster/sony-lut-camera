@@ -1,72 +1,9 @@
-# v0.12.4-beta.15
+# 未发布
 
-- **新增「极速抓拍」模式（默认关闭）：留在实时取景器，以右上角红／黄／绿状态点提示拍摄进度，跳过显影动画、回看采样与全屏回看。**
-  - **优化目的**：在原生调色与总线优化后，全屏显影缩略图（`source` / `graded`）、调色期 `750×500` 双回看图采样（`99–137 ms`，外加 3 MiB ARGB_8888 位图占用）与拍后全屏回看（`~156 ms` 首帧绘制且打断连续构图）成为约 `300–380 ms` 的纯 UI 链路开销，不利于扫街与抓拍。
-  - **优化方法**：① 新增 `QuickCaptureMode`，在 LUT 库 → MENU（应用设置）→「极速抓拍」提供开／关开关（默认关），持久化于 `ui_options`（`quick_capture`），经 Intent extra `quick_capture` 传给 `:capture` 进程（保持进程隔离，不读偏好文件）；② JNI `Native_deviceLutReviewRegion` 支持 `graded == null`，开启「极速抓拍」（仅成片／＋RAW 连续产品拍摄，「＋原片」与诊断校验保持原回看）时不分配回看位图、不生成显影动画，调色传入 `graded = null, source = null, bins = null` 完整省去 `previewRow` 与直方图；③ `PreJpegProbeActivity` 全程保持 `PhotoHud.mode = "live"`，在 `releaseQueued` 完成安全的 `camera.stopPreview()` 后立即 `rearm(q.shot)`（`prepareFilter` + `startPreview`），保留全部 `CaptureStoreCompletion` / `awaitPreviousStore` / 具名回执防漏拍机制；④ `PhotoHud` 在右上角绘制零分配、局部脏矩形刷新的状态点（红 = 拍摄／显影／调色、黄 = 保存／恢复取景、绿 = 可拍下一张；调色期间零周期定时器、DISP 纯净取景亦可见）。
-
-# v0.12.4-beta.14
-
-- **零乘法查表 `previewRow`、调色并行融合直方图与保存后并发恢复取景。**
-  - **优化目的**：消除 A5100 v5 实测中 `previewRow` 逐像素 3 次乘法（`99–137 ms`，4 核累计 `353 ms`）、调色后单线程冷扫两张 `750×500` 直方图（`~35–40 ms`），以及 `store_accepted` 后等待 `ReviewView.onDraw` 再经 `UI -> work -> UI` 跳转触发 `rearm()` 造成的 `294 ms` 串行尾延迟。
-  - **优化方法**：① `previewRow` 改用 3 KiB L1 常驻静态色度表（`kPreviewYuvTables`）+ ARMv7 `usat`，实现零乘法、零分支且与 BT.601 公式 100% 逐字节一致；② `apply_uyvy` 增加可选 `PreviewHistogram`，在工作线程写完回看行后趁行数据热在 L1D 内并行累加 128 档亮度直方图并归约，消去调色后的单线程 `review.histogram` / `reference.histogram`；③ 正常连续排队拍摄在 `releaseQueued` 设好回看视图后立即并发触发 `rearm(q.shot)` 与首帧绘制重叠（保留 `stopPreview -> prepareFilter -> startPreview` 安全序列及 `verifyPayloads` 严格展示后顺序），并兼容 `PreviewStart` 与 `first_frame` 任意先后顺序。
-
-# v0.12.4-beta.13
-
-- **对无损调色热循环 `cachedRow` 做双像素对（4 像素）交错展开与同色度快路径优化。**
-  - **优化目的**：降低默认无损模式的 `grade_ms` 占比（A5100 v5 `CAP0.TXT` 实测 `grade_ms = 2,378.5 ms`，4 核累计 `9,294.6 ms`，占无损总 `lut_ms` 的 82%，同时相邻同色度命中率达 `41.6%`）。
-  - **优化方法**：`cachedRow` 改为每迭代处理 2 个 UYVY 像素对（4 像素），新增 6 指令 ARMv7 `tileKeyRawUv` 与 4 参数标量返回冷 miss 处理器消除 sret／栈传参；相邻同色度（`rawUv0 == rawUv1`）合并为单次键计算、`ready[uv]` 载入与基址计算并复用 4 次查表；异色度（`rawUv0 != rawUv1`）背靠背发射两次 `ready[]` 载入合并 miss 判定，并提前约 23 条指令预取第 2 像素对的 `blk1[y0b]` 以与第 1 像素对的 `packCachedPair` 重叠（零 NEON、零乘法、异色度热路径零栈溢出，100% 逐字节无损等价）。
-
-# v0.12.4-beta.12
-
-- **对极速调色热循环 `fastRow` 做零栈溢出双像素对（4 像素）流水交错展开。**
-  - **优化目的**：缓解 Cortex-A5 单发射顺序核在 `fastRow` 中的 3 周期 load-use 停顿链（v4 实测无论活跃键占用 152 KiB 还是 442 KiB，`grade_ms` 均停留在 `901–1,074 ms`）。
-  - **优化方法**：`fastRow` 改为每迭代交错处理 2 个 UYVY 像素对（4 像素），使用 ARMv7 `uqadd8` / `uhadd8` / `uxtb16` / `ubfx`（零 NEON、零乘法、热循环零 `[sp, ...]` 栈溢出），将冷路径收拢为单次 `fastMissPair` 调用并消去逐对 `dither ^= dXor`；与 v4 `fastRow` 在偶/奇像素对宽度与所有 2×2 Bayer 相位上 100% 逐字节等价。
-
-# v0.12.4-beta.11
-
-- **升级非缓存设备内存读写为 128B 双缓冲 VFPv3-D16 读与 64B VFP 突发写回。**
-  - **优化目的**：降低 A5100 真机非缓存 `DeviceMemory` 读写耗时（v4 实测 `copy_in` `399–442 ms` + `copy_out` `116–183 ms`，占极速模式总耗时 40% 以上）。
-  - **优化方法**：ARMv7-A（VFPv3-D16、零 NEON）下 `copyFromDevice` 改用 `{d0-d7}` + `{d8-d15}` 背靠背 128 字节双缓冲 `vldmia/vstmia` 重叠 AXI 读突发；新增 `copyToDevice` 以 64 字节 `{d0-d7}` 写突发替代回写阶段的 Bionic `memcpy`（ARMv5TE／主机与非对齐尾部安全回退 `memcpy`）。
-
-# v0.12.4-beta.10
-
-- **将原生 UYVY 调色由静态 4 条带改为动态 32 行原子分块调度。**
-  - **优化目的**：消除上空下景等细节不均画面下的多核负载失衡（A5100 v4 实测无损模式木桶尾差达 `187–205 ms`，极速模式 `52–80 ms`）。
-  - **优化方法**：`apply_uyvy` 工作线程通过 `__sync_fetch_and_add(nextRow, 32)` 动态领取 32 行任务块并在块头按原整数公式重算 `previewY`，全图与融合回看输出 100% 逐字节一致。
-
-# v0.12.4-beta.9
-
-- **并行化原图预览采样并改用原生 C++ 单遍内核生成显影底片。**
-  - **优化目的**：消除 A5100 真机 `lut_begin` 前 `develop_preview_copy` 串行耗时（`139–231 ms`，避免 3 遍软件 Skia 滤镜以及 Android 2.3 Dalvik 解释器下分配 240 KiB `int[]` 触发 GC 导致的 `233–363 ms` 回退）以及调色期间 `previewRow` 的逐像素分支饱和开销（`107–184 ms`）。
-  - **优化方法**：`preview_uyvy` 增加最多 4 线程并行行切片（`Native_devicePreview` 按在线核心数启用）；`previewRow` 在 ARMv7-A 改用单周期零分支 `usat`（`satU8`，零 NEON、逐字节等价）；`DevelopingPreview.fromOwnedThumbnail` 通过 JNI `Native.negativeThumbnail` 调用原生 `sl::negative_thumbnail_rgba`（直接操作 `AndroidBitmap_lockPixels` 缓冲，零 Java `int[]` 堆分配，32 位整数 + `kPoolAlpha` 查找表 + `usat`），并在无 `.so` 的主机测试中自动回退纯 Java `NegativeThumbnail.apply`。
-
-# v0.12.4-beta.8
-
-- **新增「极速调色」双模式开关（默认关闭）。** LUT 库 → MENU（应用设置）→「极速调色」可在「关」（逐像素无损精确调色，与原版逐字节一致）与「开」（L2 常驻 `64×64×128` 顺序槽位池直接查表 + ARMv7 `uqadd8`/`uhadd8` 2×2 Bayer 抖动，零插值、零乘法、零 NEON）间切换；设置通过 Intent extra `fast_grading` 传入拍摄进程并在 `CAP*.TXT` 中记录 `grading_mode` 与 `fast_table_*` 指标。
-
-# v0.12.4-beta.7
-
-- **原生 LUT 调色增加逐阶段微剖析与 CPU 特性日志。** 在 `sl::apply_uyvy` 中按行统计各工作线程的 `copy_in`、`grade`、`copy_out`、`preview` 耗时和同色度命中数（不进入逐像素循环），并在 `lut_done` 中输出一次性缓存的 `/proc/cpuinfo` 核心数与指令集摘要（`cpu`）。
-
-# v0.12.4-beta.6
-
-- **用 VFPv3-D16 64 字节突发读加速非缓存设备内存拷贝。** 在 `armeabi-v7a` 上对 Sony 非缓存 `DeviceMemory` 行读取改用 `vldmia/vstmia {d0-d7}` 64 字节突发拷贝（配合 64 字节对齐暂存行，不引入任何 NEON 指令），ARMv5TE 与主机回退 `memcpy`，显著降低 24MP `copy_in` 读取耗时。
-
-# v0.12.4-beta.5
-
-- **固定核心 LUT 热函数 64 字节对齐并优化无损 UYVY 缓存与回看采样。** 为 `Lut::apply`、`cachedRow`、`previewRow`、`apply_uyvy` 增加 64 字节对齐属性与条件 `-falign-functions=64`；`YuvLutTable` 改用 2×2 `(U,V)` 瓦片页局部性映射，移除热循环内冗余 `pld` 并用单周期 ARMv7 `usat` 完成色度饱和；`previewRow` 改用 32 位整字读写，保持 100% 逐字节无损一致。
-
-# v0.12.4-beta.4
-
-- **原生 LUT 调色期间暂停显影预览逐帧重绘。** `lut_begin` 到 `lut_done` 期间暂停 `DevelopingPreview` 动画与 `processingTick` 计时刷新，保留当前静态画面并在调色结束后恢复，减少与 native LUT 工作线程的 CPU 抢占。
-
-# v0.12.4-beta.3
-
-- **缓存拍摄参数快照，减少快门后的同步相机通信。** 在注册拍摄序列时缓存目标照片尺寸、原档尺寸与 `+RAW` XMP 所需的拍摄底色（`CaptureShotParameters`），RAW 回调直接复用，模式转盘变化或会话结束时自动失效并在无有效缓存时回退实时读取。
-
-# v0.12.4-beta.2
-
-- **减少拍摄关键路径的存储卡同步写盘。** 移除正常拍摄流程中 `lut_begin`、`store_begin` 与排队保存 `store_accepted` 的同步 `fsync()`，改为走后台日志批次异步写入，避免与索尼后台照片写卡争抢 SD 卡 I/O；故障、崩溃、等待看门狗、会话开关和电源挂起事件仍保持同步落盘。
+- **达芬奇导出的 LUT 不再被误拒。** 文件里带 `LUT_3D_INPUT_RANGE` 一行的 `.cube` 现在可以正常导入，颜色按文件写明的输入范围计算。标记为视频范围的 LUT 仍不能导入，现在会明确提示「不支持视频范围 LUT，请改用全范围 3D CUBE」。
+- **拍摄流程与调色提速（PR #26，latteye）。** 调色改为多核动态分块，优化相机内存读写、无损查表和回看采样；成片保存交给相机后立即恢复取景；拍摄途中的日志改到后台写卡。默认设置下的成片与之前逐字节一致。提速幅度因机型而异，目前只有 A5100 有作者的实拍数据。
+- **新增「极速调色」（默认关闭）。** 用较小的颜色表换速度，颜色有轻微近似和细小抖动颗粒。
+- **新增「极速抓拍」（默认关闭）。** 跳过显影动画和拍后回看，右上角圆点提示进度。「＋原片」下仍为标准流程。
 
 # v0.12.4-beta.1
 
