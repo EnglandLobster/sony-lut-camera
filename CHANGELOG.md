@@ -1,3 +1,7 @@
+# v0.12.4-beta.6
+
+- **用 VFPv3-D16 64 字节突发读加速非缓存设备内存拷贝。** 在 `armeabi-v7a` 上对 Sony 非缓存 `DeviceMemory` 行读取改用 `vldmia/vstmia {d0-d7}` 64 字节突发拷贝（配合 64 字节对齐暂存行，不引入任何 NEON 指令），ARMv5TE 与主机回退 `memcpy`，显著降低 24MP `copy_in` 读取耗时。
+
 # v0.12.4-beta.5
 
 - **固定核心 LUT 热函数 64 字节对齐并优化无损 UYVY 缓存与回看采样。** 为 `Lut::apply`、`cachedRow`、`previewRow`、`apply_uyvy` 增加 64 字节对齐属性与条件 `-falign-functions=64`；`YuvLutTable` 改用 2×2 `(U,V)` 瓦片页局部性映射，移除热循环内冗余 `pld` 并用单周期 ARMv7 `usat` 完成色度饱和；`previewRow` 改用 32 位整字读写，保持 100% 逐字节无损一致。

@@ -56,10 +56,11 @@ int main(){try{
         // and odd row stride. Include untouched prefix, padding and tail bytes.
         std::vector<uint8_t> unaligned(size_t(stride+1)*height+65,0xa7);
         for(int y=0;y<height;y++)memcpy(unaligned.data()+1+size_t(y)*(stride+1),original.data()+size_t(y)*stride,width*2);
-        auto unalignedExpected=unaligned;
+        auto unalignedExpected=unaligned,unalignedStaged=unaligned;
         sl::apply_uyvy(lut,unalignedExpected.data()+1,width,height,stride+1,1,false);
         sl::apply_uyvy(lut,unaligned.data()+1,width,height,stride+1,4,false,&table);
-        require(unaligned==unalignedExpected,"packed lookup changed unaligned rows or guards");
+        sl::apply_uyvy(lut,unalignedStaged.data()+1,width,height,stride+1,4,true,&table);
+        require(unaligned==unalignedExpected&&unalignedStaged==unalignedExpected,"packed lossless lookup changed unaligned rows or guards");
         sl::YuvLutTable sparse;sparse.prepare(lut,original.data(),width,height,stride,4);auto lazy=original;sl::apply_uyvy(lut,lazy.data(),width,height,stride,4,true,&sparse);require(lazy==four,"sparse YUV lookup changed pixels");
         // Reuse the exact production cache across shots; preparation must keep
         // valid entries under budget and every photo must match uncached output.
