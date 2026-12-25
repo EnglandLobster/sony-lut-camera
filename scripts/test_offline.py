@@ -16,6 +16,8 @@ def cube(name,n,fn,domain=False):
 identity=cube('ID33.CUB',33,lambda r,g,b:(r,g,b))
 color=cube('COLOR17.CUB',17,lambda r,g,b:(r*r+g*.08,g*.9+b*.05,b*.8+r*.1))
 domain=cube('DOMAIN.CUB',17,lambda r,g,b:(r*1.3-.15,g,b*1.2-.1),True)
+ranged=cube('RANGE.CUB',17,lambda r,g,b:(r*r+g*.08,g*.9+b*.05,b*.8+r*.1))
+ranged.write_text('LUT_3D_INPUT_RANGE -0.1 0.85\n'+ranged.read_text())
 bad=OUT/'BAD.CUB';bad.write_text('LUT_3D_SIZE 33\n0 0 0\n')
 # Self-contained nonlinear 64-cube coverage; no user/third-party film LUT required.
 stock=cube('COLOR64.CUB',64,lambda r,g,b:(r*r+g*.08,g*.9+b*.05,b*.8+r*.1))
@@ -23,7 +25,7 @@ def run(args,ok=True):
     p=subprocess.run([str(x) for x in args],capture_output=True,text=True,timeout=40)
     if (p.returncode==0)!=ok:raise AssertionError((args,p.stdout,p.stderr))
     return p.stdout.strip()
-print(run([ROOT/'out/core-tests',identity,bad,color,domain,stock]))
+print(run([ROOT/'out/core-tests',identity,bad,color,domain,stock,ranged]))
 cli=pathlib.Path(os.environ.get('SONY_LUT_CLI',ROOT/'out/sony-lut-host'))
 results=[]
 for w,h in [(641,479),(3000,2000),(6000,4000)]:

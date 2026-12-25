@@ -27,7 +27,7 @@ public final class GraphicsDepthProbeActivity extends Activity {
         new Thread(new Runnable(){public void run(){try{
             File file=new File(path).getCanonicalFile(),dcim=new File(Environment.getExternalStorageDirectory(),"DCIM").getCanonicalFile();
             if(!file.getPath().startsWith(dcim.getPath()+File.separator)||!file.getName().matches("[A-Z0-9_]{1,8}\\.JPG"))throw new IOException("existing DCIM photo required");
-            final Bitmap loaded=new SonyPhotoPreview(GraphicsDepthProbeActivity.this).load(file);
+            final Bitmap loaded=new SonyPhotoPreview(GraphicsDepthProbeActivity.this,true).load(file);
             ui.post(new Runnable(){public void run(){if(!active||isFinishing()){loaded.recycle();return;}bitmap=loaded;image.setImageBitmap(bitmap);
                 android.util.Log.i("SonyGraphicsDepth","loaded config="+bitmap.getConfig()+" width="+bitmap.getWidth()+" height="+bitmap.getHeight());}});
         }catch(final Exception e){android.util.Log.e("SonyGraphicsDepth","load_failed",e);ui.post(new Runnable(){public void run(){label.setText("读取失败："+e);}});}}},"depth-photo").start();
