@@ -17,6 +17,8 @@ from scipy.optimize import least_squares
 def load_cube(path):
     size = None
     domain = {"DOMAIN_MIN": [0., 0., 0.], "DOMAIN_MAX": [1., 1., 1.]}
+    input_range = None  # DaVinci Resolve: one DOMAIN for all channels
+    stated = set()
     rows = []
     for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
         parts = line.split("#", 1)[0].split()
@@ -30,12 +32,22 @@ def load_cube(path):
             if len(parts) != 4:
                 raise ValueError("invalid domain")
             domain[parts[0]] = list(map(float, parts[1:]))
+            stated.add(parts[0])
+        elif parts[0] == "LUT_3D_INPUT_RANGE":
+            if input_range is not None or len(parts) != 3:
+                raise ValueError("invalid domain")
+            input_range = list(map(float, parts[1:]))
         else:
             if len(parts) != 3:
                 raise ValueError("unsupported cube directive/row")
             rows.append(list(map(float, parts)))
     if size is None or not 2 <= size <= 65 or len(rows) != size**3:
         raise ValueError("invalid cube size or payload")
+    if input_range is not None:
+        for key, value in zip(("DOMAIN_MIN", "DOMAIN_MAX"), input_range):
+            if key in stated and domain[key] != [value]*3:
+                raise ValueError("domain conflicts with LUT_3D_INPUT_RANGE")
+            domain[key] = [value]*3
     cube = np.asarray(rows).reshape(size, size, size, 3)  # B,G,R; R fastest
     lo, hi = np.asarray(domain["DOMAIN_MIN"]), np.asarray(domain["DOMAIN_MAX"])
     if not np.all(np.isfinite(cube)) or not np.all(np.isfinite([lo, hi])) or np.any(hi <= lo):
