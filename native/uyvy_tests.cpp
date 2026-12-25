@@ -257,6 +257,22 @@ int main(){try{
         require(s1==s4,"dynamic 32-row lossless fused sourcePreview diverged between 1 and 4 workers");
         require(dp4.pairs==uint64_t(dh)*uint64_t(dw/2),"dynamic 32-row pairs count mismatch");
     }
+    // Verify copyFromDevice (128B+64B+tail) and copyToDevice (64B+tail) across aligned and
+    // unaligned base addresses and row byte widths exercising 0, 1, and multiple 128B/64B bursts.
+    const int copyWidths[]={28,32,64,96,102,160};
+    for(size_t wi=0;wi<6;wi++){
+        const int cw=copyWidths[wi],ch=4;
+        for(size_t off=0;off<16;off+=2){
+            const size_t cstride=size_t(cw)*2+((off&2)?2:8);
+            std::vector<uint8_t> buf(off+size_t(ch)*cstride+32,0xc3);
+            for(int y=0;y<ch;y++)for(int x=0;x<cw*2;x++)
+                buf[off+size_t(y)*cstride+x]=uint8_t((x*17+y*31+off*7)&255);
+            auto ref=buf;
+            sl::apply_uyvy(dynLut,ref.data()+off,cw,ch,cstride,1,false);
+            sl::apply_uyvy(dynLut,buf.data()+off,cw,ch,cstride,2,true);
+            require(buf==ref,"staged VFP copyFromDevice/copyToDevice diverged or clobbered guard bytes");
+        }
+    }
     bool rejected=false;try{sl::apply_uyvy(identity,gray.data(),511,1,1024,4);}catch(const std::exception&){rejected=true;}require(rejected,"odd UYVY width accepted");
-    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, extremes, edge bounds and invalid geometry");return 0;
+    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, VFP copy bounds, extremes and invalid geometry");return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}

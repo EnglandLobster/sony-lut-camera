@@ -86,15 +86,60 @@ inline uint32_t satShift17(uint32_t sumPlusRound){
     return q-(q>>8);
 #endif
 }
-// Burst-read from uncached Sony DeviceMemory on ARMv7 VFPv3-D16 (no NEON):
-// vldmia {d0-d7} issues a single 64-byte (8x64-bit) AXI read burst per iteration
-// using caller-saved VFP registers only. Falls back to memcpy on v5TE/host/unaligned.
-SL_HOT_ALIGN void copyFromDevice(uint8_t* dst,const uint8_t* src,size_t bytes){
+// Double-buffered 128-byte burst read from uncached Sony DeviceMemory on ARMv7
+// VFPv3-D16 (no NEON): back-to-back vldmia {d0-d7} and {d8-d15} keep two 64B AXI
+// read bursts in flight before storing to the 64B-aligned L1 staging row.
+// Falls back cleanly to memcpy on ARMv5TE, host, unaligned rows, and trailing bytes.
+SL_HOT_NOINLINE_ALIGN void copyFromDevice(uint8_t* dst,const uint8_t* src,size_t bytes){
 #if defined(__ARM_ARCH_7A__) && defined(__VFP_FP__) && !defined(__SOFTFP__)
     if(bytes>=64){
         const size_t lead=(8U-(reinterpret_cast<uintptr_t>(src)&7U))&7U;
         if(lead){memcpy(dst,src,lead);dst+=lead;src+=lead;bytes-=lead;}
         if((reinterpret_cast<uintptr_t>(dst)&3U)==0&&bytes>=64){
+            const uint8_t* s=src;
+            uint8_t* d=dst;
+            size_t blocks128=bytes>>7;
+            if(blocks128){
+                bytes&=127U;
+                __asm__ __volatile__(
+                    "1:\n\t"
+                    "vldmia %[s]!, {d0-d7}\n\t"
+                    "vldmia %[s]!, {d8-d15}\n\t"
+                    "subs %[n], %[n], #1\n\t"
+                    "vstmia %[d]!, {d0-d7}\n\t"
+                    "vstmia %[d]!, {d8-d15}\n\t"
+                    "bne 1b\n\t"
+                    : [s] "+r"(s), [d] "+r"(d), [n] "+r"(blocks128)
+                    :
+                    : "d0","d1","d2","d3","d4","d5","d6","d7",
+                      "d8","d9","d10","d11","d12","d13","d14","d15","cc","memory");
+            }
+            if(bytes>=64){
+                bytes-=64;
+                __asm__ __volatile__(
+                    "vldmia %[s]!, {d0-d7}\n\t"
+                    "vstmia %[d]!, {d0-d7}\n\t"
+                    : [s] "+r"(s), [d] "+r"(d)
+                    :
+                    : "d0","d1","d2","d3","d4","d5","d6","d7","memory");
+            }
+            src=s;dst=d;
+        }
+    }
+    if(bytes)memcpy(dst,src,bytes);
+#else
+    memcpy(dst,src,bytes);
+#endif
+}
+// 64-byte burst writeback from L1 staging row to uncached Sony DeviceMemory on
+// ARMv7 VFPv3-D16 (caller-saved d0-d7 only, zero NEON). Replaces Bionic memcpy
+// with aligned 8x64-bit AXI write bursts.
+SL_HOT_NOINLINE_ALIGN void copyToDevice(uint8_t* dst,const uint8_t* src,size_t bytes){
+#if defined(__ARM_ARCH_7A__) && defined(__VFP_FP__) && !defined(__SOFTFP__)
+    if(bytes>=64){
+        const size_t lead=(8U-(reinterpret_cast<uintptr_t>(dst)&7U))&7U;
+        if(lead){memcpy(dst,src,lead);dst+=lead;src+=lead;bytes-=lead;}
+        if((reinterpret_cast<uintptr_t>(src)&3U)==0&&bytes>=64){
             size_t blocks=bytes>>6;
             bytes&=63U;
             const uint8_t* s=src;
@@ -325,7 +370,7 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
                     if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
                 }
                 if(w.staged){
-                    memcpy(device,row,size_t(w.width)*2);
+                    copyToDevice(device,row,size_t(w.width)*2);
                     if(w.measure){uint64_t now=monotonicNs();copyOutNs+=now-t;t=now;}
                 }
             }
