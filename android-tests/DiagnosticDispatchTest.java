@@ -59,11 +59,11 @@ public final class DiagnosticDispatchTest {
         SupportDiagnostics.event("armed","two");
         SupportDiagnostics.flushPending();
         String after=read(log);
-        check(after.contains("diagnostic_overflow")&&after.contains("next_ready")&&!after.contains("armed"),"batch boundary");
+        check(after.contains("diagnostic_overflow")&&after.contains("next_ready")&&!after.contains("\"detail\":\"two\""),"batch boundary");
         SupportDiagnostics.event("store_wait","pending");
         check(read(log).contains("store_wait"),"watchdog");
         SupportDiagnostics.event("failed","verification");
-        check(read(log).contains("armed")&&read(log).contains("verification"),"failure drain");
+        check(read(log).contains("\"detail\":\"two\"")&&read(log).contains("verification"),"failure drain");
         SupportDiagnostics.event("activity_pause","last");
         SupportDiagnostics.close();
         check(read(log).contains("activity_pause"),"exit drain");
