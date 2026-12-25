@@ -512,7 +512,7 @@ struct Work {
     bool wantGradedHist,wantSourceHist;
     bool measure;
     uint64_t copyInNs,gradeNs,copyOutNs,previewNs,workerNs;
-    uint64_t pairs,samePair,sameUv;
+    uint64_t pairs,sameUv;
     int gradedBins[128];
     int sourceBins[128];
     char error[160];
@@ -597,7 +597,7 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
             w.copyInNs=copyInNs;w.gradeNs=gradeNs;w.copyOutNs=copyOutNs;w.previewNs=previewNs;
             w.workerNs=t-workerStart;
             w.pairs=processedRows*uint64_t(w.width/2);
-            w.samePair=0;w.sameUv=sameUv;
+            w.sameUv=sameUv;
         }
     }catch(const std::exception& e){snprintf(w.error,sizeof(w.error),"%s",e.what());}
     catch(...){snprintf(w.error,sizeof(w.error),"UYVY worker failed");}return nullptr;
@@ -828,7 +828,7 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
     for(int i=0;i<workers;++i)
         tasks[i]=Work{&lut,data,width,height,&nextRow,stride,staged,activeTable,fastTable,ready.data(),fastSnap.data(),
                       preview,sourcePreview,previewCode.data(),region,histStep,wantGradedHist,wantSourceHist,
-                      measure,0,0,0,0,0,0,0,0,{0},{0},{0}};
+                      measure,0,0,0,0,0,0,0,{0},{0},{0}};
     for(int i=1;i<workers;++i){if(pthread_create(&threads[started],nullptr,run,&tasks[i])){
         for(int j=0;j<started;++j)pthread_join(threads[j],nullptr);throw std::runtime_error("UYVY worker creation failed");}++started;}
     run(&tasks[0]);for(int i=0;i<started;++i)pthread_join(threads[i],nullptr);
@@ -849,7 +849,7 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
             out.copyOutMaxMs=std::max(out.copyOutMaxMs,copyOut);out.copyOutSumMs+=copyOut;
             out.previewMaxMs=std::max(out.previewMaxMs,prev);out.previewSumMs+=prev;
             out.workerMaxMs=std::max(out.workerMaxMs,wrk);out.workerSumMs+=wrk;
-            out.pairs+=tasks[i].pairs;out.samePair+=tasks[i].samePair;out.sameUv+=tasks[i].sameUv;
+            out.pairs+=tasks[i].pairs;out.sameUv+=tasks[i].sameUv;
         }
         *profile=out;
     }

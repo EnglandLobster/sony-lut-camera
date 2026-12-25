@@ -86,10 +86,10 @@ struct UyvyProfile {
     double copyOutMaxMs,copyOutSumMs;
     double previewMaxMs,previewSumMs;
     double workerMaxMs,workerSumMs;
-    uint64_t pairs,samePair,sameUv;
+    uint64_t pairs,sameUv;
     UyvyProfile():copyInMaxMs(0),copyInSumMs(0),gradeMaxMs(0),gradeSumMs(0),
         copyOutMaxMs(0),copyOutSumMs(0),previewMaxMs(0),previewSumMs(0),
-        workerMaxMs(0),workerSumMs(0),pairs(0),samePair(0),sameUv(0){}
+        workerMaxMs(0),workerSumMs(0),pairs(0),sameUv(0){}
 };
 struct PreviewHistogram {
     int step;

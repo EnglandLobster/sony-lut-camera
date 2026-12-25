@@ -262,7 +262,6 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
     }
     lutStage(e,owner,LUT_UNMAPPED);
     double unmapTime=sl::milliseconds()-unmapStart;
-    const double samePairPct=profile.pairs?100.0*double(profile.samePair)/double(profile.pairs):0.0;
     const double sameUvPct=profile.pairs?100.0*double(profile.sameUv)/double(profile.pairs):0.0;
     std::ostringstream out;
     out<<"{\"mode\":\""<<(useFast?"fast_yuv64x64x128":"lossless")
@@ -290,8 +289,7 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
     out<<",\"worker_ms\":";appendFixed1(out,profile.workerMaxMs);
     out<<",\"worker_sum_ms\":";appendFixed1(out,profile.workerSumMs);
     out<<",\"pairs\":"<<profile.pairs
-        <<",\"same_pair\":"<<profile.samePair<<",\"same_pair_pct\":";appendFixed1(out,samePairPct);
-    out<<",\"same_uv\":"<<profile.sameUv<<",\"same_uv_pct\":";appendFixed1(out,sameUvPct);
+        <<",\"same_uv\":"<<profile.sameUv<<",\"same_uv_pct\":";appendFixed1(out,sameUvPct);
     out<<",\"cpu\":"<<cpuInfoJson()<<"}";
     return out.str();
 }
