@@ -1,3 +1,19 @@
+# v0.12.4-beta.2 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.2/SonyLutCamera-v0.12.4-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.2) · [安装教程](USER_GUIDE.md) · [English guide](USER_GUIDE_EN.md)
+
+版本代码 159。最新正式版为 v0.12.3。沿用原应用包名和签名。
+
+- **拍完更快能拍下一张**：套 LUT 更快，默认画质不变。A7R II（4200 万像素）实测，从按快门到能拍下一张平均由 7.1 秒降到 5.8 秒；不同机型快慢不同。
+- **极速调色**（可选，默认关）：套 LUT 更快，颜色细节略有损失。在 MENU → 应用设置里打开。
+- **极速抓拍**（可选，默认关）：不放显影动画和拍后回看，右上角圆点变绿就能拍下一张。和极速调色一起开，A7R II 实测按快门后平均约 5.3 秒取景回来。
+- **LUT 导入**：支持 DaVinci Resolve 导出的 `.cube` 里写明的输入范围（`LUT_3D_INPUT_RANGE`）。
+- 可直接覆盖 v0.12.3 和 v0.12.4-beta.1，保留已有 LUT 和照片。
+
+提速、极速调色和极速抓拍来自 latteye 的 PR #26。同一份应用代码的测试包（test3，代码 158）在机主的 A7R II 上实拍 11 张，全部正常保存。最终包通过主机测试和 API 10 模拟器测试，没有装到真机上。
+
+## 历史发行记录
+
 # v0.12.4-beta.1 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [安装教程](USER_GUIDE.md) · [English guide](USER_GUIDE_EN.md)
@@ -11,8 +27,6 @@
 - 可直接覆盖 v0.12.3，保留已有 LUT 和照片。
 
 功能来自 Tabularas 的 PR #21–#24。最终包通过主机测试和 API 10 模拟器测试，没有装到真机上。
-
-## 历史发行记录
 
 # v0.12.3 正式版
 

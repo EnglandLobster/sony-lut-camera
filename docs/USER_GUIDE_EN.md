@@ -2,12 +2,12 @@
 
 [简体中文](USER_GUIDE.md) | **English**
 
-**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3** and the beta **v0.12.4-beta.1**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
+**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3** and the beta **v0.12.4-beta.2**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
 
 > **[Download LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
 > The [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) also has the source archive, build info and SHA-256 checksums. Install the `.apk`; `Source code.zip` is source code, not an installer. To build it yourself, see [Build](BUILD.md).
 
-Beta [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk). +RAW adds an XMP for Lightroom / Camera Raw, start-up shows the current step, new users choose Chinese or English on the first start, and there is an English install guide.
+Beta [v0.12.4-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.2) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.2/SonyLutCamera-v0.12.4-beta.2.apk). LUT grading is faster and the next shot is ready sooner; new optional Fast grading and Quick capture (both Off by default); the input range written in LUTs exported from DaVinci Resolve is supported.
 
 **Overview: get the APK and the installer → set the camera to MTP → connect it to the computer → install the local APK → open LUT Camera on the camera.**
 
@@ -225,7 +225,7 @@ The left column of the LUT library holds the groups: All, Recent, ★ Favorites,
 - Right or the center button returns to the LUT list; choose a LUT with Up / Down and press the center button to shoot.
 - In the LUT list, Right opens this LUT's options (right column): Favorite / Unfavorite, and delete for LUTs you imported. Up / Down choose, the center button runs it, Left or MENU goes back to the list.
 - MENU holds the app settings: Language / 语言, Import LUTs, Gallery, Save Mode, Image Size & Quality, Base Look, Fast grading, Quick capture, Animations, Export Diagnostics, How to Use, Exit App. PLAY also opens the gallery directly.
-- **Fast grading**: **Off** by default, using exact bit-identical per-pixel lossless grading. In MENU → **App Settings** → **Fast grading**, pressing the center button switches it **On** to use an L2-resident 64×64×128 quantized direct lookup table with 2×2 Bayer dithering, significantly speeding up capture on small-cache bodies such as the A5100; only subtle pixel-level quantization on smooth gradients may be visible past 100% zoom, along with a fine dot pattern in flat areas. Neutral grays keep a neutral color, but their brightness can be off by a few levels. The choice is remembered and can be switched back to **Off** at any time.
+- **Fast grading**: **Off** by default, using exact bit-identical per-pixel lossless grading. In MENU → **App Settings** → **Fast grading**, pressing the center button switches it **On** to use a smaller color table: the LUT is applied faster with a slight loss of color detail. Neutral grays keep a neutral color, but their brightness can be off by a few levels, and a fine dot pattern can be seen in flat areas when zoomed in. The choice is remembered and can be switched back to **Off** at any time.
 - **Quick capture**: **Off** by default (standard developing animation and post-shot review). Switching it **On** in MENU → **App Settings** → **Quick capture** (for single-JPEG or +RAW save modes) skips developing animation, review sampling, and full-screen review to stay on the live viewfinder with a top-right status dot: **red** = capturing/grading, **yellow** = saving/rearming, **green** = live view is back, ready for the next shot (with the camera's Auto Review on, a half press ends the review early). Press PLAY any time to inspect saved photos in the gallery; the choice is remembered and can be switched back to **Off** at any time.
 - **Animations**: moving the selection, opening LUT options and changing pages use a short slide and fade (about 0.15 s), as do the ISO, white balance and shooting settings lists, the white balance shift grid and the Original / LUT photo switch in review. Animations never slow the buttons: repeated presses and the center button to start shooting do not wait for them, and a half or full shutter press ends them at once. If they feel slow or you do not like them, MENU → **App Settings** → **Animations** → center button switches them **Off** and every screen changes instantly; the choice is remembered for live view and the gallery too. When the camera cannot keep up, live view turns animations off for that session without changing the setting.
 - On touch-screen bodies (A5100, NEX-5R / 5T): tap a group to switch, tap again to return to the list; tap a LUT once to select it and again to start shooting; tap the photo or info card on the right to open the LUT's options.
@@ -269,6 +269,15 @@ If an error appears, note the text on screen, the app version, camera model, fir
 When [reporting a problem](https://github.com/EnglandLobster/sony-lut-camera/issues), do not attach Wi-Fi passwords, LUTs you have no permission to share, or private photos; text and a redacted log are a good start.
 
 ## What's new
+
+**v0.12.4-beta.2** (pre-release)
+
+- **Ready for the next shot sooner**: LUT grading is faster and the default image quality is unchanged. Measured on an A7R II (42 MP), the time from pressing the shutter to being able to take the next shot went from 7.1 s to 5.8 s on average. Speed varies by model.
+- **Fast grading** (optional, Off by default): faster LUT grading with a slight loss of color detail. Turn it on in MENU → App Settings.
+- **Quick capture** (optional, Off by default): skips the developing animation and the review after the shot; when the dot in the top right corner turns green, you can take the next shot. With Fast grading also on, live view came back about 5.3 s after pressing the shutter on average on an A7R II.
+- **LUT import**: the input range written in `.cube` files exported from DaVinci Resolve (`LUT_3D_INPUT_RANGE`) is supported.
+- **More accurate ready prompt**: if the camera is not back to live view after a half press, "Live view is coming back…" is shown until it is; the Quick capture dot also turns green only when live view is back. With +Original, Quick capture has no effect: the animation and review stay.
+- Installs over v0.12.3 and v0.12.4-beta.1, keeping your LUTs and photos.
 
 **v0.12.4-beta.1** (pre-release)
 
