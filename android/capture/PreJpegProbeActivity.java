@@ -208,6 +208,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private static boolean hasEnteredProbe;
     private final Handler ui=new Handler();
     private final PreJpegGate gate=new PreJpegGate();
+    /** Live view is really back, not only requested; see {@link LiveViewReturn}. */
+    private final LiveViewReturn liveView=new LiveViewReturn();
+    private boolean liveViewHint;
+    private final Runnable liveViewCheck=new Runnable(){public void run(){checkLiveView(false);}};
     private HandlerThread thread;private Handler work;
     private SurfaceHolder holder;private TextView status;
     private Object cameraEx,sequence,filter;private Camera camera;
@@ -1014,6 +1018,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     private void onPreviewStarted(){
         event("preview_started","state="+gate.state());
+        liveView.notice();ui.post(liveViewCheck);
         if(productUi())ui.post(new Runnable(){public void run(){if(!closed)loadingStep(CaptureOpenSteps.SEQUENCE);}});
         if(productUi()&&review!=null)ui.post(new Runnable(){public void run(){
             if(!closed)review.refreshVideoRect();
@@ -1350,6 +1355,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // automatic shutter lock after cancellation, retaining the filter.
             sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,false);
             if(!gate.cancelShutter())return;
+            liveView.canceled();
             endProcessing();reviewing=false;clearOriginalReview();
             review.setImageBitmap(null);review.setVisibility(View.INVISIBLE);
             if(active)review.showGraphicsOutput();
@@ -1357,11 +1363,13 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 productHud.detail=hint;productHud.showLiveHint(productHud.detail);productHud.update();}
             else{status.setText(I18n.t("拍摄已取消 · 可重新拍摄"));status.setVisibility(View.VISIBLE);}
             event("shutter_canceled","ready=true filter_preserved=true");
+            checkLiveView(false); // the refused press keeps its own hint
             maybeOpenGallery();
         }catch(Throwable e){failure("cancel_recovery",e);}
     }
     private void arm(String origin){
         if(gate.arm()){
+        liveView.armed();ui.removeCallbacks(liveViewCheck);liveViewHint=false;
         shutterNoticed=false;
         final long shot=gate.shot();processingProgress.begin(shot);pressAt=SystemClock.elapsedRealtime();timingOrigin=origin;journalAtPress=journalWriteMs();
         reviewHistogramLogged=false;shotFormatVerified=false;
@@ -1694,6 +1702,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.post(new Runnable(){public void run(){
             writingChanged();recordQueued(q,false);
             if(!active||destroyed){close();return;}
+            // The slow-save page of quick capture ends with the save it was about.
+            if(quickCaptureActive()&&gate.state()==PreJpegGate.State.READY)quickCaptureLive();
             if(stopAfterStore||exitAfterWrites)finishAfterWrites();
             maybeOpenGallery();
         }});
@@ -1710,6 +1720,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.post(new Runnable(){public void run(){
             writingChanged();recordQueued(q,false);
             if(!active||destroyed){close();return;}
+            // The slow-save page of quick capture ends with the save it was about.
+            if(quickCaptureActive()&&gate.state()==PreJpegGate.State.READY)quickCaptureLive();
             if(stopAfterStore||exitAfterWrites)finishAfterWrites();
             maybeOpenGallery();
         }});
@@ -1963,6 +1975,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         try{
             if(!gate.rearmed(shot))throw new IllegalStateException("capture state changed while unlocking");
             nextReadyAt=SystemClock.elapsedRealtime();
+            liveView.rearmed(nextReadyAt);
             if(quickCaptureActive()){
                 displayedAt=nextReadyAt;
                 event("next_ready","shutter_to_ready_ms="+(nextReadyAt-pressAt)+" displayed_ms="+(nextReadyAt-pressAt)
@@ -1970,7 +1983,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(productHud!=null){
                     status.setVisibility(View.GONE);
                     quickCaptureLive();
-                    productHud.setQuickCaptureStatus(QuickCaptureMode.STATUS_READY);
+                    productHud.setQuickCaptureStatus(QuickCaptureMode.STATUS_SAVING); // green once checkLiveView agrees
                 }
                 syncHistogram();
             }else{
@@ -1985,13 +1998,32 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             if(q!=null&&q.shot==shot){q.display=shownAt-pressAt;q.ready=nextReadyAt-pressAt;recordQueued(q,false);}
             if(productUi())recordPair();
             maybeOpenGallery();
+            checkLiveView(false);
         }catch(Throwable e){failure("unlock_next_shot",e);}
+    }
+    /** UI thread. Says that the next shot can be taken only once live view is
+     * really back; until then the quick capture dot stays yellow and a viewfinder
+     * opened by a half press says that live view is returning.
+     * @param pressed a shutter key asked for the viewfinder just now */
+    private void checkLiveView(boolean pressed){
+        ui.removeCallbacks(liveViewCheck);
+        if(closed||destroyed||!active||gate.state()!=PreJpegGate.State.READY)return;
+        long now=SystemClock.elapsedRealtime();
+        String source=liveView.settle(now);
+        if(source!=null)event("live_view_returned","source="+source+" since_ready_ms="+(now-nextReadyAt)+" from_press_ms="+(now-pressAt));
+        boolean waiting=liveView.waiting();
+        if(waiting)ui.postDelayed(liveViewCheck,liveView.fallbackIn(now));
+        if(productHud==null||gallery!=null||!productHud.mode.equals("live"))return;
+        if(quickCaptureActive())productHud.setQuickCaptureStatus(waiting?QuickCaptureMode.STATUS_SAVING:QuickCaptureMode.STATUS_READY);
+        else if(waiting&&pressed){liveViewHint=true;productHud.showPersistentLiveHint(I18n.t("正在恢复取景…"));}
+        else if(!waiting&&liveViewHint){liveViewHint=false;productHud.hideLiveHint();}
     }
     private void showViewfinder(){
         if(!reviewing||gate.state()!=PreJpegGate.State.READY)return;
         reviewing=false;review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);
         ui.removeCallbacks(hideReviewStatus);status.setVisibility(View.VISIBLE);status.setText(I18n.t("按快门拍照")+" · "+captureQualityDisplay());
         clearOriginalReview();if(productHud!=null){status.setVisibility(View.GONE);productLive();}
+        checkLiveView(true);
         event("viewfinder_revealed","since_ready_ms="+(SystemClock.elapsedRealtime()-nextReadyAt));
     }
     /** See {@link QuickCaptureMode#restoresLive}. */
@@ -2005,7 +2037,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // A confirmation from the previous shot never carries into a new view.
         if(entering){focusFeedback.clear();productHud.focusState=PhotoHud.FOCUS_NONE;productHud.focusFrames=new java.util.ArrayList<int[]>();}
         productHud.setVisibility(View.VISIBLE);productHud.mode="live";
-        productHud.quickCaptureStatus=QuickCaptureMode.statusFor(quickCaptureActive(),null,gate.busy(),gate.state()==PreJpegGate.State.REARMING);
+        productHud.quickCaptureStatus=QuickCaptureMode.statusFor(quickCaptureActive(),null,gate.busy(),gate.state()==PreJpegGate.State.REARMING||liveView.waiting());
         productHud.qualityLabel=captureQualityDisplay();
         productHud.liveExposure=controls==null?I18n.t("自动曝光"):controls.modeName();
         fillControls();
@@ -2467,6 +2499,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     /** Locks the shutter while history is over the running viewfinder. */
     private void openGallery(){
         suspendHistogram();
+        liveView.reset();ui.removeCallbacks(liveViewCheck);liveViewHint=false;
         // The lever belongs to the photo from here on; a lens still moving
         // would never see its 645 release because the browser takes it.
         stopZoomNow(SystemClock.uptimeMillis());
@@ -2774,7 +2807,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             return;
         }
         if(productUi()){recordPair();recordQueued(queued,true);}
-        closed=true;closeAwaitingShutter=false;cachedShotParameters=null;ui.removeCallbacks(shutterStopTimeout);ui.removeCallbacks(storeWatchdog);
+        closed=true;closeAwaitingShutter=false;cachedShotParameters=null;liveView.reset();ui.removeCallbacks(liveViewCheck);ui.removeCallbacks(shutterStopTimeout);ui.removeCallbacks(storeWatchdog);
         if(storeObserverThread!=null)storeObserverThread.quit();
         if(recoveryDetached&&review!=null)review.stopDisplayTracking();
         ui.removeCallbacks(retrySurface);surfaceWaitStarted=-1;
@@ -3177,8 +3210,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(shutter){
             if(e.getAction()==KeyEvent.ACTION_UP)return super.dispatchKeyEvent(e);
             if(gate.state()!=PreJpegGate.State.READY)return true;
+            // Any shutter key ends the camera's own picture review.
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)liveView.halfPressed(SystemClock.elapsedRealtime());
             if(continuous)showViewfinder();
             if(productHud!=null)productHud.hideLiveHint();
+            checkLiveView(true);
             if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0&&(scan==518||key==518||key==KeyEvent.KEYCODE_CAMERA))arm("physical_full_press");
         }
         return super.dispatchKeyEvent(e);

@@ -93,7 +93,9 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 仅成片／＋RAW 的连续拍摄在 `storeImage` 返回后由 `releaseQueued` 停预览、放上回看图并立即 `rearm()`，不等回看图首帧。`PreviewStart` 与 `first_frame` 先后均可。`＋原片` 与诊断核验仍在展示之后才恢复取景。
 
-**极速抓拍**（可选，`QuickCaptureMode`，Intent extra `quick_capture`）只用于仅成片／＋RAW 的连续拍摄：不分配回看位图，不生成显影缩略图和直方图，`PhotoHud` 留在 `live`，右上角圆点提示状态。保存确认与 `stopPreview → prepareFilter → startPreview` 的顺序不变。慢速保存的提示页在下一张开始或就绪时由 `quickCaptureLive()` 撤下。
+`next_ready` 只表示快门锁已解开。**取景是否真的回来由 `LiveViewReturn` 判断**：每次曝光正好对应两次 `PreviewStart`，一次由应用的 `rearm()` 请求，一次由相机自己发出。相机菜单的“自动检视”关着时，相机那次在快门后 0.5 秒内到；开着时，要等菜单设定的检视时间走完（交出成片后约 1.85 秒，设 10 秒则约 9.9 秒），或用户半按快门。第二次通知到达前，极速抓拍的圆点保持黄色，标准流程里半按打开的取景页显示“正在恢复取景…”。快门不受影响。没有第二次通知的机身有时限：半按后 1.5 秒，否则 11 秒；出现过一次超时，本次会话不再等。应用不读写自动检视设置。
+
+**极速抓拍**（可选，`QuickCaptureMode`，Intent extra `quick_capture`）只用于仅成片／＋RAW 的连续拍摄：不分配回看位图，不生成显影缩略图和直方图，`PhotoHud` 留在 `live`，右上角圆点提示状态。保存确认与 `stopPreview → prepareFilter → startPreview` 的顺序不变。慢速保存的提示页在保存确认、下一张开始或就绪时由 `quickCaptureLive()` 撤下。
 
 ## 通用诊断边界
 
