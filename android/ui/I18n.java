@@ -310,7 +310,7 @@ final class I18n {
         "文件夹 %s","Folder %s",
         "怎么改","How",
         "文件夹","Folder",
-        "找到了 LUT，但名字相机打不开","LUTs found, but not their names",
+        "找到了 LUT，但名字相机打不开","LUTs found, but the names need fixing",
         "LUT 本身没有问题，改个名字就能导入","The LUTs are fine. Rename them and they import",
         "改个名字就能导入","Rename to import",
         "相机只能打开很短的大写文件名，LUT 内容不用改","The camera only opens short uppercase names. Contents stay as they are",
