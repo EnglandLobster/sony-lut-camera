@@ -389,9 +389,22 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native
             :sl::UyvyRegion{0,0,int(layout.width),int(layout.height)};
         ReviewBitmap review(e,bitmap);
         const sl::PreviewTarget& target=review.target;
+        const long cpus=sysconf(_SC_NPROCESSORS_ONLN);
+        const int workers=std::min(4,std::max(1,cpus>0?int(cpus):1));
         sl::preview_uyvy(static_cast<const uint8_t*>(map.data)+layout.first+visible.offset(layout.stride),
-            visible.width,visible.height,layout.stride,target.rgba,target.width,target.height,target.stride);
+            visible.width,visible.height,layout.stride,target.rgba,target.width,target.height,target.stride,workers);
         review.histogram(step,bins);
+    }catch(const std::exception& x){fail(e,x.what());}
+}
+extern "C" JNIEXPORT void JNICALL Java_io_github_englandlobster_lutcamera_Native_negativeThumbnail(
+        JNIEnv* e,jclass,jobject positive,jobject negative){
+    try {
+        if(!positive||!negative)throw std::runtime_error("missing thumbnail bitmap");
+        ReviewBitmap src(e,positive),dst(e,negative);
+        if(src.target.width!=dst.target.width||src.target.height!=dst.target.height)
+            throw std::runtime_error("thumbnail bitmap dimensions differ");
+        sl::negative_thumbnail_rgba(src.target.rgba,src.target.stride,dst.target.rgba,dst.target.stride,
+            src.target.width,src.target.height);
     }catch(const std::exception& x){fail(e,x.what());}
 }
 extern "C" JNIEXPORT jlong JNICALL Java_io_github_englandlobster_lutcamera_Native_saveSonyStream(JNIEnv* e,jclass,jobject stream,jstring path){
