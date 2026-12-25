@@ -20,6 +20,7 @@ final class SupportDiagnostics {
     private static Handler flusher; // guarded by batch
     private static boolean flushScheduled;
     private static final Runnable FLUSH=new Runnable(){public void run(){flushPending();}};
+    private static final Runnable CHECKPOINT=new Runnable(){public void run(){checkpoint();}};
     static synchronized void initialize(Context context){
         if(session!=null)return;session=UUID.randomUUID().toString();role="UI";
         try{FileInputStream in=new FileInputStream("/proc/self/cmdline");byte[] b=new byte[256];int n;
@@ -77,6 +78,7 @@ final class SupportDiagnostics {
             }else synchronized(batch){
                 if(flusher==null)return;
                 boolean finished=batch.add(event,line(event,detail));
+                if(DiagnosticStore.checkpoint(event)){flusher.removeCallbacks(CHECKPOINT);flusher.post(CHECKPOINT);}
                 if(finished||(batch.idle()&&!flushScheduled)){
                     if(finished)flusher.removeCallbacks(FLUSH);
                     flushScheduled=flusher.postDelayed(FLUSH,finished?0:FLUSH_DELAY_MS);
@@ -160,6 +162,11 @@ final class SupportDiagnostics {
         }catch(Exception e){sdError=e.toString();return false;}
     }
     static void restoreSd(){try{restoreSd(true);}catch(Throwable ignored){/* logging must not fail the caller */}}
+    /** Diagnostics thread: the shot so far, synced to the card. */
+    static synchronized void checkpoint(){
+        String[] lines=batch.take(true);
+        for(int i=0;i<lines.length;i++)append(lines[i],i==lines.length-1);
+    }
     static synchronized void flushPending(){
         synchronized(batch){
             if(flusher==null)return;

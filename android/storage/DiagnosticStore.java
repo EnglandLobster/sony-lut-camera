@@ -20,6 +20,13 @@ final class DiagnosticStore implements Closeable {
         "capture_interrupted","store_wait","recovery_snapshot_failed","system_suspend"));
     /** Events written to the card immediately instead of after the 1 s batch. */
     static boolean durable(String event){return DURABLE.contains(event);}
+    /** Written during the shot, by the diagnostics thread: the capture thread
+     * does not wait for the card. A native crash or hang in the LUT, the store
+     * or stopPreview runs no Java handler, so whatever is still in memory then
+     * is lost, and a shot's events otherwise stay in memory until next_ready. */
+    private static final java.util.Set<String> CHECKPOINTS=new java.util.HashSet<String>(java.util.Arrays.asList(
+        "lut_begin","store_begin","store_accepted"));
+    static boolean checkpoint(String event){return CHECKPOINTS.contains(event);}
     private final File directory;
     private final String role,header;
     private final int count,limit;

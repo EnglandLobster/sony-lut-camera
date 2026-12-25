@@ -114,6 +114,10 @@ public final class DiagnosticStoreTest {
             if(!DiagnosticStore.durable(event))throw new AssertionError("durable capture milestone: "+event);
         for(String event:new String[]{"lut_begin","store_begin","prescale_done","lut_native_stage","lut_done","store_accepted","preview_stop_begin","preview_stop_done","ui_motion","develop_done","af_done","histogram_closed","store_quiesce_begin","store_quiesced"})
             if(DiagnosticStore.durable(event))throw new AssertionError("batched event: "+event);
+        for(String event:new String[]{"lut_begin","store_begin","store_accepted"})
+            if(!DiagnosticStore.checkpoint(event))throw new AssertionError("written during the shot: "+event);
+        for(String event:new String[]{"armed","af_done","lut_done","next_ready"})
+            if(DiagnosticStore.checkpoint(event))throw new AssertionError("waits for the batch: "+event);
         File root=Files.createTempDirectory("diagnostic-store").toFile(),local=new File(root,"internal"),sd=new File(root,"sd"),dest=new File(root,"exports");
         DiagnosticStore first=new DiagnosticStore(local,"CAP","first-session");first.append("camera_open_begin",true);first.close();
         DiagnosticStore second=new DiagnosticStore(local,"CAP","second-session");second.append("retry",false);

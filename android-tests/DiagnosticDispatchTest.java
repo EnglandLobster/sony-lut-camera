@@ -39,6 +39,11 @@ public final class DiagnosticDispatchTest {
         String before=read(log);
         check(before.contains("camera_open_begin"),"durable open checkpoint");
         check(!before.contains("armed")&&!before.contains("lut_begin")&&!before.contains("mapped")&&!before.contains("store_begin")&&!before.contains("store_accepted"),"normal capture hot path stays batched");
+        // What the diagnostics thread runs next: the shot so far is on the card
+        // before the native LUT or store can take the process down.
+        SupportDiagnostics.checkpoint();
+        before=read(log);
+        check(before.contains("armed")&&before.contains("lut_begin")&&before.contains("mapped")&&before.contains("store_begin")&&before.contains("store_accepted"),"checkpoint inside the shot");
         Thread producer=new Thread(new Runnable(){public void run(){
             for(int i=0;i<210;i++)SupportDiagnostics.event("af_done","index="+i);
             SupportDiagnostics.event("preview_stop_begin","queued");
