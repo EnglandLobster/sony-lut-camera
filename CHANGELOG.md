@@ -1,3 +1,7 @@
+# v0.12.4-beta.5
+
+- **固定核心 LUT 热函数 64 字节对齐并优化无损 UYVY 缓存与回看采样。** 为 `Lut::apply`、`cachedRow`、`previewRow`、`apply_uyvy` 增加 64 字节对齐属性与条件 `-falign-functions=64`；`YuvLutTable` 改用 2×2 `(U,V)` 瓦片页局部性映射，移除热循环内冗余 `pld` 并用单周期 ARMv7 `usat` 完成色度饱和；`previewRow` 改用 32 位整字读写，保持 100% 逐字节无损一致。
+
 # v0.12.4-beta.4
 
 - **原生 LUT 调色期间暂停显影预览逐帧重绘。** `lut_begin` 到 `lut_done` 期间暂停 `DevelopingPreview` 动画与 `processingTick` 计时刷新，保留当前静态画面并在调色结束后恢复，减少与 native LUT 工作线程的 CPU 抢占。

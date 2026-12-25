@@ -1,6 +1,7 @@
 #include "uyvy.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -11,7 +12,8 @@ static std::vector<uint8_t> scene(const std::vector<unsigned>& pages,size_t keys
     for(int y=0;y<height;y++)for(int x=0;x<width;x+=2){
         unsigned uv=pages[(x/2+y)%pages.size()]*keys+1;
         uint8_t* p=image.data()+size_t(y)*stride+x*2;
-        p[0]=uv>>8;p[2]=uv;p[1]=uint8_t(x+y);p[3]=uint8_t(x*3+y*5);
+        p[0]=uint8_t(sl::YuvLutTable::keyU(uv));p[2]=uint8_t(sl::YuvLutTable::keyV(uv));
+        p[1]=uint8_t(x+y);p[3]=uint8_t(x*3+y*5);
     }
     return image;
 }
@@ -19,7 +21,8 @@ static std::vector<uint8_t> scene(const std::vector<unsigned>& pages,size_t keys
 int main(int argc,char** argv){try{
     if(argc!=3)throw std::runtime_error("usage: cache-tests IDENTITY.cube COLOR.cube");
     const int width=64,height=32;const size_t stride=width*2+17;
-    sl::YuvLutTable geometry;const size_t page=geometry.pageBytes(),keys=page/2048;
+    sl::YuvLutTable geometry;const size_t page=geometry.pageBytes(),keys=geometry.keysPerPage();
+    require(keys==page/2048,"keys per page mismatch for 8-byte bit-exact entries");
     for(int file=1;file<argc;file++){
         sl::Lut lut;lut.load(argv[file]);sl::YuvLutTable cache(page*4);cache.init();
         for(unsigned i=0;i<4;i++)require(cache.ensure(lut,i*keys+1,255),"could not fill fixture cache");
@@ -35,7 +38,7 @@ int main(int argc,char** argv){try{
         require(cache.residentBytes()==page*4,"admission exceeded or lost budget");
         auto expected=pixels;sl::apply_uyvy(lut,expected.data(),width,height,stride,1);
         sl::apply_uyvy(lut,pixels.data(),width,height,stride,4,true,&cache);
-        require(pixels==expected,"partial eviction changed output or guards");
+        require(pixels==expected,"partial eviction changed pixels or guards");
         size_t entries=cache.populatedEntries();
         cache.prepare(lut,saved.data(),width,height,stride,4);
         require(cache.evictedPages()==0&&cache.populatedEntries()==entries,"same scene at full capacity lost warm entries");
@@ -45,11 +48,12 @@ int main(int argc,char** argv){try{
         for(int shot=0;shot<8;shot++){
             unsigned start=shot%2?16:32;
             auto source=scene({start,start+1,start+2,start+3},keys,width,height,stride);
-            auto reference=source;sl::apply_uyvy(lut,reference.data(),width,height,stride,1);
+            auto reference=source;
+            sl::apply_uyvy(lut,reference.data(),width,height,stride,1);
             cache.prepare(lut,source.data(),width,height,stride,4);
             require(cache.evictedPages()==4,"changed scene did not replace obsolete pages");
             sl::apply_uyvy(lut,source.data(),width,height,stride,shot%2?1:4,true,&cache);
-            require(source==reference,"scene change changed exact pixels or padding");
+            require(source==reference,"scene change changed pixels or padding");
             require(cache.residentBytes()==page*4,"scene change exceeded memory budget");
         }
 
@@ -65,8 +69,8 @@ int main(int argc,char** argv){try{
         sl::YuvLutTable none(0);auto noCache=saved;
         none.prepare(lut,noCache.data(),width,height,stride,4);
         sl::apply_uyvy(lut,noCache.data(),width,height,stride,4,true,&none);
-        require(noCache==expected&&none.residentBytes()==0,"zero-budget fallback failed");
-        printf("PASS %s: hot retention, selective eviction, reserved admission, 8 scene changes, exact pixels, bounds, zero budget; page_bytes=%zu\n",argv[file],page);
+        require(noCache==expected&&none.residentBytes()==0,"zero-budget fallback differed from reference");
+        printf("PASS %s: hot retention, selective eviction, reserved admission, 8 scene changes, bit-exact tiled cache, bounds, zero budget; page_bytes=%zu\n",argv[file],page);
     }
     return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}

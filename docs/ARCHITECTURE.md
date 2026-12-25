@@ -79,6 +79,14 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 具名通知的整数参数仅作 `receiptId` 记录，不按是否为 0 过滤；实际成功拍摄会返回 1、2 等非零值。Activity 回调体必须纳入回归，不能只直接测试完成状态机。产品路径允许拍摄前不存在 DCIM，由 Sony 保存创建原生照片目录，应用不自行建立或修复索引。
 
+## 原生调色引擎
+
+`libsonylut.so`（`native/`，C++11，ARMv7-A 编译 `-marm`、不启用 NEON）直接在 Sony `DeviceMemory` 上对 8 位全范围 UYVY 显影图像执行 LUT 调色并同步采样回看位图：
+
+- **热函数对齐**：`SL_HOT_ALIGN` / `SL_HOT_NOINLINE_ALIGN`（64 字节对齐）与构建期条件 `-falign-functions=64` 固定 `Lut::apply`、`cachedRow`、`previewRow`、`apply_uyvy` 等热函数入口，避免无关链接布局变化引入 I-cache / 分支目标对齐抖动。
+- **无损缓存路径（`YuvLutTable`）**：每项 8 字节（`Y8 | Cb24 | Cr24`），保留与逐像素参考实现逐字节一致的无损输出；色度键按 2×2 `(U,V)` 瓦片映射（`YuvLutTable::key` / `keyU` / `keyV`）提升相邻色度的 4 KiB 页局部性；`cachedRow` 移除逐对 `pld` 预取，使用同 UV 快路径与 ARMv7 单周期 `usat`（`satShift17`）完成色度均值与饱和。
+- **融合回看采样（`previewRow`）**：预计算源像素偏移编码（`previewCode`），每像素 1 次 32 位 UYVY 载入 + 1 次 32 位 RGBA 写入，输出与逐字节版逐字节一致。
+
 ## 通用诊断边界
 
 `LutApplication` 在每个进程启动时安装 `SupportDiagnostics`；它只采集应用事件与有限设备属性，不打开相机。纯 Java 的 `DiagnosticStore` 负责容量限制、轮转、导出与 ZIP 校验，`DiagnosticText` 负责字段限长与路径脱敏。库页面负责用户导出入口，拍摄流程通过已有 `event()` 接入，照片数据与诊断存储分离。SD 失效保留机身副本，采集错误不改变拍摄结果。

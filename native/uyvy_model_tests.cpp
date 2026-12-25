@@ -27,18 +27,18 @@ int main(int argc,char** argv){try{
     cache.prepare(lut,image.data()+guard,width,height,stride,workers);
     sl::apply_uyvy(lut,image.data()+guard,width,height,stride,workers,true,&cache);
     double processing=sl::milliseconds()-begin;
-    // Check every pixel against the exact uncached implementation, retaining
-    // only one reference row rather than a second full-resolution image.
+    // Check every pixel against the exact uncached reference, retaining only
+    // one reference row rather than a second full-resolution image.
     for(int y=0;y<height;y++){
         row(reference.data(),width,y);
         sl::apply_uyvy(lut,reference.data(),width,1,reference.size(),1);
         const uint8_t* actual=image.data()+guard+stride*y;
-        if(std::memcmp(actual,reference.data(),reference.size()))throw std::runtime_error("exact pixel mismatch");
+        if(std::memcmp(actual,reference.data(),reference.size()))throw std::runtime_error("cached pixel mismatch");
         for(size_t x=reference.size();x<stride;x++)if(actual[x]!=0xa7)throw std::runtime_error("row padding overwritten");
     }
     for(size_t i=0;i<guard;i++)if(image[i]!=0xa7||image[image.size()-1-i]!=0xa7)throw std::runtime_error("guard overwritten");
     if(cache.residentBytes()>size_t(budget)*1024*1024)throw std::runtime_error("cache budget exceeded");
-    std::printf("{\"width\":%d,\"height\":%d,\"workers\":%d,\"cache_budget_mib\":%d,\"cache_resident_bytes\":%zu,\"image_bytes\":%zu,\"host_processing_ms\":%.2f,\"exact_pixels\":true,\"guards\":true}\n",
+    std::printf("{\"width\":%d,\"height\":%d,\"workers\":%d,\"cache_budget_mib\":%d,\"cache_resident_bytes\":%zu,\"image_bytes\":%zu,\"host_processing_ms\":%.2f,\"exact\":true,\"guards\":true}\n",
         width,height,workers,budget,cache.residentBytes(),image.size(),processing);
     return 0;
 }catch(const std::exception& error){std::fprintf(stderr,"FAIL %s\n",error.what());return 1;}}
