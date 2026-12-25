@@ -18,6 +18,7 @@ struct FloatLut {
             if(key=="LUT_3D_SIZE") s>>n;
             else if(key=="DOMAIN_MIN") s>>lo[0]>>lo[1]>>lo[2];
             else if(key=="DOMAIN_MAX") s>>hi[0]>>hi[1]>>hi[2];
+            else if(key=="LUT_3D_INPUT_RANGE") {s>>lo[0]>>hi[0];lo[1]=lo[2]=lo[0];hi[1]=hi[2]=hi[0];}
             else {double r,g,b;std::istringstream t(line);if(t>>r>>g>>b) {v.push_back(r);v.push_back(g);v.push_back(b);}}
         }
         require(n>1 && v.size()==size_t(n)*n*n*3,"reference cube invalid");
