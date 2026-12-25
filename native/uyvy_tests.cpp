@@ -51,7 +51,12 @@ int main(){try{
         require(!incremental.ensure(lut,pageKeys,1)&&incremental.snapshot()[pageKeys]==0,"denied page published uninitialized range");
         sl::apply_uyvy(lut,one.data(),width,height,stride,1);sl::apply_uyvy(lut,four.data(),width,height,stride,4);
         sl::apply_uyvy(lut,direct.data(),width,height,stride,4,false);require(direct==four,"staged and direct results differ");
-        sl::YuvLutTable table;table.build(lut,4);auto cached=original;sl::apply_uyvy(lut,cached.data(),width,height,stride,4,true,&table);require(cached==four,"precomputed YUV lookup changed pixels");
+        sl::YuvLutTable table;table.build(lut,4);auto cached=original;
+        sl::UyvyProfile profile;
+        sl::apply_uyvy(lut,cached.data(),width,height,stride,4,true,&table,nullptr,nullptr,nullptr,&profile);
+        require(cached==four,"precomputed lossless YUV lookup is not bit-exact");
+        require(profile.pairs==uint64_t(width/2)*height,"profile pair count mismatch");
+        require(profile.copyInMaxMs>=0&&profile.gradeMaxMs>=0&&profile.copyOutMaxMs>=0&&profile.workerMaxMs>=0,"negative profile timing");
         // Word loads must also work without staging, with an unaligned base
         // and odd row stride. Include untouched prefix, padding and tail bytes.
         std::vector<uint8_t> unaligned(size_t(stride+1)*height+65,0xa7);
@@ -65,14 +70,19 @@ int main(){try{
         // Reuse the exact production cache across shots; preparation must keep
         // valid entries under budget and every photo must match uncached output.
         sl::YuvLutTable session;auto scene=original;
-        for(int y=0;y<height;y++)for(int x=0;x<width;x+=2){scene[y*stride+x*2]=uint8_t(120+y%8);scene[y*stride+x*2+2]=uint8_t(125+x%8);}
+        for(int y=0;y<height;y++)for(int x=0;x<width;x+=2){
+            scene[y*stride+x*2]=uint8_t(120+y%8);scene[y*stride+x*2+2]=uint8_t(125+(x/8)%8);
+            if((x/2)%4==1){scene[y*stride+x*2+1]=scene[y*stride+(x-2)*2+1];scene[y*stride+x*2+3]=scene[y*stride+(x-2)*2+3];}
+        }
         auto reference=scene;sl::apply_uyvy(lut,reference.data(),width,height,stride,1);
         size_t entries=0;
         for(int shot=0;shot<5;shot++){
             session.prepare(lut,scene.data(),width,height,stride,4);
             if(shot)require(session.populatedEntries()==entries,"warm session discarded valid cache");
-            auto result=scene;sl::apply_uyvy(lut,result.data(),width,height,stride,4,true,&session);
-            require(result==reference,"cross-photo cache reuse changed output or guards");
+            auto result=scene;sl::UyvyProfile shotProfile;
+            sl::apply_uyvy(lut,result.data(),width,height,stride,4,true,&session,nullptr,nullptr,nullptr,&shotProfile);
+            require(result==reference,"cross-photo lossless cache reuse changed pixels or guards");
+            require(shotProfile.sameUv>0,"same-UV fast path did not trigger on coherent scene");
             if(shot)require(session.populatedEntries()==entries,"same scene rebuilt cached colors");
             entries=session.populatedEntries();require(entries>0,"cache remained empty");
         }

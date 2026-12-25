@@ -4,13 +4,16 @@
 #include <android/bitmap.h>
 #include <android/log.h>
 #include <dlfcn.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
 #include <cstdio>
 #include <fcntl.h>
+#include <pthread.h>
 #include <unistd.h>
 #include <cerrno>
 #include <memory>
@@ -152,6 +155,68 @@ private:
     ReviewBitmap& operator=(const ReviewBitmap&);
 };
 
+std::string sanitizeJson(const std::string& raw,size_t limit){
+    std::string out;out.reserve(std::min(raw.size(),limit));
+    bool space=true;
+    for(size_t i=0;i<raw.size()&&out.size()<limit;i++){
+        unsigned char c=static_cast<unsigned char>(raw[i]);
+        if(c<0x20||c>=0x7f||c=='"'||c=='\\')c=' ';
+        if(c==' '){if(!space){out.push_back(' ');space=true;}}
+        else{out.push_back(char(c));space=false;}
+    }
+    if(!out.empty()&&out.back()==' ')out.pop_back();
+    return out;
+}
+pthread_once_t cpuInfoOnce=PTHREAD_ONCE_INIT;
+std::string* cachedCpuInfoJson=nullptr;
+void initCpuInfo(){
+    int cores=0;
+    std::string features,hw,cpu,part,arch;
+    FILE* f=fopen("/proc/cpuinfo","rb");
+    if(f){
+        char line[512];
+        while(fgets(line,sizeof(line),f)){
+            char* colon=strchr(line,':');
+            if(!colon)continue;
+            std::string key(line,colon);
+            while(!key.empty()&&(key.back()==' '||key.back()=='\t'))key.pop_back();
+            const char* valStart=colon+1;
+            while(*valStart==' '||*valStart=='\t')valStart++;
+            std::string val=sanitizeJson(valStart,160);
+            if(key=="processor")cores++;
+            else if(features.empty()&&(key=="Features"||key=="flags"))features=sanitizeJson(val,128);
+            else if(hw.empty()&&key=="Hardware")hw=sanitizeJson(val,64);
+            else if(cpu.empty()&&(key=="Processor"||key=="model name"))cpu=sanitizeJson(val,64);
+            else if(part.empty()&&key=="CPU part")part=sanitizeJson(val,16);
+            else if(arch.empty()&&key=="CPU architecture")arch=sanitizeJson(val,16);
+        }
+        fclose(f);
+    }
+    if(cores<=0){
+        long n=sysconf(_SC_NPROCESSORS_ONLN);
+        cores=n>0?int(n):1;
+    }
+    if(!part.empty()){
+        if(!cpu.empty())cpu+=" ";
+        cpu+="part="+part;
+    }
+    if(!arch.empty()){
+        if(!cpu.empty())cpu+=" ";
+        cpu+="arch="+arch;
+    }
+    cpu=sanitizeJson(cpu,80);
+    std::ostringstream js;
+    js<<"{\"cores\":"<<cores<<",\"features\":\""<<features<<"\",\"hw\":\""<<hw<<"\",\"cpu\":\""<<cpu<<"\"}";
+    cachedCpuInfoJson=new std::string(js.str());
+}
+const std::string& cpuInfoJson(){
+    pthread_once(&cpuInfoOnce,initCpuInfo);
+    return *cachedCpuInfoJson;
+}
+void appendFixed1(std::ostringstream& out,double value){
+    char buf[32];snprintf(buf,sizeof(buf),"%.1f",value);out<<buf;
+}
+
 std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTable* table,int workers,
         const sl::PreviewTarget* preview=nullptr,const sl::PreviewTarget* source=nullptr,
         int cropWidth=0,int cropHeight=0,const std::string& expected=std::string(),jclass owner=nullptr){
@@ -159,6 +224,7 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
     void* m=memory(e,image);
     unsigned w,h;
     double elapsed,prepare=0,properties=0,mapTime=0,unmapStart=0;
+    sl::UyvyProfile profile;
     size_t entriesBefore=table?table->populatedEntries():0,entriesPrepared=0;
     // Check the descriptor before mapping: the buffer written below is the
     // one validated after develop or pre-scale, with the same layout bounds.
@@ -178,14 +244,41 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
         properties=sl::milliseconds()-callStart-mapTime;
         double start=sl::milliseconds();if(table)table->prepare(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers);prepare=sl::milliseconds()-start;
         entriesPrepared=table?table->populatedEntries():0;
-        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview,source,&visible);elapsed=sl::milliseconds()-start;
+        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,table,preview,source,&visible,&profile);elapsed=sl::milliseconds()-start;
         std::ostringstream graded;graded<<"lut_ms="<<int(elapsed)<<" workers="<<workers;
         lutStage(e,owner,LUT_GRADED,graded.str());
         unmapStart=sl::milliseconds();
     }
     lutStage(e,owner,LUT_UNMAPPED);
     double unmapTime=sl::milliseconds()-unmapStart;
-    std::ostringstream out;out<<"{\"lut_size\":"<<lut.size()<<",\"lut_ms\":"<<elapsed<<",\"properties_ms\":"<<properties<<",\"map_ms\":"<<mapTime<<",\"unmap_ms\":"<<unmapTime<<",\"table_prepare_ms\":"<<prepare<<",\"table_resident_bytes\":"<<(table?table->residentBytes():0)<<",\"cache_page_bytes\":"<<(table?table->pageBytes():0)<<",\"cache_evicted_pages\":"<<(table?table->evictedPages():0)<<",\"cache_sampled_pairs\":"<<(table?table->sampledPairs():0)<<",\"table_entries_before\":"<<entriesBefore<<",\"table_entries_reused\":"<<entriesPrepared<<",\"table_entries\":"<<(table?table->populatedEntries():0)<<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h<<"}";return out.str();
+    const double samePairPct=profile.pairs?100.0*double(profile.samePair)/double(profile.pairs):0.0;
+    const double sameUvPct=profile.pairs?100.0*double(profile.sameUv)/double(profile.pairs):0.0;
+    std::ostringstream out;
+    out<<"{\"lut_size\":"<<lut.size()<<",\"lut_ms\":"<<elapsed<<",\"properties_ms\":"<<properties
+        <<",\"map_ms\":"<<mapTime<<",\"unmap_ms\":"<<unmapTime<<",\"table_prepare_ms\":"<<prepare
+        <<",\"table_resident_bytes\":"<<(table?table->residentBytes():0)
+        <<",\"cache_page_bytes\":"<<(table?table->pageBytes():0)
+        <<",\"cache_evicted_pages\":"<<(table?table->evictedPages():0)
+        <<",\"cache_sampled_pairs\":"<<(table?table->sampledPairs():0)
+        <<",\"table_entries_before\":"<<entriesBefore
+        <<",\"table_entries_reused\":"<<entriesPrepared
+        <<",\"table_entries\":"<<(table?table->populatedEntries():0)
+        <<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h
+        <<",\"copy_in_ms\":";appendFixed1(out,profile.copyInMaxMs);
+    out<<",\"copy_in_sum_ms\":";appendFixed1(out,profile.copyInSumMs);
+    out<<",\"grade_ms\":";appendFixed1(out,profile.gradeMaxMs);
+    out<<",\"grade_sum_ms\":";appendFixed1(out,profile.gradeSumMs);
+    out<<",\"copy_out_ms\":";appendFixed1(out,profile.copyOutMaxMs);
+    out<<",\"copy_out_sum_ms\":";appendFixed1(out,profile.copyOutSumMs);
+    out<<",\"preview_ms\":";appendFixed1(out,profile.previewMaxMs);
+    out<<",\"preview_sum_ms\":";appendFixed1(out,profile.previewSumMs);
+    out<<",\"worker_ms\":";appendFixed1(out,profile.workerMaxMs);
+    out<<",\"worker_sum_ms\":";appendFixed1(out,profile.workerSumMs);
+    out<<",\"pairs\":"<<profile.pairs
+        <<",\"same_pair\":"<<profile.samePair<<",\"same_pair_pct\":";appendFixed1(out,samePairPct);
+    out<<",\"same_uv\":"<<profile.sameUv<<",\"same_uv_pct\":";appendFixed1(out,sameUvPct);
+    out<<",\"cpu\":"<<cpuInfoJson()<<"}";
+    return out.str();
 }
 }
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Native_devicePreflight(JNIEnv* e,jclass){
