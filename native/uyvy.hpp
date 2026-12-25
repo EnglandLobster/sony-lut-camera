@@ -48,8 +48,19 @@ struct UyvyRegion {
     bool fits(int width,int height) const;
     size_t offset(size_t stride) const {return size_t(y)*stride+size_t(x)*2;}
 };
+struct UyvyProfile {
+    double copyInMaxMs,copyInSumMs;
+    double gradeMaxMs,gradeSumMs;
+    double copyOutMaxMs,copyOutSumMs;
+    double previewMaxMs,previewSumMs;
+    double workerMaxMs,workerSumMs;
+    uint64_t pairs,samePair,sameUv;
+    UyvyProfile():copyInMaxMs(0),copyInSumMs(0),gradeMaxMs(0),gradeSumMs(0),
+        copyOutMaxMs(0),copyOutSumMs(0),previewMaxMs(0),previewSumMs(0),
+        workerMaxMs(0),workerSumMs(0),pairs(0),samePair(0),sameUv(0){}
+};
 void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]);
 void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged=true,YuvLutTable* table=nullptr,const PreviewTarget* preview=nullptr,
-                const PreviewTarget* sourcePreview=nullptr,const UyvyRegion* previewRegion=nullptr);
+                const PreviewTarget* sourcePreview=nullptr,const UyvyRegion* previewRegion=nullptr,UyvyProfile* profile=nullptr);
 void preview_uyvy(const uint8_t* source,int width,int height,size_t stride,uint8_t* rgba,int outWidth,int outHeight,size_t outStride);
 }

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 #include <stdexcept>
 
@@ -12,6 +13,10 @@ size_t systemPageBytes(){
     long bytes=sysconf(_SC_PAGESIZE);
     if(bytes<4096||bytes>65536||(bytes&(bytes-1)))throw std::runtime_error("unsupported cache page size");
     return size_t(bytes);
+}
+inline uint64_t monotonicNs(){
+    struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
+    return uint64_t(t.tv_sec)*1000000000ULL+uint64_t(t.tv_nsec);
 }
 inline uint8_t clip(int x){return uint8_t(x<0?0:x>255?255:x);}
 // Bit-exact lossless pack: Y8 (0..7) | Cb24 (8..31) | Cr24 (32..55).
@@ -96,11 +101,12 @@ __attribute__((noinline)) Pair64 missedPair(const CachedRowContext& ctx,const ui
 }
 // Pin the bit-exact lossless ARM lookup loop to a 64-byte boundary so unrelated
 // link layout changes cannot shift its I-cache / branch-target alignment.
-SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,int width){
+SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,int width,uint64_t& sameUvTotal){
     const uint64_t* const base=ctx.base;
     uint8_t* const ready=ctx.ready;
     unsigned lastRawUv=0xFFFFFFFFU,lastReady=0;
     const uint64_t* lastBlock=base;
+    uint32_t rowSameUv=0;
     for(uint8_t* p=row,*end=row+size_t(width)*2;p!=end;p+=4){
         // One word per packed pair avoids four byte loads/stores on Cortex-A5.
         // memcpy preserves the contract for unaligned rows and strict aliasing.
@@ -115,6 +121,7 @@ SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,in
         const unsigned mask=(1U<<(y0>>5))|(1U<<(y1>>5));
         uint64_t a,b;
         if(rawUv==lastRawUv&&(lastReady&mask)==mask){
+            rowSameUv++;
             a=lastBlock[y0];b=lastBlock[y1];
         }else{
             const unsigned uv=YuvLutTable::key(rawUv&255U,rawUv>>16);
@@ -137,6 +144,7 @@ SL_HOT_NOINLINE_ALIGN void cachedRow(const CachedRowContext& ctx,uint8_t* row,in
 #endif
         memcpy(p,&output,sizeof(output));
     }
+    sameUvTotal+=rowSameUv;
 }
 // Word-packed BT.601 UYVY->RGBA review sampler (bit-exact with bytewise loop):
 // one 32-bit load per UYVY pair and one 32-bit RGBA store per preview pixel.
@@ -170,6 +178,9 @@ struct Work {
     const PreviewTarget *preview,*sourcePreview;
     const uint32_t* previewCode;
     sl::UyvyRegion region;
+    bool measure;
+    uint64_t copyInNs,gradeNs,copyOutNs,previewNs,workerNs;
+    uint64_t pairs,samePair,sameUv;
     char error[160];
 };
 SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
@@ -183,13 +194,21 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
         std::vector<uint8_t> localReady,denied;if(w.table){localReady.assign(w.snapshot,w.snapshot+65536);denied.assign(65536,0);}
         const CachedRowContext cachedCtx{w.lut,w.table,localReady.data(),denied.data(),w.table?w.table->block(0):nullptr};
         int previewY=w.preview?(std::max(0,w.begin-w.region.y)*w.preview->height+w.region.height-1)/w.region.height:0;
+        uint64_t copyInNs=0,gradeNs=0,copyOutNs=0,previewNs=0,sameUv=0;
+        uint64_t t=w.measure?monotonicNs():0;
+        const uint64_t workerStart=t;
         for(int y=w.begin;y<w.end;++y){uint8_t* device=w.data+size_t(y)*w.stride;uint8_t* row=w.staged?alignedRow:device;
-            if(w.staged)copyFromDevice(row,device,size_t(w.width)*2);
+            if(w.staged){
+                copyFromDevice(row,device,size_t(w.width)*2);
+                if(w.measure){uint64_t now=monotonicNs();copyInNs+=now-t;t=now;}
+            }
             const bool samples=w.preview&&previewY<w.preview->height
                 && w.region.y+previewY*w.region.height/w.preview->height==y;
-            if(samples&&w.sourcePreview)
+            if(samples&&w.sourcePreview){
                 previewRow(row+w.region.x*2,w.sourcePreview->rgba+size_t(previewY)*w.sourcePreview->stride,w.preview->width,w.previewCode);
-            if(w.table){cachedRow(cachedCtx,row,w.width);}else{
+                if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
+            }
+            if(w.table){cachedRow(cachedCtx,row,w.width,sameUv);}else{
             for(int x=0;x<w.width;x+=2){const uint8_t* p=row+x*2;
                 int u=int(p[0])-128,v=int(p[2])-128;
                 int r=(91881*v+32768)>>16,g=(-22554*u-46802*v+32768)>>16,b=(116130*u+32768)>>16;
@@ -204,10 +223,21 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
                 p[0]=clip(((us+65536)>>17)+128);p[2]=clip(((vs+65536)>>17)+128);
             }
             }
+            if(w.measure){uint64_t now=monotonicNs();gradeNs+=now-t;t=now;}
             if(samples){
                 previewRow(row+w.region.x*2,w.preview->rgba+size_t(previewY)*w.preview->stride,w.preview->width,w.previewCode);previewY++;
+                if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
             }
-            if(w.staged)memcpy(device,row,size_t(w.width)*2);
+            if(w.staged){
+                memcpy(device,row,size_t(w.width)*2);
+                if(w.measure){uint64_t now=monotonicNs();copyOutNs+=now-t;t=now;}
+            }
+        }
+        if(w.measure){
+            w.copyInNs=copyInNs;w.gradeNs=gradeNs;w.copyOutNs=copyOutNs;w.previewNs=previewNs;
+            w.workerNs=t-workerStart;
+            w.pairs=uint64_t(w.end-w.begin)*uint64_t(w.width/2);
+            w.samePair=0;w.sameUv=sameUv;
         }
     }catch(const std::exception& e){snprintf(w.error,sizeof(w.error),"%s",e.what());}
     catch(...){snprintf(w.error,sizeof(w.error),"UYVY worker failed");}return nullptr;
@@ -343,7 +373,7 @@ void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]) {
 }
 SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged,
                 YuvLutTable* table,const PreviewTarget* preview,const PreviewTarget* sourcePreview,
-                const UyvyRegion* previewRegion){
+                const UyvyRegion* previewRegion,UyvyProfile* profile){
     if(!data||!lut.size()||width<2||width%2||height<1||stride<size_t(width)*2||workers<1||workers>4)throw std::runtime_error("invalid UYVY image");
     if(table&&table->bytes()!=YuvLutTable::TABLE_BYTES)throw std::runtime_error("uninitialized YUV table");
     const UyvyRegion region=previewRegion?*previewRegion:UyvyRegion{0,0,width,height};
@@ -359,13 +389,28 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
         const uint32_t sx=uint32_t(int(x)*region.width/preview->width);
         previewCode[x]=((sx&~1U)*2U)|(sx&1U);
     }
+    const bool measure=profile!=nullptr;
     for(int i=0;i<workers;++i)
         tasks[i]=Work{&lut,data,width,height*i/workers,height*(i+1)/workers,stride,staged,table,ready.data(),
-                      preview,sourcePreview,previewCode.data(),region,{0}};
+                      preview,sourcePreview,previewCode.data(),region,measure,0,0,0,0,0,0,0,0,{0}};
     for(int i=1;i<workers;++i){if(pthread_create(&threads[started],nullptr,run,&tasks[i])){
         for(int j=0;j<started;++j)pthread_join(threads[j],nullptr);throw std::runtime_error("UYVY worker creation failed");}++started;}
     run(&tasks[0]);for(int i=0;i<started;++i)pthread_join(threads[i],nullptr);
     for(int i=0;i<workers;++i)if(tasks[i].error[0])throw std::runtime_error(tasks[i].error);
+    if(profile){
+        UyvyProfile out;
+        for(int i=0;i<workers;++i){
+            double copyIn=tasks[i].copyInNs/1e6,grade=tasks[i].gradeNs/1e6;
+            double copyOut=tasks[i].copyOutNs/1e6,prev=tasks[i].previewNs/1e6,wrk=tasks[i].workerNs/1e6;
+            out.copyInMaxMs=std::max(out.copyInMaxMs,copyIn);out.copyInSumMs+=copyIn;
+            out.gradeMaxMs=std::max(out.gradeMaxMs,grade);out.gradeSumMs+=grade;
+            out.copyOutMaxMs=std::max(out.copyOutMaxMs,copyOut);out.copyOutSumMs+=copyOut;
+            out.previewMaxMs=std::max(out.previewMaxMs,prev);out.previewSumMs+=prev;
+            out.workerMaxMs=std::max(out.workerMaxMs,wrk);out.workerSumMs+=wrk;
+            out.pairs+=tasks[i].pairs;out.samePair+=tasks[i].samePair;out.sameUv+=tasks[i].sameUv;
+        }
+        *profile=out;
+    }
 }
 void preview_uyvy(const uint8_t* source,int width,int height,size_t stride,uint8_t* rgba,int outWidth,int outHeight,size_t outStride){
     if(!source||!rgba||width<2||width%2||height<1||outWidth<1||outHeight<1||outWidth>width||outHeight>height||stride<size_t(width)*2||outStride<size_t(outWidth)*4)

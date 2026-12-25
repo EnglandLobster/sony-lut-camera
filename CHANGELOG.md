@@ -1,3 +1,7 @@
+# v0.12.4-beta.7
+
+- **原生 LUT 调色增加逐阶段微剖析与 CPU 特性日志。** 在 `sl::apply_uyvy` 中按行统计各工作线程的 `copy_in`、`grade`、`copy_out`、`preview` 耗时和同色度命中数（不进入逐像素循环），并在 `lut_done` 中输出一次性缓存的 `/proc/cpuinfo` 核心数与指令集摘要（`cpu`）。
+
 # v0.12.4-beta.6
 
 - **用 VFPv3-D16 64 字节突发读加速非缓存设备内存拷贝。** 在 `armeabi-v7a` 上对 Sony 非缓存 `DeviceMemory` 行读取改用 `vldmia/vstmia {d0-d7}` 64 字节突发拷贝（配合 64 字节对齐暂存行，不引入任何 NEON 指令），ARMv5TE 与主机回退 `memcpy`，显著降低 24MP `copy_in` 读取耗时。
