@@ -30,7 +30,7 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 拍摄页的动效用同一套算法：`PanelMotion`（纯 Java）管右侧卡片的进场、高亮滑动、行滑动、白平衡偏移格的圆点和回看切换块，并给出卡片几何（`PanelMotion.Layout`）和每帧要重画的范围（`dirty()`）。`PhotoHud` 的调用方式不变（改字段再 `update()`），`onDraw` 把这次要画的内容交给 `PanelMotion`，由它与上一次比较后决定滑动还是直接到位。动画帧用 `PhotoHud` 自己的 `Handler` 排；`motionFrame()` 在画之前先问这一帧是否还在途中，停下的那一帧整屏重画，这样静止画面不受局部重画裁剪抗锯齿图形的影响。`PhotoHud.Steady` 是宿主的回调（拍摄页：没有在拍、没有取景切换、没有相册；相册：没有在离开或删除），每帧询问，为否时落到位且不开始新动画。`finishMotion()` 的调用点：`dispatchKeyEvent` 最前面的快门键、模式切换（`update()`）、可见性变化、脱离窗口、`onPause`、`close()`、打开相册、相册离开／暂停。`UiDraw`（`android/ui/`）放首页和拍摄页共用的高亮框绘制和文字截断缓存；`UiList.windowStart` 是两处列表共用的窗口规则。开关经 `UiMotion.EXTRA_ENABLED` 随 Intent 进入拍摄进程。统计和自动关闭在 `PanelMotion.frame()`，诊断事件 `ui_motion`、`ui_motion_degraded` 由 `PhotoHud` 写入。
 
-`PhotoHud` 为了动画帧零分配做的改动：读数文字、电量、序号、偏移读数只在数值变化时重建；卡片的行文字在内容或宽度变化时截断一次（`preparePanel`）；设置变更说明按文字和宽度分行一次；网格线、对焦框不再每次新建数组和 `RectF`。相机读数回调（快门、光圈、自动 ISO）只刷新边缘读数（`refreshReadouts`），不再重建打开着的列表。错误页的分行仍然每次绘制时做（那一页没有动画）。
+`PhotoHud` 为了动画帧零分配做的改动：读数文字、电量、序号、偏移读数只在数值变化时重建；卡片的行文字在内容或宽度变化时截断一次（`preparePanel`）；设置变更说明按文字和宽度分行一次；网格线、对焦框不再每次新建数组和 `RectF`。相机读数回调（快门、光圈、自动 ISO）只刷新边缘读数（`refreshReadouts`），不再重建打开着的列表。错误页的分行仍然每次绘制时做（那一页没有动画）。拍摄进入原生 LUT 调色窗口（`lut_begin` 到 `lut_done`）时，`PreJpegProbeActivity` 通过 `PhotoHud.setLutGrading(true)` 暂停 `DevelopingPreview` 的显影扫描重绘和 `processingTick` 计时刷新，保留静态画面，减少与 native LUT 线程的 CPU 抢占；调色结束后在 `finally` 中恢复。
 
 ## 取景与对焦
 

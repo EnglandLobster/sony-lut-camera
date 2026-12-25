@@ -343,10 +343,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private static final String[] ZOOM_KEYS=CaptureSetup.DIGITAL_ZOOM;
     private long pressAt,rawAt,storeAt;private String timingOrigin="unset";
     private FileOutputStream journal;private boolean journalClosed;private long journalMs,journalAtPress;
-    private boolean processingVisible,awaitProcessingFrame;private String processingText;
+    private boolean processingVisible,awaitProcessingFrame,lutGrading;private String processingText;
     private final CaptureProgress processingProgress=new CaptureProgress();
     private final Runnable processingTick=new Runnable(){public void run(){
-        if(!active||destroyed||!processingVisible)return;
+        if(!active||destroyed||!processingVisible||lutGrading)return;
         long tenths=(SystemClock.elapsedRealtime()-pressAt)/100;
         if(productHud!=null){productHud.setVisibility(View.VISIBLE);productHud.mode="processing";productHud.detail=processingText;productHud.processingStage=processingProgress.stage();productHud.progress=(tenths/10)+"."+(tenths%10)+I18n.t(" 秒");
             productHud.footer=(paired()?I18n.t("正在保存原片与成片"):rawPaired()?I18n.t("正在保存成片与 RAW"):I18n.t("正在保存成片"))+I18n.t("，请保持相机开机");productHud.update();status.setVisibility(View.GONE);}
@@ -460,6 +460,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }});}
     private void endProcessing(){
         boolean wasVisible=processingVisible;
+        lutGrading=false;
         if(productHud!=null)productHud.endDeveloping();
         processingVisible=false;awaitProcessingFrame=false;ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);
         if(!wasVisible)return;
@@ -1731,15 +1732,35 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         failure("pair_store",e);
     }
     finally{workerActive=false;if(!active&&!gate.busy())ui.post(new Runnable(){public void run(){close();}});}}
+    private void setLutGrading(final boolean grading){
+        final long shot=gate.shot();
+        ui.post(new Runnable(){public void run(){
+            if(destroyed||closed||shot!=gate.shot())return;
+            lutGrading=grading;
+            if(grading){
+                ui.removeCallbacks(processingTick);
+                if(productHud!=null)productHud.setLutGrading(true);
+            }else{
+                if(productHud!=null)productHud.setLutGrading(false);
+                if(active&&processingVisible){ui.removeCallbacks(processingTick);processingTick.run();}
+            }
+        }});
+    }
     private void applyRetainedLut(String trigger)throws Exception{
         if(lutApplied)throw new IllegalStateException("LUT applied twice");
         if(retainedImage==null||!((Boolean)imageType.getMethod("isValid").invoke(retainedImage)).booleanValue())
             throw new IOException("retained YC invalid before LUT");
         event("lut_begin","trigger="+trigger+" original_confirmed="+(originalFile!=null)+" no_jpeg_decode=true");
         long start=SystemClock.elapsedRealtime();processing(CaptureProgress.Stage.GRADE,I18n.t("正在应用 LUT"));
-        String stats=Native.deviceLutReviewRegion(retainedImage,lutCache,lutReview,
-            fuseSourceReference?sourceReference:null,reviewCropWidth(),reviewCropHeight(),reviewSampleStep(),
-            productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null,lutDescriptor);
+        setLutGrading(true);
+        String stats;
+        try{
+            stats=Native.deviceLutReviewRegion(retainedImage,lutCache,lutReview,
+                fuseSourceReference?sourceReference:null,reviewCropWidth(),reviewCropHeight(),reviewSampleStep(),
+                productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null,lutDescriptor);
+        }finally{
+            setLutGrading(false);
+        }
         lutApplied=true;
         if(fuseSourceReference)event("source_reference_snapshot","source=fused_lut_input sample="
             +sourceReference.getWidth()+"x"+sourceReference.getHeight());

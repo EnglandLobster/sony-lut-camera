@@ -1,3 +1,7 @@
+# v0.12.4-beta.4
+
+- **原生 LUT 调色期间暂停显影预览逐帧重绘。** `lut_begin` 到 `lut_done` 期间暂停 `DevelopingPreview` 动画与 `processingTick` 计时刷新，保留当前静态画面并在调色结束后恢复，减少与 native LUT 工作线程的 CPU 抢占。
+
 # v0.12.4-beta.3
 
 - **缓存拍摄参数快照，减少快门后的同步相机通信。** 在注册拍摄序列时缓存目标照片尺寸、原档尺寸与 `+RAW` XMP 所需的拍摄底色（`CaptureShotParameters`），RAW 回调直接复用，模式转盘变化或会话结束时自动失效并在无有效缓存时回退实时读取。

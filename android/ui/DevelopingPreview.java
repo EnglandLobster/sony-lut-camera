@@ -72,6 +72,9 @@ final class DevelopingPreview {
         if(source==null||!timeline.graded(shot,now)){recycle(incoming);return false;}
         Bitmap previous=source.positive;source.positive=incoming;compositeAlpha=-1;recycle(previous);return true;
     }
+    void pause(){timeline.pause();}
+    void resume(){timeline.resume();}
+    boolean paused(){return timeline.paused();}
     boolean moving(long now){return timeline.moving(now);}
     boolean hasSource(){return source!=null&&timeline.hasSource();}
     long bytes(){return source==null?0:(long)source.positive.getRowBytes()*source.positive.getHeight()+(long)source.negative.getRowBytes()*source.negative.getHeight()+(long)source.composite.getRowBytes()*source.composite.getHeight();}

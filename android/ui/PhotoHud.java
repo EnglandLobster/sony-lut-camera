@@ -179,7 +179,7 @@ final class PhotoHud extends View {
     void showSettingsNotice(String text,String footer){settingsNotice=text;settingsNoticeFooter=footer==null?"":footer;removeCallbacks(clearSettingsNotice);postDelayed(clearSettingsNotice,10000);invalidate();}
     private boolean attached;
     private final DevelopingPreview developingPreview=new DevelopingPreview();
-    private boolean animationQueued,imageDirty,wasMoving,fullFramePending=true;
+    private boolean animationQueued,imageDirty,wasMoving,fullFramePending=true,lutGrading,lutGradingDeferred;
     private String lastMode="";
     private long lastDevelopFrameAt,developFrames,developCpuNs,developMaxNs,developShot;
     void beginDeveloping(long shot,boolean enabled){
@@ -189,8 +189,36 @@ final class PhotoHud extends View {
     void sourceDeveloping(long shot,DevelopingPreview.Source source){
         if(developingPreview.source(shot,source,SystemClock.uptimeMillis())){imageDirty=true;update();}
     }
-    void gradedDeveloping(long shot,Bitmap bitmap){if(developingPreview.graded(shot,bitmap,SystemClock.uptimeMillis())){imageDirty=true;update();}}
+    void gradedDeveloping(long shot,Bitmap bitmap){
+        if(developingPreview.graded(shot,bitmap,SystemClock.uptimeMillis())){
+            lutGrading=false;lutGradingDeferred=false;imageDirty=true;update();
+        }
+    }
+    /** Pause periodic processing/developing redraws while native LUT workers
+     * saturate the CPU; keep the current static frame on screen until grading
+     * finishes. */
+    void setLutGrading(boolean grading){
+        if(lutGrading==grading)return;
+        lutGrading=grading;
+        if(grading){
+            developingPreview.pause();
+            if(processingVisible()&&(fullFramePending||imageDirty||animationQueued)){
+                if(fullFramePending||getHeight()==0)invalidate();
+                else{
+                    int top=(int)((imageDirty||wasMoving?76:390)*getHeight()/480f);
+                    invalidate(0,top,getWidth(),getHeight());
+                }
+                fullFramePending=false;imageDirty=false;
+            }
+            stopAnimation();
+        }else{
+            developingPreview.resume();
+            boolean deferred=lutGradingDeferred;lutGradingDeferred=false;
+            if((deferred||imageDirty||fullFramePending)&&processingVisible())requestDevelopFrame();
+        }
+    }
     void endDeveloping(){
+        lutGrading=false;lutGradingDeferred=false;
         stopAnimation();
         if(developFrames>0)android.util.Log.i("LutUI","develop_render shot="+developShot+" frames="+developFrames
                 +" cpu_ms="+(developCpuNs/1000000.0)+" max_wall_ms="+(developMaxNs/1000000.0)+" bytes="+developingPreview.bytes());
@@ -199,6 +227,7 @@ final class PhotoHud extends View {
     private void stopAnimation(){removeCallbacks(animateDeveloping);animationQueued=false;lastDevelopFrameAt=0;wasMoving=false;}
     private boolean processingVisible(){return attached&&getVisibility()==VISIBLE&&getWindowVisibility()==VISIBLE&&mode.equals("processing");}
     private void requestDevelopFrame(){
+        if(lutGrading){lutGradingDeferred=true;stopAnimation();return;}
         if(animationQueued||!processingVisible())return;
         animationQueued=true;postDelayed(animateDeveloping,Math.max(0,DevelopTimeline.FRAME_MS-(SystemClock.uptimeMillis()-lastDevelopFrameAt)));
     }
