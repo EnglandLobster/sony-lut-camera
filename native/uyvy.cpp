@@ -1,6 +1,7 @@
 #include "uyvy.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <exception>
 #include <cstdio>
 #include <cstring>
@@ -40,14 +41,16 @@ inline uint32_t pack(const uint8_t* rgb){
     const uint32_t y=clip((19595*r+38470*g+7471*b+32768)>>16);
     return uint32_t(r)|(uint32_t(g)<<8)|(uint32_t(b)<<16)|((y^255U)<<24);
 }
-// Pre-placed UYVY entry for FastYuvTable: U8 (0..7) | Y8 (8..15) | V8 (16..23) | Y8 (24..31).
-// Placing Y at both byte 1 and byte 3 lets fastRow combine a pair with uhadd8 + masks only.
-inline uint32_t packFast(const uint8_t* rgb){
-    int r=rgb[0],g=rgb[1],b=rgb[2];
-    unsigned y=clip((19595*r+38470*g+7471*b+32768)>>16);
-    unsigned u=clip(((-11059*r-21709*g+32768*b+32768)>>16)+128);
-    unsigned v=clip(((32768*r-27439*g-5329*b+32768)>>16)+128);
-    return u|(y<<8)|(v<<16)|(y<<24);
+// FastYuvTable entry: graded minus source, one signed byte per UYVY lane
+// (U, Y, V, Y). The delta is added to the source pixel, so detail finer than
+// the table grid passes through instead of being quantized away.
+inline int32_t clampDelta(int x){return x<-128?-128:x>127?127:x;}
+inline uint32_t packDelta(const uint8_t* rgb,int y,int u,int v){
+    const int r=rgb[0],g=rgb[1],b=rgb[2];
+    const uint32_t dy=uint8_t(clampDelta(clip((19595*r+38470*g+7471*b+32768)>>16)-y));
+    const uint32_t du=uint8_t(clampDelta(clip(((-11059*r-21709*g+32768*b+32768)>>16)+128)-u));
+    const uint32_t dv=uint8_t(clampDelta(clip(((32768*r-27439*g-5329*b+32768)>>16)+128)-v));
+    return du|(dy<<8)|(dv<<16)|(dy<<24);
 }
 // ARMv6/v7 base integer media instructions (no NEON, zero NEON ELF attributes),
 // with bit-exact portable C++ fallbacks for v5TE and host builds.
@@ -64,13 +67,33 @@ inline uint32_t uqadd8(uint32_t a,uint32_t b){
     return b0|(b1<<8)|(b2<<16)|(b3<<24);
 #endif
 }
-inline uint32_t uhadd8(uint32_t a,uint32_t b){
+// Signed halving add per byte (floor).
+inline uint32_t shadd8(uint32_t a,uint32_t b){
 #if defined(__ARM_ARCH_7A__)
     uint32_t r;
-    __asm__("uhadd8 %0, %1, %2" : "=r"(r) : "r"(a), "r"(b));
+    __asm__("shadd8 %0, %1, %2" : "=r"(r) : "r"(a), "r"(b));
     return r;
 #else
-    return (a&b)+(((a^b)&0xFEFEFEFEU)>>1);
+    uint32_t r=0;
+    for(int k=0;k<32;k+=8){
+        const int sum=int(int8_t(a>>k))+int(int8_t(b>>k));
+        r|=uint32_t(uint8_t((sum+256)/2-128))<<k;
+    }
+    return r;
+#endif
+}
+// Unsigned bytes plus signed deltas, clamped to [0,255]: flipping the top bit
+// maps the unsigned range onto the signed one that QADD8 saturates.
+inline uint32_t addDelta8(uint32_t pixels,uint32_t delta,uint32_t flip){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t r; // three single-cycle instructions
+    __asm__("eor %0, %1, %3\n\tqadd8 %0, %0, %2\n\teor %0, %0, %3" : "=&r"(r) : "r"(pixels), "r"(delta), "r"(flip));
+    return r;
+#else
+    (void)flip;
+    uint32_t r=0;
+    for(int k=0;k<32;k+=8)r|=uint32_t(clip(int((pixels>>k)&255U)+int(int8_t(delta>>k))))<<k;
+    return r;
 #endif
 }
 inline uint32_t uxtb16(uint32_t a){
@@ -82,13 +105,13 @@ inline uint32_t uxtb16(uint32_t a){
     return a&0x00FF00FFU;
 #endif
 }
-inline unsigned fastUv6(uint32_t d){
+inline unsigned fastUv7(uint32_t d){
 #if defined(__ARM_ARCH_7A__)
     uint32_t u,v;
-    __asm__("ubfx %0, %2, #2, #6\n\tubfx %1, %2, #18, #6" : "=&r"(u), "=r"(v) : "r"(d));
-    return (u<<6)|v;
+    __asm__("ubfx %0, %2, #1, #7\n\tubfx %1, %2, #17, #7" : "=&r"(u), "=r"(v) : "r"(d));
+    return (u<<7)|v;
 #else
-    return ((d&0xFCU)<<4)|((d>>18)&0x3FU);
+    return ((d&0xFEU)<<6)|((d>>17)&0x7FU);
 #endif
 }
 // (sum + lo(xy)*lo(k) + hi(xy)*hi(k)) with signed halfword products.
@@ -370,29 +393,41 @@ struct FastRowContext {
     FastYuvTable* table;
 };
 __attribute__((noinline)) int fastMissD(const FastRowContext& ctx,int16_t* localSlot,uint32_t d){
-    const unsigned uv6=fastUv6(d);
-    const int16_t idx=ctx.table->ensureSlot(*ctx.lut,uv6);
-    localSlot[uv6]=idx;
+    const unsigned uv7=fastUv7(d);
+    const int16_t idx=ctx.table->ensureSlot(*ctx.lut,uv7);
+    localSlot[uv7]=idx;
     return int(idx);
 }
 __attribute__((noinline)) uint32_t fastMissPair(const FastRowContext& ctx,int16_t* localSlot,uint32_t d0,uint32_t d1){
-    const unsigned uv0=fastUv6(d0),uv1=fastUv6(d1);
+    const unsigned uv0=fastUv7(d0),uv1=fastUv7(d1);
     int16_t s0=localSlot[uv0];
     if(s0<0){s0=ctx.table->ensureSlot(*ctx.lut,uv0);localSlot[uv0]=s0;}
     int16_t s1=localSlot[uv1];
     if(s1<0){s1=ctx.table->ensureSlot(*ctx.lut,uv1);localSlot[uv1]=s1;}
     return uint32_t(uint16_t(s0))|(uint32_t(uint16_t(s1))<<16);
 }
-// Zero-interpolation, zero-multiply, zero-spill 2-pair interleaved L2-resident
-// 64x64x128 direct YUV lookup with 2x2 ordered Bayer dithering via ARMv7
-// uqadd8/uhadd8/uxtb16/ubfx (no NEON). Processing 2 UYVY pairs (4 pixels) per
-// iteration hides Cortex-A5's 3-cycle in-order load-use latency across pair0/pair1,
-// halves loop/miss-check branches, and eliminates per-pair dither XOR.
+// Two UYVY pairs per iteration, no multiply and no interpolation. The 2x2
+// ordered dither only picks the grid point (its mean equals the source value);
+// the delta found there is applied to the undithered pixel. FlatChroma tables
+// (black and white, single tone) hold deltas from neutral instead, so nothing
+// of the source chroma reaches the result.
+template<bool FlatChroma>
+inline uint32_t fastPair(const uint32_t* block,uint32_t input,uint32_t dithered,uint32_t flip){
+    const uint32_t a=block[(dithered>>10)&0x3FU],b=block[dithered>>26];
+    const uint32_t delta=uxtb16(shadd8(a,b))|(a&0x0000FF00U)|(b&0xFF000000U);
+    if(FlatChroma)input=(input&0xFF00FF00U)|0x00800080U;
+    return addDelta8(input,delta,flip);
+}
+template<bool FlatChroma>
 SL_HOT_NOINLINE_ALIGN void fastRow(const FastRowContext& ctx,int16_t* localSlot,
                                    uint8_t* row,int width,int rowIndex){
     const uint32_t* const pool=ctx.table->pool();
-    const uint32_t dither0=(rowIndex&1)?0x00030103U:0x01000000U;
-    const uint32_t dither1=dither0^0x00020002U;
+    const uint32_t dither0=(rowIndex&1)?0x01000301U:0x02010000U;
+    const uint32_t dither1=dither0^0x00010001U;
+    uint32_t flip=0x80808080U;
+#if defined(__ARM_ARCH_7A__)
+    __asm__("" : "+r"(flip)); // keep the constant in one register
+#endif
     uint8_t* p=row;
     uint8_t* const end2=row+(size_t(width&~3)*2);
     for(;p!=end2;p+=8){
@@ -404,21 +439,15 @@ SL_HOT_NOINLINE_ALIGN void fastRow(const FastRowContext& ctx,int16_t* localSlot,
 #endif
         const uint32_t d0=uqadd8(in0,dither0);
         const uint32_t d1=uqadd8(in1,dither1);
-        int s0=localSlot[fastUv6(d0)];
-        int s1=localSlot[fastUv6(d1)];
+        int s0=localSlot[fastUv7(d0)];
+        int s1=localSlot[fastUv7(d1)];
         if(__builtin_expect((s0|s1)<0,0)){
             const uint32_t fixed=fastMissPair(ctx,localSlot,d0,d1);
             s0=int(fixed&0xFFFFU);
             s1=int(fixed>>16);
         }
-        const uint32_t* const blk0=pool+(size_t(unsigned(s0))<<7);
-        const uint32_t* const blk1=pool+(size_t(unsigned(s1))<<7);
-        const uint32_t a0=blk0[(d0>>9)&0x7FU];
-        const uint32_t b0=blk0[d0>>25];
-        const uint32_t a1=blk1[(d1>>9)&0x7FU];
-        const uint32_t b1=blk1[d1>>25];
-        uint32_t out0=uxtb16(uhadd8(a0,b0))|(a0&0x0000FF00U)|(b0&0xFF000000U);
-        uint32_t out1=uxtb16(uhadd8(a1,b1))|(a1&0x0000FF00U)|(b1&0xFF000000U);
+        uint32_t out0=fastPair<FlatChroma>(pool+(size_t(unsigned(s0))<<6),in0,d0,flip);
+        uint32_t out1=fastPair<FlatChroma>(pool+(size_t(unsigned(s1))<<6),in1,d1,flip);
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         out0=__builtin_bswap32(out0);out1=__builtin_bswap32(out1);
 #endif
@@ -431,12 +460,9 @@ SL_HOT_NOINLINE_ALIGN void fastRow(const FastRowContext& ctx,int16_t* localSlot,
         input=__builtin_bswap32(input);
 #endif
         const uint32_t d=uqadd8(input,dither0);
-        int s=localSlot[fastUv6(d)];
+        int s=localSlot[fastUv7(d)];
         if(__builtin_expect(s<0,0))s=fastMissD(ctx,localSlot,d);
-        const uint32_t* const block=pool+(size_t(unsigned(s))<<7);
-        const uint32_t a=block[(d>>9)&0x7FU];
-        const uint32_t b=block[d>>25];
-        uint32_t output=uxtb16(uhadd8(a,b))|(a&0x0000FF00U)|(b&0xFF000000U);
+        uint32_t output=fastPair<FlatChroma>(pool+(size_t(unsigned(s))<<6),input,d,flip);
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         output=__builtin_bswap32(output);
 #endif
@@ -565,7 +591,10 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
                     if(histRow&&w.wantSourceHist)histogramRow(outRow,w.preview->width,w.histStep,w.sourceBins);
                     if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
                 }
-                if(w.fastTable){fastRow(fastCtx,localSlot.data(),row,w.width,y);}
+                if(w.fastTable){
+                    if(w.fastTable->flatChroma())fastRow<true>(fastCtx,localSlot.data(),row,w.width,y);
+                    else fastRow<false>(fastCtx,localSlot.data(),row,w.width,y);
+                }
                 else if(w.table){cachedRow(cachedCtx,row,w.width,sameUv);}else{
                 for(int x=0;x<w.width;x+=2){const uint8_t* p=row+x*2;
                     int u=int(p[0])-128,v=int(p[2])-128;
@@ -632,7 +661,7 @@ const size_t FastYuvTable::ENTRY_BYTES;
 const size_t FastYuvTable::KEY_BYTES;
 const size_t FastYuvTable::POOL_BYTES;
 const int16_t FastYuvTable::EMPTY;
-FastYuvTable::FastYuvTable():pool_(nullptr),nextSlot_(0){
+FastYuvTable::FastYuvTable():pool_(nullptr),nextSlot_(0),fit_(-1),flatChroma_(false){
     std::fill(slot_,slot_+KEYS,EMPTY);
     pthread_mutex_init(&lock_,nullptr);
 }
@@ -647,6 +676,43 @@ void FastYuvTable::init(){
         pool_=static_cast<uint32_t*>(p);
     }
 }
+bool FastYuvTable::suits(const Lut& lut){
+    if(fit_>=0)return fit_!=0;
+    if(!lut.size())return false;
+    // Sample the whole RGB cube once per LUT. The error of a table read is the
+    // slope of what it stores times the grid step: |slope-1| for deltas from the
+    // source, |slope| for deltas from neutral, so chroma switches at one half.
+    const int limit=143,steps=32;
+    int worst[2]={0,0};
+    int64_t sourceTravel=0,gradedTravel=0;
+    uint8_t in[(steps+1)*3],out[(steps+1)*3];
+    for(int b=0;b<=steps;b++)for(int g=0;g<=steps;g++){
+        for(int r=0;r<=steps;r++){in[r*3]=uint8_t(r*255/steps);in[r*3+1]=uint8_t(g*255/steps);in[r*3+2]=uint8_t(b*255/steps);}
+        memcpy(out,in,sizeof(in));
+        lut.apply(out,steps+1);
+        int last[4]={0,0,0,0};
+        for(int r=0;r<=steps;r++){
+            const uint8_t *p=in+r*3,*q=out+r*3;
+            const int y0=(19595*p[0]+38470*p[1]+7471*p[2])>>16,y1=(19595*q[0]+38470*q[1]+7471*q[2])>>16;
+            const int c[4]={(-11059*p[0]-21709*p[1]+32768*p[2])>>16,(32768*p[0]-27439*p[1]-5329*p[2])>>16,
+                (-11059*q[0]-21709*q[1]+32768*q[2])>>16,(32768*q[0]-27439*q[1]-5329*q[2])>>16};
+            const int luma=std::abs(y1-y0);
+            worst[0]=std::max(worst[0],std::max(luma,std::max(std::abs(c[2]-c[0]),std::abs(c[3]-c[1]))));
+            worst[1]=std::max(worst[1],std::max(luma,std::max(std::abs(c[2]),std::abs(c[3]))));
+            if(r){sourceTravel+=std::abs(c[0]-last[0])+std::abs(c[1]-last[1]);gradedTravel+=std::abs(c[2]-last[2])+std::abs(c[3]-last[3]);}
+            memcpy(last,c,sizeof(last));
+        }
+    }
+    // Deltas are signed bytes. Strong looks pass 127 only in the saturated
+    // corners of the cube, where clamping costs at most 16 levels here; a LUT
+    // that goes further (an inversion, false colour) is graded losslessly.
+    // Only RGB colours are sampled. A YCbCr triple outside the RGB cube (say
+    // Y 0 with Cb and Cr 255) can clamp further: up to 67 luma levels over all
+    // 2^24 triples and 43 LUTs. Six test photos never came near it (at most 20).
+    flatChroma_=gradedTravel*2<sourceTravel;
+    fit_=worst[flatChroma_?1:0]<=limit?1:0;
+    return fit_!=0;
+}
 void FastYuvTable::snapshot(int16_t* dst) const{
     pthread_mutex_lock(&lock_);
     memcpy(dst,slot_,sizeof(slot_));
@@ -658,27 +724,27 @@ size_t FastYuvTable::populatedKeys() const{
     pthread_mutex_unlock(&lock_);
     return count;
 }
-int16_t FastYuvTable::ensureSlot(const Lut& lut,unsigned uv6){
-    if(uv6>=KEYS||!pool_||!lut.size())throw std::runtime_error("invalid fast YUV key");
+int16_t FastYuvTable::ensureSlot(const Lut& lut,unsigned uv7){
+    if(uv7>=KEYS||!pool_||!lut.size())throw std::runtime_error("invalid fast YUV key");
     pthread_mutex_lock(&lock_);
-    int16_t idx=slot_[uv6];
+    int16_t idx=slot_[uv7];
     if(idx==EMPTY){
         try{
             if(nextSlot_>=KEYS)throw std::runtime_error("fast YUV table overflow");
             idx=int16_t(nextSlot_);
             uint32_t* dst=pool_+size_t(idx)*Y_LEVELS;
-            const int u=chromaVal(uv6>>6)-128,v=chromaVal(uv6&63U)-128;
+            const int u=chromaVal(uv7>>7)-128,v=chromaVal(uv7&127U)-128;
             const int r=(91881*v+32768)>>16;
             const int g=(-22554*u-46802*v+32768)>>16;
             const int blue=(116130*u+32768)>>16;
             uint8_t rgb[Y_LEVELS*3];
-            for(unsigned y7=0;y7<Y_LEVELS;y7++){
-                const int yy=lumaVal(y7);
-                rgb[y7*3]=clip(yy+r);rgb[y7*3+1]=clip(yy+g);rgb[y7*3+2]=clip(yy+blue);
+            for(unsigned level=0;level<Y_LEVELS;level++){
+                const int yy=lumaVal(level);
+                rgb[level*3]=clip(yy+r);rgb[level*3+1]=clip(yy+g);rgb[level*3+2]=clip(yy+blue);
             }
             lut.apply(rgb,int(Y_LEVELS));
-            for(unsigned y7=0;y7<Y_LEVELS;y7++)dst[y7]=packFast(rgb+y7*3);
-            slot_[uv6]=idx;
+            for(unsigned level=0;level<Y_LEVELS;level++)dst[level]=packDelta(rgb+level*3,lumaVal(level),flatChroma_?128:u+128,flatChroma_?128:v+128);
+            slot_[uv7]=idx;
             nextSlot_=uint16_t(idx+1);
         }catch(...){
             pthread_mutex_unlock(&lock_);
@@ -804,6 +870,7 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
                 const PreviewHistogram* histogram){
     if(!data||!lut.size()||width<2||width%2||height<1||stride<size_t(width)*2||workers<1||workers>4)throw std::runtime_error("invalid UYVY image");
     if(fastTable&&!fastTable->ready())throw std::runtime_error("uninitialized fast YUV table");
+    if(fastTable&&!fastTable->suits(lut))throw std::runtime_error("LUT does not fit the fast table");
     if(!fastTable&&table&&table->bytes()!=YuvLutTable::TABLE_BYTES)throw std::runtime_error("uninitialized YUV table");
     const UyvyRegion region=previewRegion?*previewRegion:UyvyRegion{0,0,width,height};
     if(!region.fits(width,height))throw std::runtime_error("invalid UYVY preview region");
