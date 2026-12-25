@@ -72,7 +72,7 @@ Pick a LUT in the LUT library and press the center button to open live view. The
 | | Left | Go to the group column (in LUT options: back to the list) |
 | | Right | Options for this LUT: favorite, and delete for imported LUTs (in the group column: back to the list) |
 | | PLAY | Built-in gallery |
-| | MENU | App settings: 语言 / Language, Import LUTs, Gallery, Save Mode, Image Size & Quality, Base Look, Fast grading (on / off), Animations (on / off), Export Diagnostics, How to Use, Exit App |
+| | MENU | App settings: 语言 / Language, Import LUTs, Gallery, Save Mode, Image Size & Quality, Base Look, Fast grading (on / off), Quick capture (on / off), Animations (on / off), Export Diagnostics, How to Use, Exit App |
 | Live view | Half / full shutter press | Focus / shoot |
 | | Mode dial | P / A / S / M, follows the body's dial |
 | | Dials | Aperture, shutter speed or exposure compensation depending on the mode (see below) |

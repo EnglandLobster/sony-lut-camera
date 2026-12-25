@@ -373,6 +373,14 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.event("grading_mode","value="+GradingMode.logValue(next));
         render();
     }
+    /** 极速抓拍 (应用设置): off by default; on skips developing/review and stays on live view with status dot. */
+    private boolean quickCaptureEnabled(){return getSharedPreferences(QuickCaptureMode.OPTIONS,0).getBoolean(QuickCaptureMode.OPTION_QUICK,false);}
+    private void toggleQuickCapture(){
+        boolean next=!quickCaptureEnabled();
+        if(!getSharedPreferences(QuickCaptureMode.OPTIONS,0).edit().putBoolean(QuickCaptureMode.OPTION_QUICK,next).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
+        SupportDiagnostics.event("quick_capture","value="+QuickCaptureMode.logValue(next));
+        render();
+    }
     /** How far a page is from the home screen, for the direction of its entry. */
     private static int depth(String mode){return mode.equals("library")?0:mode.equals("options")?1:mode.equals("photo_format_choice")?3:2;}
     /** The page drawn last, to play an entry only when the page changes. */
@@ -459,6 +467,7 @@ public final class LibraryActivity extends Activity {
                 else if(item.equals(PHOTO_FORMAT))rows.add(new CameraPage.Row(title,I18n.t("画幅比例、照片像素和 JPEG 画质"),I18n.t("打开")));
                 else if(item.equals("拍摄底色"))rows.add(new CameraPage.Row(title,CaptureBaseLook.modeDetail(captureBase()),CaptureBaseLook.modeLabel(captureBase())));
                 else if(item.equals("极速调色"))rows.add(new CameraPage.Row(title,fastGradingEnabled()?I18n.t("L2 紧凑 3D YUV 查表，显著提速（轻微色度近似）"):I18n.t("逐像素无损精确调色（与原版一致）"),fastGradingEnabled()?I18n.t("开"):I18n.t("关")));
+                else if(item.equals("极速抓拍"))rows.add(new CameraPage.Row(title,quickCaptureEnabled()?I18n.t("跳过显影与回看，留在取景器（红/黄/绿状态点）"):I18n.t("标准显影与成片回看"),quickCaptureEnabled()?I18n.t("开"):I18n.t("关")));
                 else if(item.equals("界面动效"))rows.add(new CameraPage.Row(title,motionEnabled()?I18n.t("焦点滑动、右栏展开和页面过渡"):I18n.t("所有画面立即切换，不播放过渡"),motionEnabled()?I18n.t("开"):I18n.t("关")));
                 else if(item.equals("导出诊断日志"))rows.add(new CameraPage.Row(title,I18n.t("出问题后导出日志包，交给开发者分析"),I18n.t("导出")));
                 else if(item.equals("使用说明"))rows.add(new CameraPage.Row(title,I18n.t("色彩输入、按键和保存方式"),I18n.t("查看")));
@@ -637,6 +646,8 @@ public final class LibraryActivity extends Activity {
                     .putExtra(UiMotion.EXTRA_ENABLED,motionEnabled())
                     // 极速调色 for the capture process, like 界面动效.
                     .putExtra(GradingMode.EXTRA_FAST,fastGradingEnabled())
+                    // 极速抓拍 for the capture process, like 界面动效.
+                    .putExtra(QuickCaptureMode.EXTRA_QUICK,quickCaptureEnabled())
                     // 拍摄底色 for the capture process, like 界面动效.
                     .putExtra(CaptureBaseLook.EXTRA,captureBase())
                     // 语言 for the capture process, like 界面动效.
@@ -735,6 +746,7 @@ public final class LibraryActivity extends Activity {
             else if(row.equals(PHOTO_FORMAT)){openPhotoFormat();return;}
             else if(row.equals("拍摄底色")){cycleCaptureBase();return;}
             else if(row.equals("极速调色")){toggleFastGrading();return;}
+            else if(row.equals("极速抓拍")){toggleQuickCapture();return;}
             else if(row.equals("界面动效")){toggleMotion();return;}
             else if(row.equals("导出诊断日志")){exportDiagnostics();return;}
             else if(row.equals(LibraryHome.LANGUAGE)){cycleLanguage();return;}

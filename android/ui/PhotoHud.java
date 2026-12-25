@@ -117,6 +117,16 @@ final class PhotoHud extends View {
     }
     /** Viewfinder list: ISO/WB choices or focus settings. Null when closed. */
     String panelTitle;String[] panelRows,panelValues;int panelSelected;String panelHint="";
+    /** Quick Capture (极速抓拍) corner status dot state; STATUS_OFF hides it. */
+    int quickCaptureStatus=QuickCaptureMode.STATUS_OFF;
+    private final Rect quickDotDirty=new Rect();
+    void setQuickCaptureStatus(int status){
+        if(quickCaptureStatus==status)return;
+        boolean layoutChanged=quickCaptureStatus==QuickCaptureMode.STATUS_OFF||status==QuickCaptureMode.STATUS_OFF;
+        quickCaptureStatus=status;
+        if(layoutChanged||quickDotDirty.isEmpty()||!mode.equals("live"))invalidate();
+        else invalidate(quickDotDirty);
+    }
     /** Gallery only: the panel also draws outside live view (delete confirmation). */
     boolean reviewPanel;
     /** Background card write of a released shot ("写入中"), empty when none. */
@@ -431,6 +441,21 @@ final class PhotoHud extends View {
         q[i]=x;q[i+1]=y;q[i+2]=x+dx;q[i+3]=y;
         q[i+4]=x;q[i+5]=y;q[i+6]=x;q[i+7]=y+dy;
     }
+    /** Quick Capture (极速抓拍) corner status dot: red=grading, yellow=saving/rearming, green=ready.
+     * Drawn in both normal and DISP-clean live view; allocates nothing in onDraw. */
+    private void quickCaptureDot(Canvas c,float w,float scale){
+        int color=QuickCaptureMode.dotColor(quickCaptureStatus);
+        if(color==0){quickDotDirty.setEmpty();return;}
+        float cx=w-22,cy=24,r=7.5f,pad=11f;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xc8000000);c.drawCircle(cx,cy,r+2f,p);
+        p.setColor(color);c.drawCircle(cx,cy,r,p);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1f);p.setColor(0x66ffffff);c.drawCircle(cx,cy,r,p);
+        p.setStyle(Paint.Style.FILL);
+        float sx=scale/pixelAspect;
+        quickDotDirty.set((int)Math.floor((cx-pad)*sx)-1,(int)Math.floor((cy-pad)*scale)-1,
+            (int)Math.ceil((cx+pad)*sx)+1,(int)Math.ceil((cy+pad)*scale)+1);
+    }
     /** Sony-style confirmation: green frames where the camera focused and a
      * green dot at the lower left; a miss says so in the same place. */
     private void focusConfirmation(Canvas c,float w){
@@ -711,10 +736,11 @@ final class PhotoHud extends View {
             grid(c,w);
             if(afTarget!=null)afPoint(c,w);
             focusConfirmation(c,w);
+            quickCaptureDot(c,w,scale);
             if(liveInfoVisible){
                 histogram(c,liveHistogram,12,382,scale);
                 text(c,liveMode,14,34,24,CameraPage.ACCENT);
-                text(c,fit(name,w-180,18),48,31,18,CameraPage.TEXT);
+                text(c,fit(name,w-(quickCaptureStatus!=QuickCaptureMode.STATUS_OFF?208:180),18),48,31,18,CameraPage.TEXT);
                 text(c,fit(qualityLabel,w-(liveKelvin?228:180),16),48,55,16,CameraPage.MUTED);
                 if(liveKelvin){
                     float x=w-14;
@@ -725,7 +751,7 @@ final class PhotoHud extends View {
                     }
                     right(c,liveWhiteBalance,x,55,18,CameraPage.TEXT);
                 }
-                battery(c,w-104,17);
+                battery(c,w-(quickCaptureStatus!=QuickCaptureMode.STATUS_OFF?132:104),17);
                 readouts();
                 float cell=w/5;
                 center(c,fit(shutterText,cell-16,21),cell*.5f,463,21,CameraPage.TEXT);
