@@ -42,4 +42,5 @@ final class Native {
         SupportDiagnostics.event("lut_native_stage","stage="+stage+" "+detail);
     }
     static native void devicePreview(Object image,android.graphics.Bitmap bitmap,int cropWidth,int cropHeight,int step,int[] bins);
+    static native void negativeThumbnail(android.graphics.Bitmap positive,android.graphics.Bitmap negative);
 }

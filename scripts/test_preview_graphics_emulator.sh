@@ -20,6 +20,11 @@ for variant in baseline fixed; do
         if [[ "$variant" == baseline ]]; then git show "v0.9.0-beta.7-rc.3:android/ui/$source.java" | sed '1,/^package /s/^package [A-Za-z0-9_.]*;/package io.github.englandlobster.lutcamera;/' > "$stage/src/$source.java"
         else cp "android/ui/$source.java" "$stage/src/$source.java"; fi
     done
+    if [[ "$variant" == fixed ]]; then
+        cp android/ui/NegativeThumbnail.java android/platform/Native.java android/platform/SupportDiagnostics.java \
+            android/capture/CaptureRecoveryFence.java android/storage/DiagnosticStore.java \
+            android/storage/DiagnosticBatch.java android/storage/DiagnosticText.java "$stage/src/"
+    fi
     "$java_home/bin/javac" --release 7 -Xlint:-options -encoding UTF-8 -cp "$sdk/platforms/android-36/android.jar" \
         -d "$stage/classes" "$stage"/src/*.java android-tests/DevelopingPreviewTest.java android-tests/PreviewGraphicsRegression.java
     "$java_home/bin/jar" cf "$stage/classes.jar" -C "$stage/classes" .

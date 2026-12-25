@@ -1,5 +1,6 @@
 #include "uyvy.hpp"
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <cstdio>
 #include <cstring>
@@ -19,6 +20,16 @@ inline uint64_t monotonicNs(){
     return uint64_t(t.tv_sec)*1000000000ULL+uint64_t(t.tv_nsec);
 }
 inline uint8_t clip(int x){return uint8_t(x<0?0:x>255?255:x);}
+// Branchless 1-cycle [0,255] clamp on ARMv7-A (base ISA, zero NEON).
+inline uint32_t satU8(int x){
+#if defined(__ARM_ARCH_7A__)
+    uint32_t r;
+    __asm__("usat %0, #8, %1" : "=r"(r) : "r"(x));
+    return r;
+#else
+    return clip(x);
+#endif
+}
 // Bit-exact lossless pack: Y8 (0..7) | Cb24 (8..31) | Cr24 (32..55).
 // Averaging two entries matches the reference per-pixel integer formula bit-for-bit.
 inline uint64_t pack(const uint8_t* rgb){
@@ -226,9 +237,9 @@ SL_HOT_ALIGN void previewRow(const uint8_t* row,uint8_t* out,int outWidth,const 
 #endif
         const int yy=int((code&1U)?(pair>>24):((pair>>8)&255U));
         const int u=int(pair&255U)-128,v=int((pair>>16)&255U)-128;
-        const uint32_t r=clip(yy+((91881*v+32768)>>16));
-        const uint32_t g=clip(yy+((-22554*u-46802*v+32768)>>16));
-        const uint32_t b=clip(yy+((116130*u+32768)>>16));
+        const uint32_t r=satU8(yy+((91881*v+32768)>>16));
+        const uint32_t g=satU8(yy+((-22554*u-46802*v+32768)>>16));
+        const uint32_t b=satU8(yy+((116130*u+32768)>>16));
         uint32_t pixel=r|(g<<8)|(b<<16)|0xFF000000U;
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
         pixel=__builtin_bswap32(pixel);
@@ -555,19 +566,135 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
         *profile=out;
     }
 }
-void preview_uyvy(const uint8_t* source,int width,int height,size_t stride,uint8_t* rgba,int outWidth,int outHeight,size_t outStride){
-    if(!source||!rgba||width<2||width%2||height<1||outWidth<1||outHeight<1||outWidth>width||outHeight>height||stride<size_t(width)*2||outStride<size_t(outWidth)*4)
+struct PreviewWork {
+    const uint8_t* source;
+    int width,height;
+    size_t stride;
+    uint8_t* rgba;
+    int outWidth,outHeight,begin,end;
+    size_t outStride;
+    const uint32_t* sourceCode;
+    char error[160];
+};
+SL_HOT_ALIGN void* runPreview(void* opaque){
+    PreviewWork& w=*static_cast<PreviewWork*>(opaque);
+    try{
+        std::vector<uint8_t> storage(size_t(w.width)*2+64);
+        uint8_t* row=reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(storage.data())+63U)&~uintptr_t(63U));
+        for(int y=w.begin;y<w.end;y++){
+            copyFromDevice(row,w.source+size_t(y*w.height/w.outHeight)*w.stride,size_t(w.width)*2);
+            previewRow(row,w.rgba+size_t(y)*w.outStride,w.outWidth,w.sourceCode);
+        }
+    }catch(const std::exception& e){snprintf(w.error,sizeof(w.error),"%s",e.what());}
+    catch(...){snprintf(w.error,sizeof(w.error),"UYVY preview worker failed");}
+    return nullptr;
+}
+void preview_uyvy(const uint8_t* source,int width,int height,size_t stride,uint8_t* rgba,int outWidth,int outHeight,size_t outStride,int workers){
+    if(!source||!rgba||width<2||width%2||height<1||outWidth<1||outHeight<1||outWidth>width||outHeight>height
+            ||stride<size_t(width)*2||outStride<size_t(outWidth)*4||workers<1||workers>4)
         throw std::runtime_error("invalid UYVY preview geometry");
-    std::vector<uint8_t> storage(size_t(width)*2+64);
-    uint8_t* row=reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(storage.data())+63U)&~uintptr_t(63U));
     std::vector<uint32_t> sourceCode(outWidth);
     for(int x=0;x<outWidth;x++){
         const uint32_t sx=uint32_t(x*width/outWidth);
         sourceCode[x]=((sx&~1U)*2U)|(sx&1U);
     }
-    for(int y=0;y<outHeight;y++){
-        copyFromDevice(row,source+size_t(y*height/outHeight)*stride,size_t(width)*2);
-        previewRow(row,rgba+size_t(y)*outStride,outWidth,sourceCode.data());
+    const int active=(workers>1&&outHeight>=workers*8)?workers:1;
+    PreviewWork tasks[4];pthread_t threads[3];int started=0;
+    for(int i=0;i<active;i++)
+        tasks[i]=PreviewWork{source,width,height,stride,rgba,outWidth,outHeight,
+            outHeight*i/active,outHeight*(i+1)/active,outStride,sourceCode.data(),{0}};
+    for(int i=1;i<active;i++){
+        if(pthread_create(&threads[started],nullptr,runPreview,&tasks[i])){
+            for(int j=0;j<started;j++)pthread_join(threads[j],nullptr);
+            throw std::runtime_error("UYVY preview worker creation failed");
+        }
+        started++;
+    }
+    runPreview(&tasks[0]);
+    for(int i=0;i<started;i++)pthread_join(threads[i],nullptr);
+    for(int i=0;i<active;i++)if(tasks[i].error[0])throw std::runtime_error(tasks[i].error);
+}
+static const uint8_t kPoolAlpha[256]={
+    75,70,68,67,66,65,64,63,62,61,60,59,59,58,57,57,
+    56,56,55,55,54,54,53,53,52,52,51,51,50,50,49,49,
+    48,48,48,47,47,46,46,46,45,45,45,44,44,44,43,43,
+    43,42,42,42,41,41,41,40,40,40,39,39,39,38,38,38,
+    38,37,37,37,36,36,36,36,35,35,35,34,34,34,34,33,
+    33,33,33,32,32,32,32,31,31,31,31,30,30,30,30,29,
+    29,29,29,28,28,28,28,27,27,27,27,27,26,26,26,26,
+    25,25,25,25,25,24,24,24,24,23,23,23,23,23,22,22,
+    22,22,22,21,21,21,21,21,20,20,20,20,20,19,19,19,
+    19,19,18,18,18,18,18,17,17,17,17,17,16,16,16,16,
+    16,16,15,15,15,15,15,14,14,14,14,14,14,13,13,13,
+    13,13,12,12,12,12,12,12,11,11,11,11,11,11,10,10,
+    10,10,10,10, 9, 9, 9, 9, 9, 9, 8, 8, 8, 8, 8, 8,
+     7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5,
+     5, 5, 5, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3,
+     2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0
+};
+// Single-pass native RGBA_8888 negative + dual dark developer pools for
+// DevelopingPreview: operates directly on AndroidBitmap_lockPixels buffers
+// with zero Java int[] allocation and 32-bit ARMv7 arithmetic (zero NEON).
+SL_HOT_NOINLINE_ALIGN void negative_thumbnail_rgba(const uint8_t* src,size_t srcStride,uint8_t* dst,size_t dstStride,int width,int height){
+    if(!src||!dst||width<1||height<1||width>4096||height>4096||srcStride<size_t(width)*4||dstStride<size_t(width)*4)
+        throw std::runtime_error("invalid negative thumbnail geometry");
+    const int cx1=int(std::floor(double(width)*0.8+0.5));
+    const int cy1=int(std::floor(double(height)*3.2+0.5));
+    const int cx2=int(std::floor(double(width)*3.4+0.5));
+    const int cy2=int(std::floor(double(height)*0.6+0.5));
+    const double r1=double(width)*2.6,r2=double(width)*2.4;
+    const uint32_t r1Sq=uint32_t(std::max<double>(1.0,std::floor(r1*r1+0.5)));
+    const uint32_t r2Sq=uint32_t(std::max<double>(1.0,std::floor(r2*r2+0.5)));
+    const uint32_t inv1=r1Sq<=1U?0U:uint32_t((256ULL<<24)/r1Sq);
+    const uint32_t inv2=r2Sq<=1U?0U:uint32_t((256ULL<<24)/r2Sq);
+    for(int y=0;y<height;y++){
+        const uint8_t* srow=src+size_t(y)*srcStride;
+        uint8_t* drow=dst+size_t(y)*dstStride;
+        const int y4=y<<2;
+        const int dy1=y4-cy1,dy2=y4-cy2;
+        const uint32_t dy1Sq=uint32_t(int32_t(dy1)*int32_t(dy1));
+        const uint32_t dy2Sq=uint32_t(int32_t(dy2)*int32_t(dy2));
+        int dx1=-cx1,dx2=-cx2;
+        for(int x=0;x<width;x++,dx1+=4,dx2+=4){
+            uint32_t px;
+            memcpy(&px,srow+size_t(x)*4,sizeof(px));
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+            px=__builtin_bswap32(px);
+#endif
+            const int r=int(px&255U),g=int((px>>8)&255U),b=int((px>>16)&255U);
+            uint32_t nr=satU8(245-((218*r+128)>>8));
+            uint32_t ng=satU8(205-((218*g+128)>>8));
+            uint32_t nb=satU8(155-((192*b+128)>>8));
+            const uint32_t d1=uint32_t(int32_t(dx1)*int32_t(dx1))+dy1Sq;
+            if(d1<r1Sq){
+                uint32_t i1=uint32_t((uint64_t(d1)*inv1)>>24);
+                if(i1>255U)i1=255U;
+                const uint32_t a1=kPoolAlpha[i1];
+                if(a1){
+                    const uint32_t keep=256U-a1;
+                    nr=(nr*keep+8U*a1)>>8;
+                    ng=(ng*keep+13U*a1)>>8;
+                    nb=(nb*keep+17U*a1)>>8;
+                }
+            }
+            const uint32_t d2=uint32_t(int32_t(dx2)*int32_t(dx2))+dy2Sq;
+            if(d2<r2Sq){
+                uint32_t i2=uint32_t((uint64_t(d2)*inv2)>>24);
+                if(i2>255U)i2=255U;
+                const uint32_t a2=kPoolAlpha[i2];
+                if(a2){
+                    const uint32_t keep=256U-a2;
+                    nr=(nr*keep+8U*a2)>>8;
+                    ng=(ng*keep+13U*a2)>>8;
+                    nb=(nb*keep+17U*a2)>>8;
+                }
+            }
+            uint32_t out=(px&0xFF000000U)|nr|(ng<<8)|(nb<<16);
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+            out=__builtin_bswap32(out);
+#endif
+            memcpy(drow+size_t(x)*4,&out,sizeof(out));
+        }
     }
 }
 }

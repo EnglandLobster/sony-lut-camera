@@ -1,3 +1,9 @@
+# v0.12.4-beta.9
+
+- **并行化原图预览采样并改用原生 C++ 单遍内核生成显影底片。**
+  - **优化目的**：消除 A5100 真机 `lut_begin` 前 `develop_preview_copy` 串行耗时（`139–231 ms`，避免 3 遍软件 Skia 滤镜以及 Android 2.3 Dalvik 解释器下分配 240 KiB `int[]` 触发 GC 导致的 `233–363 ms` 回退）以及调色期间 `previewRow` 的逐像素分支饱和开销（`107–184 ms`）。
+  - **优化方法**：`preview_uyvy` 增加最多 4 线程并行行切片（`Native_devicePreview` 按在线核心数启用）；`previewRow` 在 ARMv7-A 改用单周期零分支 `usat`（`satU8`，零 NEON、逐字节等价）；`DevelopingPreview.fromOwnedThumbnail` 通过 JNI `Native.negativeThumbnail` 调用原生 `sl::negative_thumbnail_rgba`（直接操作 `AndroidBitmap_lockPixels` 缓冲，零 Java `int[]` 堆分配，32 位整数 + `kPoolAlpha` 查找表 + `usat`），并在无 `.so` 的主机测试中自动回退纯 Java `NegativeThumbnail.apply`。
+
 # v0.12.4-beta.8
 
 - **新增「极速调色」双模式开关（默认关闭）。** LUT 库 → MENU（应用设置）→「极速调色」可在「关」（逐像素无损精确调色，与原版逐字节一致）与「开」（L2 常驻 `64×64×128` 顺序槽位池直接查表 + ARMv7 `uqadd8`/`uhadd8` 2×2 Bayer 抖动，零插值、零乘法、零 NEON）间切换；设置通过 Intent extra `fast_grading` 传入拍摄进程并在 `CAP*.TXT` 中记录 `grading_mode` 与 `fast_table_*` 指标。

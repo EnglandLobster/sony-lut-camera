@@ -14,6 +14,7 @@ final class DevelopingPreview {
             recycle(positive);recycle(negative);recycle(composite);positive=null;negative=null;composite=null;
         }
     }
+    private static volatile boolean nativeNegative=true;
     private final DevelopTimeline timeline=new DevelopTimeline();
     private Source source;
     private int compositeAlpha=-1;
@@ -42,18 +43,17 @@ final class DevelopingPreview {
             frame.positive=thumbnail;
             int width=frame.positive.getWidth(),height=frame.positive.getHeight();
             frame.negative=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
-            Paint paint=new Paint();
-            paint.setColorFilter(new ColorMatrixColorFilter(new float[]{
-                -.85f,0,0,0,245, 0,-.85f,0,0,205, 0,0,-.75f,0,155, 0,0,0,1,0}));
-            Canvas canvas=new Canvas(frame.negative);
-            canvas.drawBitmap(frame.positive,0,0,paint);
-            // Bake the broad developer pools once into the negative. They
-            // dissolve with it; no shader evaluation during animation frames.
-            paint.setColorFilter(null);paint.setAlpha(75);
-            paint.setShader(new RadialGradient(width*.2f,height*.8f,width*.65f,0xff080d11,0x00080d11,Shader.TileMode.CLAMP));
-            canvas.drawRect(0,0,width,height,paint);
-            paint.setShader(new RadialGradient(width*.85f,height*.15f,width*.6f,0xff080d11,0x00080d11,Shader.TileMode.CLAMP));
-            canvas.drawRect(0,0,width,height,paint);
+            boolean done=false;
+            if(nativeNegative){
+                try{Native.negativeThumbnail(frame.positive,frame.negative);done=true;}
+                catch(LinkageError ignored){nativeNegative=false;}
+            }
+            if(!done){
+                int[] pixels=new int[width*height];
+                frame.positive.getPixels(pixels,0,width,0,0,width,height);
+                NegativeThumbnail.apply(pixels,width,height);
+                frame.negative.setPixels(pixels,0,width,0,0,width,height);
+            }
             frame.composite=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
             frame.compositeCanvas=new Canvas(frame.composite);
             return frame;

@@ -164,13 +164,42 @@ int main(){try{
         }
         double blkPsnr=blkSq>0?10.0*std::log10(255.0*255.0*double(blkCount)/blkSq):99.0;
         require(blkPsnr>50.0,"fast table 2x2 dithered PSNR regressed");
-        std::vector<uint8_t> fastSeparate(ps*ph+64,0x5c),fastFusedReview(ps*ph+64,0x5c);
-        sl::preview_uyvy(fast4.data(),width,height,stride,fastSeparate.data(),pw,ph,ps);
+        std::vector<uint8_t> fastSeparate(ps*ph+64,0x5c),fastSeparate4(ps*ph+64,0x5c),fastFusedReview(ps*ph+64,0x5c);
+        sl::preview_uyvy(fast4.data(),width,height,stride,fastSeparate.data(),pw,ph,ps,1);
+        sl::preview_uyvy(fast4.data(),width,height,stride,fastSeparate4.data(),pw,ph,ps,4);
+        require(fastSeparate4==fastSeparate,"4-worker preview_uyvy differed from 1-worker preview_uyvy");
         auto fastFused=scene;sl::PreviewTarget fastTarget{fastFusedReview.data(),pw,ph,ps};
         sl::apply_uyvy(lut,fastFused.data(),width,height,stride,4,true,nullptr,&fastTarget,nullptr,nullptr,nullptr,&fastTable);
         require(fastFused==fast4&&fastFusedReview==fastSeparate,"fast table fused review mismatch");
         printf("PASS %s: bit-exact lossless (max float err %d/255), fast_yuv64x64x128 (keys %zu, mean %.2f LSB, max %d, PSNR %.1f dB, 2x2 PSNR %.1f dB)\n",
                name,maxError,fastKeys,meanAbs,fastMax,psnr,blkPsnr);
+    }
+    // Verify native RGBA_8888 negative_thumbnail_rgba: warm inversion, white clamp,
+    // alpha preservation, dual dark developer pools, and row-stride guard bytes.
+    {
+        const int nw=300,nh=200;const size_t nstride=size_t(nw)*4+16;
+        std::vector<uint8_t> nsrc(size_t(nh)*nstride,0),ndst(size_t(nh)*nstride,0x6b);
+        for(int y=0;y<nh;y++)for(int x=0;x<nw;x++)nsrc[size_t(y)*nstride+size_t(x)*4+3]=0xff;
+        sl::negative_thumbnail_rgba(nsrc.data(),nstride,ndst.data(),nstride,nw,nh);
+        const uint8_t* p1=ndst.data()+size_t(160)*nstride+size_t(60)*4;
+        const uint8_t* p2=ndst.data()+size_t(30)*nstride+size_t(255)*4;
+        const uint8_t* cor=ndst.data();
+        require(p1[3]==0xff&&p2[3]==0xff&&cor[3]==0xff,"negative_thumbnail_rgba alpha not preserved");
+        require(p1[0]<cor[0]&&p2[0]<cor[0]&&p1[0]>=165&&p1[0]<=185&&p2[0]>=165&&p2[0]<=185,"negative_thumbnail_rgba pool darkening wrong");
+        for(int y=0;y<nh;y++)for(size_t x=size_t(nw)*4;x<nstride;x++)
+            require(ndst[size_t(y)*nstride+x]==0x6b,"negative_thumbnail_rgba overwrote stride guard");
+        const int pw=133,ph=200;const size_t pstride=size_t(pw)*4+8;
+        std::vector<uint8_t> psrc(size_t(ph)*pstride,0),pdst(size_t(ph)*pstride,0x5a);
+        for(int y=0;y<ph;y++)for(int x=0;x<pw;x++){
+            uint8_t* q=psrc.data()+size_t(y)*pstride+size_t(x)*4;q[0]=q[1]=q[2]=0;q[3]=0xff;
+        }
+        sl::negative_thumbnail_rgba(psrc.data(),pstride,pdst.data(),pstride,pw,ph);
+        require(pdst[0]==245&&pdst[1]==205&&pdst[2]==155&&pdst[3]==0xff,"negative_thumbnail_rgba un-vignetted black mismatch");
+        for(int y=0;y<ph;y++)for(int x=0;x<pw;x++){
+            uint8_t* q=psrc.data()+size_t(y)*pstride+size_t(x)*4;q[0]=q[1]=q[2]=255;q[3]=0x80;
+        }
+        sl::negative_thumbnail_rgba(psrc.data(),pstride,pdst.data(),pstride,pw,ph);
+        require(pdst[0]==28&&pdst[1]==0&&pdst[2]==0&&pdst[3]==0x80,"negative_thumbnail_rgba white clamp/alpha mismatch");
     }
     sl::Lut identity;identity.load("out/tests/ID33.CUB");std::vector<uint8_t> gray(1024);
     for(int i=0;i<256;i++){gray[i*4]=128;gray[i*4+1]=i;gray[i*4+2]=128;gray[i*4+3]=i;}auto saved=gray;
