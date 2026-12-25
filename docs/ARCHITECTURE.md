@@ -40,7 +40,7 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 ## 直方图
 
-`LumaHistogram`（`android/ui/`，纯 Java）把 Sony 的 128 档 short[] 或回看位图的 BT.601 亮度归入 128 档，按总数归一成 64 列（一列占全部样本 6% 即满格，同 Sony `GraphView`），并判断两端是否溢出；`HistogramGate`（纯 Java）管 200 ms 节流和监听登记条件。`CameraHistogram` 用反射登记 `CameraEx.setPreviewAnalizeListener`：A6300 固件的 sony.cameraex 中该方法调 `native_setCallback(13)`，传 null 调 `native_unsetCallback(13)`；回调 `onAnalizedData(AnalizedData, CameraEx)` 的 `hist` 是 `com.sony.scalar.meta.Histogram`（Y/R/G/B 均为 short[]），libcameraex_jni 要求 Y 为 128 个元素（A6300、RX100M5 固件字符串）；回调投递到打开相机的线程的 Looper，即 UI 线程。是否支持只看参数 `preview-analize-supported`（`ParametersModifier.isSupportedPreviewAnalize` 的实现即读这个键）。取景直方图反映相机原生取景信号（LUT 之前）；回看直方图由 `HistogramGraphics.sample` 对屏幕上的成片或原片位图隔点取样，在 UI 线程完成。`PhotoHud` 只重画直方图框所在的区域。
+`LumaHistogram`（`android/ui/`，纯 Java）把 Sony 的 128 档 short[] 或回看位图的 BT.601 亮度归入 128 档，按总数归一成 64 列（一列占全部样本 6% 即满格，同 Sony `GraphView`），并判断两端是否溢出；`HistogramGate`（纯 Java）管 200 ms 节流和监听登记条件。`CameraHistogram` 用反射登记 `CameraEx.setPreviewAnalizeListener`：A6300 固件的 sony.cameraex 中该方法调 `native_setCallback(13)`，传 null 调 `native_unsetCallback(13)`；回调 `onAnalizedData(AnalizedData, CameraEx)` 的 `hist` 是 `com.sony.scalar.meta.Histogram`（Y/R/G/B 均为 short[]），libcameraex_jni 要求 Y 为 128 个元素（A6300、RX100M5 固件字符串）；回调投递到打开相机的线程的 Looper，即 UI 线程。是否支持只看参数 `preview-analize-supported`（`ParametersModifier.isSupportedPreviewAnalize` 的实现即读这个键）。取景直方图反映相机原生取景信号（LUT 之前）；正常拍摄在 `Native.deviceLutReviewRegion` 的 `apply_uyvy` 调色期间按行并行融合计算成片与原片 128 档亮度直方图（与 `HistogramGraphics.sample` 逐档等价），直接回传给 `PhotoHud` 显示，避免调色后单线程冷扫 `750×500` 位图；相册及其他无融合数据的路径仍由 `HistogramGraphics.sample` 在 UI 线程隔点取样，开启「极速抓拍」时跳过回看位图与直方图。`PhotoHud` 只重画直方图框所在的区域。
 
 `PhotoActivity` 继承 `capture/PreJpegProbeActivity`，生产与诊断逻辑尚共享该基类。目录分类没有把旧探针从 APK 删除，也不代表已经完成模块拆分。
 
@@ -64,7 +64,7 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 产品在 `configureSequence()` 注册拍摄序列时通过 `CaptureShotParameters` 缓存一次参数快照（目标尺寸、同比例原档、`shotBase` 与 `develop_settings`），`receiveRaw()` 优先复用该缓存避免快门后同步 `camera.getParameters()` 跨进程读取，模式转盘变化或会话关闭时使缓存失效，缺失或失效时自动回退到实时读取；下一次取景启动时复用该次校验结果，读回失败或运行严格诊断时在重新启动取景前重新读回。缩放和裁切只在平台版本 `PROP_VERSION_PLATFORM` ≥ 2.10 的机身上使用（`FilterStorePolicy`，按 major.minor 数字比较，读不到按不允许）。低于 2.10 时，`PhotoFormat` 只提供原生画幅的 L，`CaptureSetup` 按同一规则把旧偏好解析成原生 L，`CapturePrescale.apply` 不打开任何滤镜（日志 `prescale_disabled reason=platform_pf`），`storeToCamera` 与失败补存最后再拒绝滤镜输出。依据是 momo A6000 3.21（PF 2.4）：S 档保存 `ScaleImageFilter` 输出时约每 5 张整机重启一次，beta.8 两次重启都在应用没有任何相机调用的等待期间；L 存显影缓冲没有出过事。PF 值取自各固件备份 0x01660024 与用户日志：A7／A7R／A5000 2.3，A6000／HX60／HX400 2.4，A7S／RX100 III 2.6，A5100 2.7，A7 II 2.10，A7R II／A7S II／RX1R II／RX100 IV／RX10 II 2.14，A6300 2.15，RX100 V 2.16，A6500 2.17。M/S 先用 Sony `ScaleImageFilter` 缩到同画幅的像素档。仅成片的跨画幅 M/S 在缩放结果通过 UYVY 校验后释放显影缓冲，再用 `CropImageFilter` 居中裁到读回尺寸，两阶段最多同时持有两个缓冲。L 跨画幅只裁切。调色覆盖最终缓冲的整个有效区，回看可单独按目标比例取样。滤镜失败时在最近一次通过校验的缓冲上整幅调色，由 Sony 按相机参数保存。两阶段的裁切失败时使用缩放缓冲。日志 `prescale_done` 和 `prescale_fallback` 记录实际输出尺寸及 `scale_ms`、`crop_ms`。
 
-「＋原片」仍可执行单阶段缩放或裁切。成功时第一次保存接收未修改的显影缓冲，第二次保存接收独立的调色缓冲。跨画幅 M/S 跳过两阶段滤镜，记录 `prescale_skipped reason=original_holds_slot`，由 Sony 在保存时处理尺寸和画幅。沿用显影输出时，两次保存共用缓冲，原片预览在第一次保存之前取样。「＋RAW」沿用 `DefaultDevelopFilter` 输出的整个有效区，保留单次保存的 ARW 关联。仅成片和使用独立缓冲的拍摄在 LUT 行处理过程中生成调色前后两张回看图；开启动画时额外提取小尺寸源缩略图供动画先显示。回看直方图从已缩小的 RGBA 预览取样。JPEG 画质选「本机最高」时按机身广告的 95、50、25 优先顺序选择，也可明确选择某一档。
+「＋原片」仍可执行单阶段缩放或裁切。成功时第一次保存接收未修改的显影缓冲，第二次保存接收独立的调色缓冲。跨画幅 M/S 跳过两阶段滤镜，记录 `prescale_skipped reason=original_holds_slot`，由 Sony 在保存时处理尺寸和画幅。沿用显影输出时，两次保存共用缓冲，原片预览在第一次保存之前取样。「＋RAW」沿用 `DefaultDevelopFilter` 输出的整个有效区，保留单次保存的 ARW 关联。仅成片和使用独立缓冲的拍摄在 LUT 行处理过程中生成调色前后两张回看图，并在工作线程内并行融合累加 128 档亮度直方图；开启动画时额外提取小尺寸源缩略图供动画先显示（开启「极速抓拍」时全部跳过）。相册与无融合数据的路径仍从已缩小的 RGBA 预览取样直方图。JPEG 画质选「本机最高」时按机身广告的 95、50、25 优先顺序选择，也可明确选择某一档。
 
 `CaptureStoreCompletion` 统一判定原片和成片保存完成。收到 Sony 具名完成通知且 RPC 已返回时，所有机型都核对新文件路径、JPEG 文件头尺寸和文件尾：Sony 在最后一张图的 EOI 之后用 0 补齐到簇边界，文件以 SOI 开头、最后的非零字节是 EOI 即视为写完，不再整文件回读（回读约 5 MB/s，每个文件 2–5 秒）。文件尾不是这种形式时，退回原来的“稳定 + 整文件扫描”。缺失通知时，`CaptureIndexQueries` 的独立查询线程按预存水位查找尚未确认的 DCF 身份，再核验文件稳定性、文件尾（必要时整文件扫描）和尺寸。回调确认过的原片即使晚入库，也不会造成恢复歧义。空索引水位为 -1，允许记录序号 0。没有具名回调的旧协议机型，在提交保存前以本次会话最后确认的文件或索引最新记录为基准，推算下一 DCF 身份，只保留当时不存在的；RPC 返回后若索引尚无新记录，只核对这些确切路径，稳定、文件尾完整（必要时整文件扫描）、尺寸正确且唯一才确认。原片文件完整后才改写同一缓冲并提交成片，避免 RECORD_COUNT=2 下原片等索引、索引等成片的循环。
 
@@ -84,6 +84,9 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 `libsonylut.so`（`native/`，C++11，ARMv7-A 编译 `-marm`、不启用 NEON）直接在 Sony `DeviceMemory` 上对 8 位全范围 UYVY 显影图像执行 LUT 调色并同步采样回看位图：
 
 - **热函数对齐**：`SL_HOT_ALIGN` / `SL_HOT_NOINLINE_ALIGN`（64 字节对齐）与构建期条件 `-falign-functions=64` 固定 `Lut::apply`、`cachedRow`、`previewRow`、`apply_uyvy` 等热函数入口，避免无关链接布局变化引入 I-cache / 分支目标对齐抖动。
+- **逐阶段微剖析与 CPU 特性日志（`apply_uyvy` / `lut_done`）**：
+  - **优化目的**：在不干扰实拍耗时的前提下，将真机 `lut_ms` 精确拆解为非缓存总线读入、核心查表调色、总线写回与回看采样四段，并确认目标机身的在线核心数与可用指令集（`vfpv3`/`neon` 等），为后续定位热点提供实机数据依据。
+  - **优化方法**：各工作线程仅在行级边界累加 `copy_in`/`grade`/`copy_out`/`preview` 时长与 `same_uv` 命中数（严禁在逐像素循环内调用 `clock_gettime`），线程汇合后将各阶段最大值与四核总和（`*_ms`、`*_sum_ms`、`worker_ms`、`pairs`、`same_uv_pct`）连同进程内一次性缓存的 `/proc/cpuinfo` 摘要（`cpu`）写入 `lut_done` JSON。
 - **动态 32 行原子分块调度（`apply_uyvy` / `run`）**：
   - **优化目的**：A5100 v4 真机日志显示，静态 4 等分条带（`height*i/4 .. height*(i+1)/4`）在细节分布不均的画面（如上空下景）下出现明显木桶尾差：无损模式最慢线程比 4 核均值慢 **`187–205 ms`**（`CAP0` `3,144.5` vs `2,957.9 ms`、`CAP5` `3,132.1` vs `2,926.9 ms`），极速模式也有 **`52–80 ms`** 空等。
   - **优化方法**：工作线程共享 `volatile int nextRow = 0`，循环通过 `__sync_fetch_and_add(nextRow, 32)` 动态领取 32 行任务块（24MP 下共 125 块，原子争用极低且保留连续行局部性）直至处理完所有行；每块入口按原始整数公式以 64 位乘法重算 `previewY`，保证全图 UYVY 与融合 `preview`／`sourcePreview` 逐字节等价且零写冲突，同时按实际处理行数累加 `pairs`。

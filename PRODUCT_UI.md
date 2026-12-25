@@ -144,6 +144,10 @@ DISP 在 A6300、A6000、A7 等多数机身就是方向键上（扫描码 103）
 
 动画最多 8fps、使用最长 300×200、保持本张照片比例的独立缓冲；与保存等待重叠，照片保存完成立即显示成片，不等待动画。旧照片及迟到回调不得串入当前处理页。
 
+- 显影源缩略图由原生多线程 `preview_uyvy` 提取，负片由 JNI `Native.negativeThumbnail`（`sl::negative_thumbnail_rgba`，直接锁定 `Bitmap` 像素缓冲，零 Java `int[]` 分配；无 `.so` 的主机测试回退纯 Java `NegativeThumbnail.apply`，测试：`android-tests/NegativeThumbnailTest.java`）单遍生成，避免在 Android 2.3 Dalvik 解释器中触发大数组 GC。
+- 进入原生 LUT 调色窗口（`lut_begin` 到 `lut_done`）期间，`PreJpegProbeActivity` 通过 `PhotoHud.setLutGrading(true)` 暂停 `DevelopingPreview` 逐帧重绘与 `processingTick` 计时刷新，保留当前静态画面以减少与 4 个 native LUT 线程的 CPU 抢占，调色结束后在 `finally` 中恢复（测试：`android-tests/DevelopTimelineTest.java`）。
+- 开启「极速抓拍」时（仅成片／＋RAW 连续拍摄），直接跳过显影等待页与全屏回看，画面留在实时取景器，由右上角红／黄／绿状态点提示拍摄、保存与就绪状态。
+
 ### 拍摄页动效
 
 所有者 2026-12-02 在 A6300 上试过首页动效后要求拓展到拍摄界面，并确认了范围：只做右侧列表、白平衡偏移格和回看切换块；白平衡列表里 ← 归零、MENU 的含义不变。编排在 `PanelMotion`（纯 Java，复用 `UiMotion`），绘制在 `PhotoHud`。
@@ -164,7 +168,7 @@ DISP 在 A6300、A6000、A7 等多数机身就是方向键上（扫描码 103）
 - 卡片里的文字只画一遍；取景画面上的边缘读数仍然先描黑边再填色。
 - 列表的窗口规则与首页中栏相同（`UiList.windowStart`）：高亮上方留两行，到列表末尾仍显示满 7 行。所以在头两行和末尾几行高亮框自己移动，中间是行在滑。此前是选中项居中、行直接跳。
 - 样式与首页一致：卡片圆角 10、面板色 90% 不透明；高亮框圆角 10、琥珀描边、左侧圆角竖条、顶部 1 px 亮边（`UiDraw.focus`，首页和拍摄页共用）；序号写成「3 / 12」；提示里的中央键写成「●」。回看切换块两边都是琥珀块加深色字（此前「原片」选中是灰块）。偏移格的提示改为「方向键／拨轮调整 · ● 确认 · MENU 取消」（原来那句在卡片边缘被截断，轴的方向已标在格子四周）。
-- 「界面动效」开关同样管拍摄页和相册：LUT 库进入拍摄时用 Intent 参数 `ui_motion` 把值带给拍摄进程（与 `save_original`、`save_raw`、`capture_base` 相同），拍摄进程不读偏好文件；独立相册在主进程直接读 `ui_options`。关掉后全部直接到位，不排任何帧。
+- 「界面动效」开关同样管拍摄页和相册：LUT 库进入拍摄时用 Intent 参数 `ui_motion` 把值带给拍摄进程（与 `save_original`、`save_raw`、`capture_base`、`fast_grading`、`quick_capture` 相同），拍摄进程不读偏好文件；独立相册在主进程直接读 `ui_options`。关掉后全部直接到位，不排任何帧。
 - 慢机身保护：一段动画总共只画出 2 帧以内，或有一帧动画帧超过 50 ms，记为一次不合格；连续两次不合格，本次拍摄会话改为全部直接到位，不改用户保存的设置。被快门打断的动画不计。按键触发的整屏重画再慢也不算。
 - 诊断：每段动画结束在 logcat 记 `motion_settled screen= kind= frames= avg_ms= max_ms= full_ms=`。自动关闭时立即往诊断日志写一条 `ui_motion_degraded`；每次拍摄会话（和每次相册）结束时写一条 `ui_motion`，按动效类型（enter／move／cursor／toggle）给出段数、帧数、动画帧平均和最大耗时，以及最慢的整屏重画和是否已自动关闭，随 `REPORT.ZIP` 导出。
 - LUT 库「正在准备」页和拍摄页「正在准备拍摄」页的页眉对齐（LUT CAMERA 基线 y 34、分隔线 y 52、正文左边距 28），交接时不再跳 2 px。

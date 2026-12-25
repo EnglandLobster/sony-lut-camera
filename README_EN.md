@@ -25,6 +25,7 @@ Beta [v0.12.4-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases
 ## Features
 
 - **A true full 3D LUT on the final photo**: the camera evaluates the complete LUT grid for every pixel. Creative Style, Picture Effect or "film recipes" can only approximate a look with the few controls the body offers; a full 3D LUT reproduces the whole grade a colorist built, matching what you get when you apply the same LUT on a computer.
+- **Optional Fast grading and Quick capture (both Off by default)**: lossless bit-exact grading with developing animation and full-screen review stays the default. In MENU → App Settings, turn on **Fast grading** (L2-resident 64×64×128 lookup table with 2×2 Bayer dithering for much faster grading on small-cache bodies) or **Quick capture** (skips developing and full-screen review to stay on live view with a top-right red/yellow/green status dot while keeping full store-confirmation safety).
 - **Three save modes**: LUT photo only (default), +Original (also saves a JPEG without the LUT), +RAW (also saves the camera RAW with the same file number).
 - **Full size, highest quality by default**: the body's native aspect ratio at its largest size (6000×4000 on the A6300) and the highest JPEG quality the body supports. Full-frame bodies in APS-C mode save at the APS-C size (3936×2624 on the A7 II).
 - **Bring your own LUTs**: `.cube` files from 2³ to 65³, up to 64 MiB each, de-duplicated by content.
