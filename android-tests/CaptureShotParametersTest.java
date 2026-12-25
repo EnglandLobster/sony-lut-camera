@@ -51,6 +51,14 @@ public final class CaptureShotParametersTest {
         check(!outOfBounds.valid && "7952x5304".equals(outOfBounds.outOfBounds)
             && outOfBounds.target == null && outOfBounds.nativeTier == null, "out-of-bounds rejected cleanly");
 
+        String capture = new String(java.nio.file.Files.readAllBytes(
+            java.nio.file.Paths.get("android/capture/PreJpegProbeActivity.java")), "UTF-8");
+        String changed = capture.substring(capture.indexOf("ViewfinderControls.Host(){"));
+        changed = changed.substring(0, changed.indexOf("public void hint("));
+        check(changed.contains("cachedShotParameters=null;"), "a control change drops the snapshot");
+        check(capture.contains("event(\"develop_settings\",\"source=cached \"+cached.developSettings"),
+            "every shot records its settings");
+
         System.out.println("PASS_CAPTURE_SHOT_PARAMETERS");
     }
 }

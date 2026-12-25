@@ -365,7 +365,7 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.event("ui_motion","value="+next);
         page.motion(next);render();
     }
-    /** 极速调色 (应用设置): off by default (bit-exact lossless); on uses L2 33^3 YUV cube. */
+    /** 极速调色 (应用设置): off by default (bit-exact lossless); on uses the 64x64x128 YUV table. */
     private boolean fastGradingEnabled(){return getSharedPreferences(GradingMode.OPTIONS,0).getBoolean(GradingMode.OPTION_FAST,false);}
     private void toggleFastGrading(){
         boolean next=!fastGradingEnabled();
