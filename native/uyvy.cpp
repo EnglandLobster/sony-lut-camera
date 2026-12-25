@@ -250,7 +250,8 @@ SL_HOT_ALIGN void previewRow(const uint8_t* row,uint8_t* out,int outWidth,const 
 struct Work {
     const Lut* lut;
     uint8_t* data;
-    int width,begin,end;
+    int width,height;
+    volatile int* nextRow;
     size_t stride;
     bool staged;
     YuvLutTable* table;
@@ -279,51 +280,60 @@ SL_HOT_ALIGN void* run(void* opaque){Work& w=*static_cast<Work*>(opaque);
         else if(w.table){localReady.assign(w.snapshot,w.snapshot+65536);denied.assign(65536,0);}
         const CachedRowContext cachedCtx{w.lut,w.table,localReady.data(),denied.data(),w.table?w.table->block(0):nullptr};
         const FastRowContext fastCtx{w.lut,w.fastTable};
-        int previewY=w.preview?(std::max(0,w.begin-w.region.y)*w.preview->height+w.region.height-1)/w.region.height:0;
-        uint64_t copyInNs=0,gradeNs=0,copyOutNs=0,previewNs=0,sameUv=0;
+        const int chunkRows=32;
+        uint64_t copyInNs=0,gradeNs=0,copyOutNs=0,previewNs=0,sameUv=0,processedRows=0;
         uint64_t t=w.measure?monotonicNs():0;
         const uint64_t workerStart=t;
-        for(int y=w.begin;y<w.end;++y){uint8_t* device=w.data+size_t(y)*w.stride;uint8_t* row=w.staged?alignedRow:device;
-            if(w.staged){
-                copyFromDevice(row,device,size_t(w.width)*2);
-                if(w.measure){uint64_t now=monotonicNs();copyInNs+=now-t;t=now;}
-            }
-            const bool samples=w.preview&&previewY<w.preview->height
-                && w.region.y+previewY*w.region.height/w.preview->height==y;
-            if(samples&&w.sourcePreview){
-                previewRow(row+w.region.x*2,w.sourcePreview->rgba+size_t(previewY)*w.sourcePreview->stride,w.preview->width,w.previewCode);
-                if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
-            }
-            if(w.fastTable){fastRow(fastCtx,localSlot.data(),row,w.width,y);}
-            else if(w.table){cachedRow(cachedCtx,row,w.width,sameUv);}else{
-            for(int x=0;x<w.width;x+=2){const uint8_t* p=row+x*2;
-                int u=int(p[0])-128,v=int(p[2])-128;
-                int r=(91881*v+32768)>>16,g=(-22554*u-46802*v+32768)>>16,b=(116130*u+32768)>>16;
-                for(int k=0;k<2;++k){int yy=p[k*2+1];uint8_t* q=rgb.data()+(x+k)*3;q[0]=clip(yy+r);q[1]=clip(yy+g);q[2]=clip(yy+b);}
-            }
-            w.lut->apply(rgb.data(),w.width);
-            for(int x=0;x<w.width;x+=2){uint8_t* p=row+x*2;int us=0,vs=0;
-                for(int k=0;k<2;++k){const uint8_t* q=rgb.data()+(x+k)*3;int r=q[0],g=q[1],b=q[2];
-                    p[k*2+1]=clip((19595*r+38470*g+7471*b+32768)>>16);
-                    us+=-11059*r-21709*g+32768*b;vs+=32768*r-27439*g-5329*b;
+        for(;;){
+            const int chunkBegin=__sync_fetch_and_add(w.nextRow,chunkRows);
+            if(chunkBegin>=w.height)break;
+            const int chunkEnd=std::min(chunkBegin+chunkRows,w.height);
+            processedRows+=uint64_t(chunkEnd-chunkBegin);
+            int previewY=w.preview
+                ?int((int64_t(std::max(0,chunkBegin-w.region.y))*w.preview->height+w.region.height-1)/w.region.height)
+                :0;
+            for(int y=chunkBegin;y<chunkEnd;++y){uint8_t* device=w.data+size_t(y)*w.stride;uint8_t* row=w.staged?alignedRow:device;
+                if(w.staged){
+                    copyFromDevice(row,device,size_t(w.width)*2);
+                    if(w.measure){uint64_t now=monotonicNs();copyInNs+=now-t;t=now;}
                 }
-                p[0]=clip(((us+65536)>>17)+128);p[2]=clip(((vs+65536)>>17)+128);
-            }
-            }
-            if(w.measure){uint64_t now=monotonicNs();gradeNs+=now-t;t=now;}
-            if(samples){
-                previewRow(row+w.region.x*2,w.preview->rgba+size_t(previewY)*w.preview->stride,w.preview->width,w.previewCode);previewY++;
-                if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
-            }
-            if(w.staged){
-                memcpy(device,row,size_t(w.width)*2);
-                if(w.measure){uint64_t now=monotonicNs();copyOutNs+=now-t;t=now;}
+                const bool samples=w.preview&&previewY<w.preview->height
+                    && w.region.y+previewY*w.region.height/w.preview->height==y;
+                if(samples&&w.sourcePreview){
+                    previewRow(row+w.region.x*2,w.sourcePreview->rgba+size_t(previewY)*w.sourcePreview->stride,w.preview->width,w.previewCode);
+                    if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
+                }
+                if(w.fastTable){fastRow(fastCtx,localSlot.data(),row,w.width,y);}
+                else if(w.table){cachedRow(cachedCtx,row,w.width,sameUv);}else{
+                for(int x=0;x<w.width;x+=2){const uint8_t* p=row+x*2;
+                    int u=int(p[0])-128,v=int(p[2])-128;
+                    int r=(91881*v+32768)>>16,g=(-22554*u-46802*v+32768)>>16,b=(116130*u+32768)>>16;
+                    for(int k=0;k<2;++k){int yy=p[k*2+1];uint8_t* q=rgb.data()+(x+k)*3;q[0]=clip(yy+r);q[1]=clip(yy+g);q[2]=clip(yy+b);}
+                }
+                w.lut->apply(rgb.data(),w.width);
+                for(int x=0;x<w.width;x+=2){uint8_t* p=row+x*2;int us=0,vs=0;
+                    for(int k=0;k<2;++k){const uint8_t* q=rgb.data()+(x+k)*3;int r=q[0],g=q[1],b=q[2];
+                        p[k*2+1]=clip((19595*r+38470*g+7471*b+32768)>>16);
+                        us+=-11059*r-21709*g+32768*b;vs+=32768*r-27439*g-5329*b;
+                    }
+                    p[0]=clip(((us+65536)>>17)+128);p[2]=clip(((vs+65536)>>17)+128);
+                }
+                }
+                if(w.measure){uint64_t now=monotonicNs();gradeNs+=now-t;t=now;}
+                if(samples){
+                    previewRow(row+w.region.x*2,w.preview->rgba+size_t(previewY)*w.preview->stride,w.preview->width,w.previewCode);previewY++;
+                    if(w.measure){uint64_t now=monotonicNs();previewNs+=now-t;t=now;}
+                }
+                if(w.staged){
+                    memcpy(device,row,size_t(w.width)*2);
+                    if(w.measure){uint64_t now=monotonicNs();copyOutNs+=now-t;t=now;}
+                }
             }
         }
         if(w.measure){
             w.copyInNs=copyInNs;w.gradeNs=gradeNs;w.copyOutNs=copyOutNs;w.previewNs=previewNs;
             w.workerNs=t-workerStart;
-            w.pairs=uint64_t(w.end-w.begin)*uint64_t(w.width/2);
+            w.pairs=processedRows*uint64_t(w.width/2);
             w.samePair=0;w.sameUv=sameUv;
         }
     }catch(const std::exception& e){snprintf(w.error,sizeof(w.error),"%s",e.what());}
@@ -544,8 +554,9 @@ SL_HOT_ALIGN void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,s
         previewCode[x]=((sx&~1U)*2U)|(sx&1U);
     }
     const bool measure=profile!=nullptr;
+    volatile int nextRow=0;
     for(int i=0;i<workers;++i)
-        tasks[i]=Work{&lut,data,width,height*i/workers,height*(i+1)/workers,stride,staged,activeTable,fastTable,ready.data(),fastSnap.data(),
+        tasks[i]=Work{&lut,data,width,height,&nextRow,stride,staged,activeTable,fastTable,ready.data(),fastSnap.data(),
                       preview,sourcePreview,previewCode.data(),region,measure,0,0,0,0,0,0,0,0,{0}};
     for(int i=1;i<workers;++i){if(pthread_create(&threads[started],nullptr,run,&tasks[i])){
         for(int j=0;j<started;++j)pthread_join(threads[j],nullptr);throw std::runtime_error("UYVY worker creation failed");}++started;}

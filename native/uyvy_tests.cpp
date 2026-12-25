@@ -229,6 +229,34 @@ int main(){try{
     for(int i=0;i<8;i++){edges[i*4]=vals[i];edges[i*4+1]=vals[7-i];edges[i*4+2]=vals[(i+3)&7];edges[i*4+3]=vals[i];}
     sl::apply_uyvy(identity,edges.data(),16,1,32,2,true,nullptr,nullptr,nullptr,nullptr,nullptr,&idFast);
     for(size_t i=32;i<edges.size();i++)require(edges[i]==0xa7,"fast_yuv64x64x128 edge test overwrote guard");
+    // Verify 32-row dynamic atomic chunk scheduling produces bit-exact UYVY, preview, and sourcePreview
+    // across non-multiple-of-32 heights, small heights (< 32), and cropped preview regions.
+    sl::Lut dynLut;dynLut.load("out/tests/COLOR17.CUB");
+    const int dynHeights[]={13,32,77};
+    for(size_t hi=0;hi<3;hi++){
+        const int dw=40,dh=dynHeights[hi],dstride=dw*2+8;
+        std::vector<uint8_t> d1(size_t(dh)*dstride,0x55),d4;
+        for(int y=0;y<dh;y++)for(int x=0;x<dw;x+=2){
+            uint8_t* p=d1.data()+size_t(y)*dstride+x*2;
+            p[0]=uint8_t((x*7+y*5)&255);p[1]=uint8_t((x*3+y*11)&255);
+            p[2]=uint8_t((x*13+y*3+40)&255);p[3]=uint8_t((x*5+y*9+17)&255);
+        }
+        d4=d1;
+        const sl::UyvyRegion dreg={4,dh>16?5:2,dw-8,dh>16?dh-10:dh-4};
+        const int pw=16,ph=dh>16?11:5;
+        std::vector<uint8_t> p1(size_t(ph)*pw*4,0),p4(size_t(ph)*pw*4,0);
+        std::vector<uint8_t> s1(size_t(ph)*pw*4,0),s4(size_t(ph)*pw*4,0);
+        sl::PreviewTarget tp1{p1.data(),pw,ph,size_t(pw)*4},tp4{p4.data(),pw,ph,size_t(pw)*4};
+        sl::PreviewTarget ts1{s1.data(),pw,ph,size_t(pw)*4},ts4{s4.data(),pw,ph,size_t(pw)*4};
+        sl::UyvyProfile dp1,dp4;
+        sl::YuvLutTable dt1,dt4;
+        sl::apply_uyvy(dynLut,d1.data(),dw,dh,dstride,1,true,&dt1,&tp1,&ts1,&dreg,&dp1);
+        sl::apply_uyvy(dynLut,d4.data(),dw,dh,dstride,4,true,&dt4,&tp4,&ts4,&dreg,&dp4);
+        require(d1==d4,"dynamic 32-row lossless UYVY output diverged between 1 and 4 workers");
+        require(p1==p4,"dynamic 32-row lossless fused preview diverged between 1 and 4 workers");
+        require(s1==s4,"dynamic 32-row lossless fused sourcePreview diverged between 1 and 4 workers");
+        require(dp4.pairs==uint64_t(dh)*uint64_t(dw/2),"dynamic 32-row pairs count mismatch");
+    }
     bool rejected=false;try{sl::apply_uyvy(identity,gray.data(),511,1,1024,4);}catch(const std::exception&){rejected=true;}require(rejected,"odd UYVY width accepted");
-    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, extremes, edge bounds and invalid geometry");return 0;
+    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, extremes, edge bounds and invalid geometry");return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}
