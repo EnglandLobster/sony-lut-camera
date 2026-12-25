@@ -7,7 +7,7 @@ package io.github.englandlobster.lutcamera;
  * rearms, and the camera's own. With the camera's picture review ("自动检视")
  * off, its own comes 0.1-0.5 s after the shutter. With the review on, the camera
  * keeps showing its review for the menu time after the graded store and only then
- * returns to live view (about 1.85 s after the store at 2 s, 9.9 s at 10 s), or
+ * returns to live view (about 1.85 s after the store at 2 s, 9.9 s on one A7), or
  * sooner when the user half-presses. The app's own request is acknowledged within
  * 10-50 ms in both cases, so that alone does not mean live view is back: on an
  * A6300 two of four presses this early were refused. Field journals 2026-11/12:
@@ -19,7 +19,7 @@ package io.github.englandlobster.lutcamera;
  * the second notification stops waiting for the rest of the session. */
 final class LiveViewReturn {
     static final int NOTICES=2;
-    /** A half press ends the camera's review; live view followed in 0.11-0.44 s. */
+    /** A half press ends the camera's review; live view followed in 0.11-0.41 s. */
     static final long HALF_PRESS_MS=1500;
     /** Longer than the longest picture review the camera menu offers (10 s). */
     static final long LIMIT_MS=11000;
