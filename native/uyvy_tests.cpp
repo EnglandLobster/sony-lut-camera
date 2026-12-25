@@ -249,7 +249,7 @@ int main(){try{
         sl::PreviewTarget tp1{p1.data(),pw,ph,size_t(pw)*4},tp4{p4.data(),pw,ph,size_t(pw)*4};
         sl::PreviewTarget ts1{s1.data(),pw,ph,size_t(pw)*4},ts4{s4.data(),pw,ph,size_t(pw)*4};
         sl::UyvyProfile dp1,dp4;
-        sl::YuvLutTable dt1,dt4;
+        sl::YuvLutTable dt1,dt4;dt1.init();dt4.init();
         sl::apply_uyvy(dynLut,d1.data(),dw,dh,dstride,1,true,&dt1,&tp1,&ts1,&dreg,&dp1);
         sl::apply_uyvy(dynLut,d4.data(),dw,dh,dstride,4,true,&dt4,&tp4,&ts4,&dreg,&dp4);
         require(d1==d4,"dynamic 32-row lossless UYVY output diverged between 1 and 4 workers");
