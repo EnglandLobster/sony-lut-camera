@@ -40,6 +40,38 @@ private:
     pthread_mutex_t locks_[64];
     pthread_mutex_t budgetLock_;
 };
+// Zero-interpolation, L2-resident 64x64x128 direct YCbCr->YCbCr lookup pool
+// for opt-in "Fast grading" mode. Active chroma keys are allocated sequentially
+// into a contiguous slot pool (~128-180 KiB for a typical 24MP photo).
+class FastYuvTable {
+public:
+    static const size_t CHROMA_LEVELS=64;
+    static const size_t KEYS=CHROMA_LEVELS*CHROMA_LEVELS;
+    static const size_t Y_LEVELS=128;
+    static const size_t ENTRY_BYTES=sizeof(uint32_t);
+    static const size_t KEY_BYTES=Y_LEVELS*ENTRY_BYTES;
+    static const size_t POOL_BYTES=KEYS*KEY_BYTES;
+    static const int16_t EMPTY=-1;
+    static inline int chromaVal(unsigned c6){return c6==63U?255:int(c6*4U);}
+    static inline int lumaVal(unsigned y7){return y7==127U?255:int(y7*2U);}
+    FastYuvTable();
+    ~FastYuvTable();
+    void init();
+    bool ready() const{return pool_!=nullptr;}
+    const uint32_t* pool() const{return pool_;}
+    void snapshot(int16_t* dst) const;
+    int16_t ensureSlot(const Lut& lut,unsigned uv6);
+    size_t populatedKeys() const;
+    size_t residentBytes() const{return populatedKeys()*KEY_BYTES;}
+    size_t bytes() const{return pool_?POOL_BYTES:0;}
+private:
+    FastYuvTable(const FastYuvTable&);
+    FastYuvTable& operator=(const FastYuvTable&);
+    uint32_t* pool_;
+    int16_t slot_[KEYS];
+    uint16_t nextSlot_;
+    mutable pthread_mutex_t lock_;
+};
 // Full-range JPEG YCbCr, packed U Y0 V Y1; only active pixels are changed.
 struct PreviewTarget {uint8_t* rgba;int width,height;size_t stride;};
 struct UyvyRegion {
@@ -61,6 +93,6 @@ struct UyvyProfile {
 };
 void review_histogram(const PreviewTarget& preview,int step,int (&bins)[128]);
 void apply_uyvy(const Lut& lut,uint8_t* data,int width,int height,size_t stride,int workers,bool staged=true,YuvLutTable* table=nullptr,const PreviewTarget* preview=nullptr,
-                const PreviewTarget* sourcePreview=nullptr,const UyvyRegion* previewRegion=nullptr,UyvyProfile* profile=nullptr);
+                const PreviewTarget* sourcePreview=nullptr,const UyvyRegion* previewRegion=nullptr,UyvyProfile* profile=nullptr,FastYuvTable* fastTable=nullptr);
 void preview_uyvy(const uint8_t* source,int width,int height,size_t stride,uint8_t* rgba,int outWidth,int outHeight,size_t outStride);
 }

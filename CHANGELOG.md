@@ -1,3 +1,7 @@
+# v0.12.4-beta.8
+
+- **新增「极速调色」双模式开关（默认关闭）。** LUT 库 → MENU（应用设置）→「极速调色」可在「关」（逐像素无损精确调色，与原版逐字节一致）与「开」（L2 常驻 `64×64×128` 顺序槽位池直接查表 + ARMv7 `uqadd8`/`uhadd8` 2×2 Bayer 抖动，零插值、零乘法、零 NEON）间切换；设置通过 Intent extra `fast_grading` 传入拍摄进程并在 `CAP*.TXT` 中记录 `grading_mode` 与 `fast_table_*` 指标。
+
 # v0.12.4-beta.7
 
 - **原生 LUT 调色增加逐阶段微剖析与 CPU 特性日志。** 在 `sl::apply_uyvy` 中按行统计各工作线程的 `copy_in`、`grade`、`copy_out`、`preview` 耗时和同色度命中数（不进入逐像素循环），并在 `lut_done` 中输出一次性缓存的 `/proc/cpuinfo` 核心数与指令集摘要（`cpu`）。

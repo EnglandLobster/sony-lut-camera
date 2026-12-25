@@ -365,6 +365,14 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.event("ui_motion","value="+next);
         page.motion(next);render();
     }
+    /** 极速调色 (应用设置): off by default (bit-exact lossless); on uses L2 33^3 YUV cube. */
+    private boolean fastGradingEnabled(){return getSharedPreferences(GradingMode.OPTIONS,0).getBoolean(GradingMode.OPTION_FAST,false);}
+    private void toggleFastGrading(){
+        boolean next=!fastGradingEnabled();
+        if(!getSharedPreferences(GradingMode.OPTIONS,0).edit().putBoolean(GradingMode.OPTION_FAST,next).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
+        SupportDiagnostics.event("grading_mode","value="+GradingMode.logValue(next));
+        render();
+    }
     /** How far a page is from the home screen, for the direction of its entry. */
     private static int depth(String mode){return mode.equals("library")?0:mode.equals("options")?1:mode.equals("photo_format_choice")?3:2;}
     /** The page drawn last, to play an entry only when the page changes. */
@@ -450,6 +458,7 @@ public final class LibraryActivity extends Activity {
                 else if(item.equals("保存方式"))rows.add(new CameraPage.Row(title,saveOriginal()?I18n.t("另存一张未调色的 JPEG 原片"):saveRaw()?I18n.t("另存 RAW（同编号 ARW），附 Lightroom 用的 XMP"):I18n.t("只存 LUT 成片，出片最快、最省空间"),saveModeBadge(saveMode())));
                 else if(item.equals(PHOTO_FORMAT))rows.add(new CameraPage.Row(title,I18n.t("画幅比例、照片像素和 JPEG 画质"),I18n.t("打开")));
                 else if(item.equals("拍摄底色"))rows.add(new CameraPage.Row(title,CaptureBaseLook.modeDetail(captureBase()),CaptureBaseLook.modeLabel(captureBase())));
+                else if(item.equals("极速调色"))rows.add(new CameraPage.Row(title,fastGradingEnabled()?I18n.t("L2 紧凑 3D YUV 查表，显著提速（轻微色度近似）"):I18n.t("逐像素无损精确调色（与原版一致）"),fastGradingEnabled()?I18n.t("开"):I18n.t("关")));
                 else if(item.equals("界面动效"))rows.add(new CameraPage.Row(title,motionEnabled()?I18n.t("焦点滑动、右栏展开和页面过渡"):I18n.t("所有画面立即切换，不播放过渡"),motionEnabled()?I18n.t("开"):I18n.t("关")));
                 else if(item.equals("导出诊断日志"))rows.add(new CameraPage.Row(title,I18n.t("出问题后导出日志包，交给开发者分析"),I18n.t("导出")));
                 else if(item.equals("使用说明"))rows.add(new CameraPage.Row(title,I18n.t("色彩输入、按键和保存方式"),I18n.t("查看")));
@@ -626,6 +635,8 @@ public final class LibraryActivity extends Activity {
                     .putExtra(PhotoFormat.QUALITY,format.quality)
                     // 界面动效 for the capture process: it never reads the preference file.
                     .putExtra(UiMotion.EXTRA_ENABLED,motionEnabled())
+                    // 极速调色 for the capture process, like 界面动效.
+                    .putExtra(GradingMode.EXTRA_FAST,fastGradingEnabled())
                     // 拍摄底色 for the capture process, like 界面动效.
                     .putExtra(CaptureBaseLook.EXTRA,captureBase())
                     // 语言 for the capture process, like 界面动效.
@@ -723,6 +734,7 @@ public final class LibraryActivity extends Activity {
             else if(row.equals("保存方式")){cycleSaveMode();return;}
             else if(row.equals(PHOTO_FORMAT)){openPhotoFormat();return;}
             else if(row.equals("拍摄底色")){cycleCaptureBase();return;}
+            else if(row.equals("极速调色")){toggleFastGrading();return;}
             else if(row.equals("界面动效")){toggleMotion();return;}
             else if(row.equals("导出诊断日志")){exportDiagnostics();return;}
             else if(row.equals(LibraryHome.LANGUAGE)){cycleLanguage();return;}
