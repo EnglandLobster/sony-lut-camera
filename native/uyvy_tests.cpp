@@ -362,6 +362,26 @@ int main(){try{
                 require(fs[b]==rs[b],"fused source histogram diverged from review_histogram");
             }
         }
+        // Quick Capture path: preview=nullptr, sourcePreview=nullptr, histogram=nullptr
+        // produces byte-identical UYVY output with zero preview sampling cost.
+        std::vector<uint8_t> qcSrc(size_t(hh)*hstride,0);
+        for(int y=0;y<hh;y++)for(int x=0;x<hw*2;x++)qcSrc[size_t(y)*hstride+x]=uint8_t((x*17+y*31)&255);
+        std::vector<uint8_t> qcNoPrev=qcSrc,qcWithPrev=qcSrc;
+        std::vector<uint8_t> qcPrevRgba(size_t(hph)*hpw*4,0);
+        sl::PreviewTarget qcTp{qcPrevRgba.data(),hpw,hph,size_t(hpw)*4};
+        sl::YuvLutTable qcT1,qcT2;qcT1.init();qcT2.init();
+        sl::UyvyProfile qcProf{};
+        sl::apply_uyvy(dynLut,qcNoPrev.data(),hw,hh,hstride,4,true,&qcT1,nullptr,nullptr,nullptr,&qcProf,nullptr,nullptr);
+        sl::apply_uyvy(dynLut,qcWithPrev.data(),hw,hh,hstride,4,true,&qcT2,&qcTp,nullptr,&hreg,nullptr,nullptr,nullptr);
+        require(qcNoPrev==qcWithPrev,"null-preview lossless grading diverged from preview grading");
+        require(qcProf.previewMaxMs==0.0&&qcProf.previewSumMs==0.0,"null-preview grading spent non-zero preview time");
+        std::vector<uint8_t> qcFastNoPrev=qcSrc,qcFastWithPrev=qcSrc;
+        sl::FastYuvTable qcFt1,qcFt2;qcFt1.init();qcFt2.init();
+        sl::UyvyProfile qcFastProf{};
+        sl::apply_uyvy(dynLut,qcFastNoPrev.data(),hw,hh,hstride,4,true,nullptr,nullptr,nullptr,nullptr,&qcFastProf,&qcFt1,nullptr);
+        sl::apply_uyvy(dynLut,qcFastWithPrev.data(),hw,hh,hstride,4,true,nullptr,&qcTp,nullptr,&hreg,nullptr,&qcFt2,nullptr);
+        require(qcFastNoPrev==qcFastWithPrev,"null-preview fast grading diverged from preview grading");
+        require(qcFastProf.previewMaxMs==0.0&&qcFastProf.previewSumMs==0.0,"null-preview fast grading spent non-zero preview time");
     }
     bool rejected=false;try{sl::apply_uyvy(identity,gray.data(),511,1,1024,4);}catch(const std::exception&){rejected=true;}require(rejected,"odd UYVY width accepted");
     puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, VFP copy bounds, fastRow & cachedRow 2-pair unroll, extremes and invalid geometry");return 0;

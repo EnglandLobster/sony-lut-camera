@@ -28,7 +28,7 @@ final class LibraryHome {
      * actions (收藏, 删除) are behind →. 语言 / Language comes first so a
      * user who cannot read the current language finds it on the first row. */
     static final String LANGUAGE="语言";
-    static final String[] SETTINGS={LANGUAGE,"导入 LUT","应用内相册","保存方式","照片规格","拍摄底色","极速调色","界面动效","导出诊断日志","使用说明","退出应用"};
+    static final String[] SETTINGS={LANGUAGE,"导入 LUT","应用内相册","保存方式","照片规格","拍摄底色","极速调色","极速抓拍","界面动效","导出诊断日志","使用说明","退出应用"};
     /** Visible rows: six LUTs, eight categories per page. */
     static final int LIST_ROWS=6,CATEGORY_ROWS=8;
     /** Rows of context kept above the highlighted LUT while the list scrolls. */

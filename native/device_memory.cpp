@@ -348,8 +348,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
         JNIEnv* e,jclass owner,jobject image,jlong cache,jobject graded,jobject source,jint cropWidth,jint cropHeight,
         jint step,jintArray gradedBins,jintArray sourceBins,jstring descriptor,jboolean fastGrading){
     try {
-        if(!cache||!graded)throw std::runtime_error("missing prepared LUT or review");
-        if(gradedBins&&e->GetArrayLength(gradedBins)!=128)throw std::runtime_error("invalid review histogram");
+        if(!cache)throw std::runtime_error("missing prepared LUT");
+        if(gradedBins&&(!graded||e->GetArrayLength(gradedBins)!=128))throw std::runtime_error("invalid review histogram");
         if(sourceBins&&(!source||e->GetArrayLength(sourceBins)!=128))throw std::runtime_error("invalid review histogram");
         std::string expected;
         if(descriptor){const char* p=e->GetStringUTFChars(descriptor,nullptr);if(!p)return nullptr;expected=p;e->ReleaseStringUTFChars(descriptor,p);}
@@ -357,7 +357,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
         ReviewBitmap review(e,graded),reference(e,source);
         int gradedHist[128]={0},sourceHist[128]={0};
         sl::PreviewHistogram hist(step,gradedBins?gradedHist:nullptr,sourceBins?sourceHist:nullptr);
-        std::string result=applyImage(e,image,c.lut,&c.table,c.workers,&review.target,
+        std::string result=applyImage(e,image,c.lut,&c.table,c.workers,graded?&review.target:nullptr,
             source?&reference.target:nullptr,cropWidth,cropHeight,expected,owner,
             fastGrading?&c.fastTable:nullptr,(gradedBins||sourceBins)?&hist:nullptr);
         if(gradedBins){

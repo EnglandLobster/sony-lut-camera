@@ -1,3 +1,9 @@
+# v0.12.4-beta.15
+
+- **新增「极速抓拍」模式（默认关闭）：留在实时取景器，以右上角红／黄／绿状态点提示拍摄进度，跳过显影动画、回看采样与全屏回看。**
+  - **优化目的**：在原生调色与总线优化后，全屏显影缩略图（`source` / `graded`）、调色期 `750×500` 双回看图采样（`99–137 ms`，外加 3 MiB ARGB_8888 位图占用）与拍后全屏回看（`~156 ms` 首帧绘制且打断连续构图）成为约 `300–380 ms` 的纯 UI 链路开销，不利于扫街与抓拍。
+  - **优化方法**：① 新增 `QuickCaptureMode`，在 LUT 库 → MENU（应用设置）→「极速抓拍」提供开／关开关（默认关），持久化于 `ui_options`（`quick_capture`），经 Intent extra `quick_capture` 传给 `:capture` 进程（保持进程隔离，不读偏好文件）；② JNI `Native_deviceLutReviewRegion` 支持 `graded == null`，开启「极速抓拍」（仅成片／＋RAW 连续产品拍摄，「＋原片」与诊断校验保持原回看）时不分配回看位图、不生成显影动画，调色传入 `graded = null, source = null, bins = null` 完整省去 `previewRow` 与直方图；③ `PreJpegProbeActivity` 全程保持 `PhotoHud.mode = "live"`，在 `releaseQueued` 完成安全的 `camera.stopPreview()` 后立即 `rearm(q.shot)`（`prepareFilter` + `startPreview`），保留全部 `CaptureStoreCompletion` / `awaitPreviousStore` / 具名回执防漏拍机制；④ `PhotoHud` 在右上角绘制零分配、局部脏矩形刷新的状态点（红 = 拍摄／显影／调色、黄 = 保存／恢复取景、绿 = 可拍下一张；调色期间零周期定时器、DISP 纯净取景亦可见）。
+
 # v0.12.4-beta.14
 
 - **零乘法查表 `previewRow`、调色并行融合直方图与保存后并发恢复取景。**

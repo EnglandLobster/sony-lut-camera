@@ -453,6 +453,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(!active||destroyed||closed||!gate.busy()||!processingProgress.advance(shot,stage))return;
         processingText=text;
         android.util.Log.i("LutUI","capture_progress shot="+shot+" stage="+stage+" text="+text);
+        if(quickCaptureActive()){
+            if(productHud!=null)productHud.setQuickCaptureStatus(QuickCaptureMode.statusFor(true,stage,true,false));
+            return;
+        }
         if(!processingVisible){
             processingVisible=true;ui.removeCallbacks(hideReviewStatus);
             status.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
@@ -651,7 +655,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             recoveryFence=CaptureRecoveryFence.local(getFilesDir());
             if(recoveryFence.blocked())throw new IOException(I18n.t("上一张照片仍在保存核验，请先返回 LUT 库"));
         }
-        sd=Environment.getExternalStorageDirectory();run=productUi()?null:RunFiles.create(sd);event("prepare","phase="+phase+" save_original="+saveOriginal+" save_raw="+saveRaw+" grading_mode="+GradingMode.logValue(fastGrading())+" init_only="+initOnly+" init_stage="+initStage+" run="+run+" pid="+android.os.Process.myPid()+" fresh_session="+getIntent().getBooleanExtra("fresh_session",false)+" continuous="+continuous+" verify_payloads="+verifyPayloads+" overlap_original="+overlapOriginal+" source_reference="+sourceReferenceEnabled+" probe_token="+getIntent().getStringExtra("probe_token"));
+        sd=Environment.getExternalStorageDirectory();run=productUi()?null:RunFiles.create(sd);event("prepare","phase="+phase+" save_original="+saveOriginal+" save_raw="+saveRaw+" grading_mode="+GradingMode.logValue(fastGrading())+" quick_capture="+QuickCaptureMode.logValue(quickCapture())+" init_only="+initOnly+" init_stage="+initStage+" run="+run+" pid="+android.os.Process.myPid()+" fresh_session="+getIntent().getBooleanExtra("fresh_session",false)+" continuous="+continuous+" verify_payloads="+verifyPayloads+" overlap_original="+overlapOriginal+" source_reference="+sourceReferenceEnabled+" probe_token="+getIntent().getStringExtra("probe_token"));
         if(!initOnly)photoFiles=new PhotoFiles(sd,"handoff".equals(phase)?PhotoFiles.Format.ARW:PhotoFiles.Format.JPEG,!develops());
         Class<?> props=Class.forName("com.sony.scalar.sysutil.ScalarProperties");Method get=props.getMethod("getString",String.class);
         String memory=(String)get.invoke(null,"device.memory"),pixels=(String)get.invoke(null,"mem.rawimage.size.in.mega.pixel");
@@ -829,8 +833,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         advertisedSizes=p.get("picture-size-values");developedGeometry=captureGeometry;
         if(photoFiles!=null)photoFiles.expect(captureGeometry);
         if(lutSession()&&!initOnly){
-            prepareReviewBuffers(captureGeometry);
-            event("review_buffers_ready","geometry="+captureGeometry+" review="+captureGeometry.reviewWidth()+"x"+captureGeometry.reviewHeight());
+            if(quickCaptureActive()){
+                event("review_buffers_skipped","reason=quick_capture geometry="+captureGeometry);
+            }else{
+                prepareReviewBuffers(captureGeometry);
+                event("review_buffers_ready","geometry="+captureGeometry+" review="+captureGeometry.reviewWidth()+"x"+captureGeometry.reviewHeight());
+            }
         }
         // Explicit recovery for the recorded 0.6.18 transaction: the native
         // close restored quality50 but force-stop left smart zoom disabled.
@@ -971,6 +979,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
 
     private void prepareReviewBuffers(CaptureGeometry geometry){
+        if(quickCaptureActive())return;
         if(geometry.same(reviewGeometry))return;
         if(reviewGeometry!=null&&geometry.reviewWidth()==reviewGeometry.reviewWidth()
                 &&geometry.reviewHeight()==reviewGeometry.reviewHeight())return;
@@ -1350,11 +1359,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // this engine has run the same way for all its users (ILCE-7RM2 4.01).
         overlapThisShot=paired()&&overlapOriginal&&storeEvents!=null&&storeEvents.hasNamedReceipt()&&storeTest==null
                 &&(!alternateOverlap||shot%2==0);
-        event("armed","origin="+origin+" lut_cache_reused="+(shot>1)+" overlap_original="+overlapThisShot);
+        event("armed","origin="+origin+" lut_cache_reused="+(shot>1)+" overlap_original="+overlapThisShot+" quick_capture="+QuickCaptureMode.logValue(quickCaptureActive()));
         ui.post(new Runnable(){public void run(){if(shot==gate.shot()){clearOriginalReview();reviewing=false;review.setVisibility(View.INVISIBLE);review.setImageBitmap(null);}}});
-        developEnabledThisShot=productUi()&&uiMotion()&&getIntent().getBooleanExtra("develop_animation",true)
+        developEnabledThisShot=!quickCaptureActive()&&productUi()&&uiMotion()&&getIntent().getBooleanExtra("develop_animation",true)
                 &&(!getIntent().getBooleanExtra("develop_animation_alternate",false)||shot%2==1);
-        if(productHud!=null){productHud.hideLiveHint();productHud.liveHistogram.clear();productHud.beginDeveloping(shot,developEnabledThisShot);}
+        if(productHud!=null){
+            productHud.hideLiveHint();productHud.liveHistogram.clear();
+            if(quickCaptureActive())productHud.setQuickCaptureStatus(QuickCaptureMode.STATUS_GRADING);
+            else productHud.beginDeveloping(shot,developEnabledThisShot);
+        }
         event("develop_animation_mode","enabled="+developEnabledThisShot);
         processing(CaptureProgress.Stage.CAPTURE,I18n.t("正在拍摄"));
         ui.postDelayed(new Runnable(){public void run(){if(gate.busyShot(shot)){
@@ -1628,9 +1641,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 event("preview_stop_begin","shot="+q.shot+" written="+(q.file!=null)+" handed_off="+q.handedOff);
                 camera.stopPreview();long stopped=SystemClock.elapsedRealtime();
                 event("preview_stop_done","ms="+(stopped-start));
-                review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
-                android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped)+" queued=true");
-                if(continuous&&!verifyPayloads)rearm(q.shot);
+                if(quickCaptureActive()){
+                    if(productHud!=null)productHud.setQuickCaptureStatus(QuickCaptureMode.STATUS_SAVING);
+                    event("quick_capture_rearm","shot="+q.shot+" stop_preview_ms="+(stopped-start)+" written="+(q.file!=null)+" handed_off="+q.handedOff);
+                    rearm(q.shot);
+                }else{
+                    review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
+                    android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped)+" queued=true");
+                    if(continuous&&!verifyPayloads)rearm(q.shot);
+                }
             }catch(Throwable e){failure("show_review",e);}
         }});
     }
@@ -1733,8 +1752,14 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(stopAfterStore){recordPair();finishCapture();return;}
                 if(!active||destroyed){close();return;}
                 try{endProcessing();long start=SystemClock.elapsedRealtime();camera.stopPreview();long stopped=SystemClock.elapsedRealtime();
-                    review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
-                    android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped));
+                    if(quickCaptureActive()){
+                        if(productHud!=null)productHud.setQuickCaptureStatus(QuickCaptureMode.STATUS_SAVING);
+                        event("quick_capture_rearm","shot="+gate.shot()+" stop_preview_ms="+(stopped-start)+" queued=false");
+                        rearm(gate.shot());
+                    }else{
+                        review.setImageBitmap(lutReview);reviewing=true;awaitFirstFrame=true;review.setVisibility(View.VISIBLE);review.invalidate();reviewHistogram(lutReview);
+                        android.util.Log.i("SonyPreJpeg","review_setup stop_preview_ms="+(stopped-start)+" view_ms="+(SystemClock.elapsedRealtime()-stopped));
+                    }
                 }
                 catch(Throwable e){failure("show_review",e);}
             }});
@@ -1762,19 +1787,21 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(lutApplied)throw new IllegalStateException("LUT applied twice");
         if(retainedImage==null||!((Boolean)imageType.getMethod("isValid").invoke(retainedImage)).booleanValue())
             throw new IOException("retained YC invalid before LUT");
-        event("lut_begin","trigger="+trigger+" original_confirmed="+(originalFile!=null)+" no_jpeg_decode=true grading_mode="+GradingMode.logValue(fastGrading()));
+        event("lut_begin","trigger="+trigger+" original_confirmed="+(originalFile!=null)+" no_jpeg_decode=true grading_mode="+GradingMode.logValue(fastGrading())+" quick_capture="+QuickCaptureMode.logValue(quickCaptureActive()));
         long start=SystemClock.elapsedRealtime();processing(CaptureProgress.Stage.GRADE,I18n.t("正在应用 LUT"));
         setLutGrading(true);
         String stats;
         try{
-            stats=Native.deviceLutReviewRegion(retainedImage,lutCache,lutReview,
-                fuseSourceReference?sourceReference:null,reviewCropWidth(),reviewCropHeight(),reviewSampleStep(),
-                productUi()?gradedReviewBins:null,productUi()&&fuseSourceReference?sourceReviewBins:null,lutDescriptor,fastGrading());
+            boolean skipReview=quickCaptureActive();
+            stats=Native.deviceLutReviewRegion(retainedImage,lutCache,skipReview?null:lutReview,
+                (!skipReview&&fuseSourceReference)?sourceReference:null,skipReview?0:reviewCropWidth(),skipReview?0:reviewCropHeight(),
+                skipReview?1:reviewSampleStep(),(!skipReview&&productUi())?gradedReviewBins:null,
+                (!skipReview&&productUi()&&fuseSourceReference)?sourceReviewBins:null,lutDescriptor,fastGrading());
         }finally{
             setLutGrading(false);
         }
         lutApplied=true;
-        if(fuseSourceReference)event("source_reference_snapshot","source=fused_lut_input sample="
+        if(!quickCaptureActive()&&fuseSourceReference)event("source_reference_snapshot","source=fused_lut_input sample="
             +sourceReference.getWidth()+"x"+sourceReference.getHeight());
         event("lut_done","wall_ms="+(SystemClock.elapsedRealtime()-start)+" "+stats);
         publishDevelopPreview(true,null);
@@ -1782,6 +1809,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private int reviewCropWidth(){return reviewCrop==null?0:reviewCrop.width;}
     private int reviewCropHeight(){return reviewCrop==null?0:reviewCrop.height;}
     private int reviewSampleStep(){
+        if(lutReview==null)return 1;
         return LumaHistogram.sampleStep(lutReview.getWidth(),lutReview.getHeight(),HistogramGraphics.MAX_SAMPLES);
     }
     // UI receives an owned thumbnail. Source animation starts before grading,
@@ -1918,11 +1946,23 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         try{
             if(!gate.rearmed(shot))throw new IllegalStateException("capture state changed while unlocking");
             nextReadyAt=SystemClock.elapsedRealtime();
+            if(quickCaptureActive()){
+                displayedAt=nextReadyAt;
+                event("next_ready","shutter_to_ready_ms="+(nextReadyAt-pressAt)+" displayed_ms="+(nextReadyAt-pressAt)
+                    +" display_to_ready_ms=0 preview_resume_ms="+(nextReadyAt-rearmAt)+" cache_preserved=true quick_capture=quick");
+                if(productHud!=null){
+                    status.setVisibility(View.GONE);
+                    productHud.setQuickCaptureStatus(QuickCaptureMode.STATUS_READY);
+                }
+                syncHistogram();
+            }else{
+                long shownAt=displayedAt>0?displayedAt:nextReadyAt;
+                long displayToReady=displayedAt>0?Math.max(0,nextReadyAt-displayedAt):0;
+                event("next_ready","shutter_to_ready_ms="+(nextReadyAt-pressAt)+" displayed_ms="+(shownAt-pressAt)
+                    +" display_to_ready_ms="+displayToReady+" preview_resume_ms="+(nextReadyAt-rearmAt)+" cache_preserved=true");
+                savedStatus(I18n.f("成片 %s 秒 · 下张可拍 %s 秒",seconds(shownAt-pressAt),seconds(nextReadyAt-pressAt)));
+            }
             long shownAt=displayedAt>0?displayedAt:nextReadyAt;
-            long displayToReady=displayedAt>0?Math.max(0,nextReadyAt-displayedAt):0;
-            event("next_ready","shutter_to_ready_ms="+(nextReadyAt-pressAt)+" displayed_ms="+(shownAt-pressAt)
-                +" display_to_ready_ms="+displayToReady+" preview_resume_ms="+(nextReadyAt-rearmAt)+" cache_preserved=true");
-            savedStatus(I18n.f("成片 %s 秒 · 下张可拍 %s 秒",seconds(shownAt-pressAt),seconds(nextReadyAt-pressAt)));
             QueuedShot q=queued;
             if(q!=null&&q.shot==shot){q.display=shownAt-pressAt;q.ready=nextReadyAt-pressAt;recordQueued(q,false);}
             if(productUi())recordPair();
@@ -1942,6 +1982,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // A confirmation from the previous shot never carries into a new view.
         if(entering){focusFeedback.clear();productHud.focusState=PhotoHud.FOCUS_NONE;productHud.focusFrames=new java.util.ArrayList<int[]>();}
         productHud.setVisibility(View.VISIBLE);productHud.mode="live";
+        productHud.quickCaptureStatus=QuickCaptureMode.statusFor(quickCaptureActive(),null,gate.busy(),gate.state()==PreJpegGate.State.REARMING);
         productHud.qualityLabel=captureQualityDisplay();
         productHud.liveExposure=controls==null?I18n.t("自动曝光"):controls.modeName();
         fillControls();
@@ -2149,6 +2190,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private boolean uiMotion(){return getIntent().getBooleanExtra(UiMotion.EXTRA_ENABLED,true);}
     /** 极速调色 comes with the Intent (LibraryActivity.launchCapture); this process reads no preference file for it. */
     private boolean fastGrading(){return getIntent().getBooleanExtra(GradingMode.EXTRA_FAST,false);}
+    /** 极速抓拍 comes with the Intent (LibraryActivity.launchCapture); this process reads no preference file for it. */
+    private boolean quickCapture(){return getIntent().getBooleanExtra(QuickCaptureMode.EXTRA_QUICK,false);}
+    /** Quick Capture skips developing/review only for single/RAW continuous product sessions (never +原片 or diagnostic verification). */
+    private boolean quickCaptureActive(){
+        return quickCapture()&&productUi()&&continuous&&!paired()&&!verifyPayloads&&!sourceReferenceEnabled;
+    }
     /** The HUD may animate only while nothing captures or changes the
      * preview: a list in live view, or the review's 原片 / LUT 成片 switch. */
     private final PhotoHud.Steady hudSteady=new PhotoHud.Steady(){public boolean steady(){
