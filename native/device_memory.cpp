@@ -220,7 +220,7 @@ void appendFixed1(std::ostringstream& out,double value){
 std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTable* table,int workers,
         const sl::PreviewTarget* preview=nullptr,const sl::PreviewTarget* source=nullptr,
         int cropWidth=0,int cropHeight=0,const std::string& expected=std::string(),jclass owner=nullptr,
-        sl::FastYuvTable* fastTable=nullptr){
+        sl::FastYuvTable* fastTable=nullptr,const sl::PreviewHistogram* histogram=nullptr){
     double callStart=sl::milliseconds();
     void* m=memory(e,image);
     unsigned w,h;
@@ -254,7 +254,7 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
             prepare=sl::milliseconds()-start;
         }
         entriesPrepared=activeTable?activeTable->populatedEntries():0;
-        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,activeTable,preview,source,&visible,&profile,useFast?fastTable:nullptr);
+        sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,activeTable,preview,source,&visible,&profile,useFast?fastTable:nullptr,histogram);
         elapsed=sl::milliseconds()-start;
         std::ostringstream graded;graded<<"lut_ms="<<int(elapsed)<<" workers="<<workers<<" mode="<<(useFast?"fast_yuv64x64x128":"lossless");
         lutStage(e,owner,LUT_GRADED,graded.str());
@@ -349,15 +349,25 @@ extern "C" JNIEXPORT jstring JNICALL Java_io_github_englandlobster_lutcamera_Nat
         jint step,jintArray gradedBins,jintArray sourceBins,jstring descriptor,jboolean fastGrading){
     try {
         if(!cache||!graded)throw std::runtime_error("missing prepared LUT or review");
+        if(gradedBins&&e->GetArrayLength(gradedBins)!=128)throw std::runtime_error("invalid review histogram");
+        if(sourceBins&&(!source||e->GetArrayLength(sourceBins)!=128))throw std::runtime_error("invalid review histogram");
         std::string expected;
         if(descriptor){const char* p=e->GetStringUTFChars(descriptor,nullptr);if(!p)return nullptr;expected=p;e->ReleaseStringUTFChars(descriptor,p);}
         CachedLut& c=*reinterpret_cast<CachedLut*>(cache);
         ReviewBitmap review(e,graded),reference(e,source);
+        int gradedHist[128]={0},sourceHist[128]={0};
+        sl::PreviewHistogram hist(step,gradedBins?gradedHist:nullptr,sourceBins?sourceHist:nullptr);
         std::string result=applyImage(e,image,c.lut,&c.table,c.workers,&review.target,
             source?&reference.target:nullptr,cropWidth,cropHeight,expected,owner,
-            fastGrading?&c.fastTable:nullptr);
-        review.histogram(step,gradedBins);
-        reference.histogram(step,sourceBins);
+            fastGrading?&c.fastTable:nullptr,(gradedBins||sourceBins)?&hist:nullptr);
+        if(gradedBins){
+            jint out[128];for(int i=0;i<128;i++)out[i]=jint(gradedHist[i]);
+            e->SetIntArrayRegion(gradedBins,0,128,out);
+        }
+        if(sourceBins){
+            jint out[128];for(int i=0;i<128;i++)out[i]=jint(sourceHist[i]);
+            e->SetIntArrayRegion(sourceBins,0,128,out);
+        }
         lutStage(e,nullptr,LUT_DONE);
         return e->NewStringUTF(result.c_str());
     }catch(const std::exception& x){lutStage(e,nullptr,LUT_FAILED);fail(e,x.what());return nullptr;}

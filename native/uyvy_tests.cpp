@@ -316,6 +316,53 @@ int main(){try{
         for(int y=0;y<lh;y++)for(int x=lw*2;x<int(lstride);x++)
             require(cold[size_t(y)*lstride+x]==0x6d&&warm[size_t(y)*lstride+x]==0x6d,"2-pair lossless cachedRow overwrote row guard");
     }
+    // Verify zero-multiply L1-table previewRow matches exact integer BT.601 formula
+    // across full 0..255 chroma/luma sweep and fused parallel PreviewHistogram matches
+    // standalone sl::review_histogram bit-for-bit across steps 1, 2, 3, 5.
+    {
+        std::vector<uint8_t> sweep(256*2*2);
+        for(int i=0;i<256;i++){
+            sweep[i*4+0]=uint8_t(i);
+            sweep[i*4+1]=uint8_t((i*3)&255);
+            sweep[i*4+2]=uint8_t(255-i);
+            sweep[i*4+3]=uint8_t((255-i*5)&255);
+        }
+        std::vector<uint8_t> rgba(512*4,0);
+        sl::preview_uyvy(sweep.data(),512,1,1024,rgba.data(),512,1,512*4,1);
+        for(int i=0;i<256;i++){
+            const int u=int(sweep[i*4+0])-128,v=int(sweep[i*4+2])-128;
+            for(int k=0;k<2;k++){
+                const int yy=int(sweep[i*4+k*2+1]);
+                const int rr=yy+((91881*v+32768)>>16);
+                const int gg=yy+((-22554*u-46802*v+32768)>>16);
+                const int bb=yy+((116130*u+32768)>>16);
+                const uint8_t er=uint8_t(rr<0?0:(rr>255?255:rr));
+                const uint8_t eg=uint8_t(gg<0?0:(gg>255?255:gg));
+                const uint8_t eb=uint8_t(bb<0?0:(bb>255?255:bb));
+                const uint8_t* p=rgba.data()+size_t(i*2+k)*4;
+                require(p[0]==er&&p[1]==eg&&p[2]==eb&&p[3]==255,"table-driven previewRow diverged from BT.601 formula");
+            }
+        }
+        const int hw=64,hh=79;const size_t hstride=size_t(hw)*2+8;
+        const sl::UyvyRegion hreg={4,5,hw-8,hh-10};
+        const int hpw=33,hph=27;
+        for(int hstep : {1,2,3,5}){
+            std::vector<uint8_t> himg(size_t(hh)*hstride,0);
+            for(int y=0;y<hh;y++)for(int x=0;x<hw*2;x++)himg[size_t(y)*hstride+x]=uint8_t((x*13+y*29+hstep*7)&255);
+            std::vector<uint8_t> hp(size_t(hph)*hpw*4,0),hs(size_t(hph)*hpw*4,0);
+            sl::PreviewTarget tp{hp.data(),hpw,hph,size_t(hpw)*4},ts{hs.data(),hpw,hph,size_t(hpw)*4};
+            int fg[128]={0},fs[128]={0},rg[128]={0},rs[128]={0};
+            sl::PreviewHistogram phist(hstep,fg,fs);
+            sl::YuvLutTable ht;ht.init();
+            sl::apply_uyvy(dynLut,himg.data(),hw,hh,hstride,4,true,&ht,&tp,&ts,&hreg,nullptr,nullptr,&phist);
+            sl::review_histogram(tp,hstep,rg);
+            sl::review_histogram(ts,hstep,rs);
+            for(int b=0;b<128;b++){
+                require(fg[b]==rg[b],"fused graded histogram diverged from review_histogram");
+                require(fs[b]==rs[b],"fused source histogram diverged from review_histogram");
+            }
+        }
+    }
     bool rejected=false;try{sl::apply_uyvy(identity,gray.data(),511,1,1024,4);}catch(const std::exception&){rejected=true;}require(rejected,"odd UYVY width accepted");
     puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, VFP copy bounds, fastRow & cachedRow 2-pair unroll, extremes and invalid geometry");return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}
