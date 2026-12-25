@@ -1,3 +1,9 @@
+# v0.12.4-beta.11
+
+- **升级非缓存设备内存读写为 128B 双缓冲 VFPv3-D16 读与 64B VFP 突发写回。**
+  - **优化目的**：降低 A5100 真机非缓存 `DeviceMemory` 读写耗时（v4 实测 `copy_in` `399–442 ms` + `copy_out` `116–183 ms`，占极速模式总耗时 40% 以上）。
+  - **优化方法**：ARMv7-A（VFPv3-D16、零 NEON）下 `copyFromDevice` 改用 `{d0-d7}` + `{d8-d15}` 背靠背 128 字节双缓冲 `vldmia/vstmia` 重叠 AXI 读突发；新增 `copyToDevice` 以 64 字节 `{d0-d7}` 写突发替代回写阶段的 Bionic `memcpy`（ARMv5TE／主机与非对齐尾部安全回退 `memcpy`）。
+
 # v0.12.4-beta.10
 
 - **将原生 UYVY 调色由静态 4 条带改为动态 32 行原子分块调度。**
