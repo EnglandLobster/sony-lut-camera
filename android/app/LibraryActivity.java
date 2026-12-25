@@ -19,6 +19,8 @@ public final class LibraryActivity extends Activity {
     private List<LutLibrary.Entry> luts=new ArrayList<LutLibrary.Entry>();
     private List<PhotoCatalog.Pair> photos=new ArrayList<PhotoCatalog.Pair>();
     private List<File> imports=new ArrayList<File>();private List<String> importResults=new ArrayList<String>();
+    /** Names (and folder) of the last scan the camera lists but cannot open. */
+    private List<String> closedNames=new ArrayList<String>();private String closedFolder;
     private final LutLibrary.Verifier verifier=new LutLibrary.Verifier(){public int inspect(File file,String contentId)throws Exception{return LutBinaryCache.inspect(file,contentId);}};
     private final PreviewRequest previewRequests=new PreviewRequest();
     private String mode="loading",previous="library",notice="",previewId="",importFocusId,optionsFocus;private int selection;private boolean busy,destroyed,importDone;
@@ -142,7 +144,7 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.event("library_reopen","reason=card_changed origin="+origin+" mode="+mode+" "+evidence);
         android.util.Log.w("LutLibrary","library_reopen reason=card_changed origin="+origin+" "+evidence);
         reopenNotice=notify;deleteEntry=null;importFocusId=null;
-        imports=new ArrayList<File>();importResults=new ArrayList<String>();photos=new ArrayList<PhotoCatalog.Pair>();
+        imports=new ArrayList<File>();importResults=new ArrayList<String>();closedNames=new ArrayList<String>();closedFolder=null;photos=new ArrayList<PhotoCatalog.Pair>();
         initializeLibrary();
     }
     private String installBuiltin(BuiltinLuts.Entry item)throws Exception{
@@ -443,9 +445,18 @@ public final class LibraryActivity extends Activity {
             page.note=I18n.t("支持 2–65³ 独立 3D CUBE · 不覆盖导入源文件");page.footer=I18n.t("↑↓ 选择   ● 确认   MENU 返回");
         }else if(mode.equals("files")){
             page.section=I18n.t("导入 LUT");page.title=importDone?I18n.t("导入完成"):I18n.f("发现 %d 个 LUT",imports.size());page.subtitle=importDone?notice:I18n.t("可全部导入，也可只选择其中一个");
+            if(imports.isEmpty()&&needsRename()){page.title=I18n.t("找到了 LUT，但名字相机打不开");page.subtitle=I18n.t("LUT 本身没有问题，改个名字就能导入");}
             rows.add(new CameraPage.Row(importDone?(importFocusId==null?I18n.t("返回 LUT 库"):I18n.t("使用导入的 LUT")):imports.isEmpty()?I18n.t("重新扫描"):I18n.t("全部导入"),importDone?I18n.t("返回后已定位到新增色彩"):I18n.t("完整校验后加入卡内 LUT 库"),importDone?I18n.t("完成"):I18n.t("导入")));
             for(int i=0;i<imports.size();i++){String result=importResults.get(i);boolean bad=result.startsWith("失败");rows.add(new CameraPage.Row(imports.get(i).getName(),I18n.parts(result),bad?I18n.t("查看原因"):result.equals("等待导入")?I18n.t("导入"):I18n.t("已处理"),!bad));}
+            if(needsRename())rows.add(new CameraPage.Row(closedNames.isEmpty()?I18n.t("LUT 文件夹要先改名"):I18n.f("%d 个 LUT 要先改名",closedNames.size()),closedSummary(),I18n.t("怎么改"),false));
             page.note=importDone?I18n.t("新增、重复和失败文件已分别核对"):notice;page.footer=I18n.t("↑↓ 选择   ● 确认   → 重扫   MENU 返回");
+        }else if(mode.equals("rename")){
+            page.section=I18n.t("导入 LUT");page.title=I18n.t("改个名字就能导入");page.subtitle=I18n.t("相机只能打开很短的大写文件名，LUT 内容不用改");
+            if(closedFolder!=null)rows.add(new CameraPage.Row(I18n.f("文件夹 %s",closedFolder),I18n.t("把文件夹名改成全部大写的 LUTS"),I18n.t("文件夹")));
+            rows.add(new CameraPage.Row(I18n.t("用网页自动改名"),I18n.t("手机或电脑打开 lutcamera.com/rename，选文件，下载后放回卡上"),I18n.t("推荐")));
+            rows.add(new CameraPage.Row(I18n.t("或者自己改名"),I18n.t("最多 8 个大写字母或数字，结尾 .CUB，例如 FUJI3513.CUB"),I18n.t("手动")));
+            for(String name:closedNames)rows.add(new CameraPage.Row(name,I18n.t("相机打不开这个名字"),"",false));
+            page.note=I18n.t("改名后把卡放回相机，重新扫描");page.footer=I18n.t("● 重新扫描   MENU 返回");
         }else if(mode.equals("gallery")){
             page.section=I18n.t("照片");page.title=I18n.t("拍过的色彩");page.subtitle=I18n.t("LUT 成片 · 保存方式选「＋原片」时可对照原片");page.empty=I18n.t("还没有照片");page.emptyDetail=I18n.t("拍下第一张照片后，在这里回看");
             SimpleDateFormat date=new SimpleDateFormat("MM.dd  HH:mm",Locale.CHINA);
@@ -568,10 +579,21 @@ public final class LibraryActivity extends Activity {
     }
     private void scan(){mode="files";selection=0;runTask(I18n.t("正在扫描 SD 卡"),new Task(){public void run()throws Exception{
         library.verify();
-        imports=LutLibrary.scanImports(Environment.getExternalStorageDirectory());
+        LutLibrary.CardScan card=LutLibrary.scanCard(Environment.getExternalStorageDirectory());
+        imports=card.files;closedNames=card.closed;closedFolder=card.folder;
+        SupportDiagnostics.event("lut_scan","files="+imports.size()+" name_refused="+closedNames.size()+" folder_refused="+closedFolder);
         try{library.pruneScanIndex(imports);}catch(Exception e){android.util.Log.w("LutLibrary","scan_index_prune_failed",e);}
         importResults=new ArrayList<String>();for(File f:imports)importResults.add("等待导入");importDone=false;importFocusId=null;
-    }},new Runnable(){public void run(){notice=imports.isEmpty()?I18n.t("未找到文件：请将 .cube / .cub 直接放入根目录 LUTS 或 LUT 文件夹"):I18n.t("支持 .cube / .cub；TITLE 将作为显示名称");render();}});}
+    }},new Runnable(){public void run(){notice=imports.isEmpty()?I18n.t("未找到文件：请将 .cube / .cub 直接放入根目录 LUTS 或 LUT 文件夹"):I18n.t("支持 .cube / .cub；TITLE 将作为显示名称");
+        // Nothing to import but names to fix: the explanation is one press away.
+        if(imports.isEmpty()&&needsRename()){notice="";selection=1;}render();}});}
+    /** LUTs (or their folder) are on the card under a name the camera will not open. */
+    private boolean needsRename(){return closedFolder!=null||!closedNames.isEmpty();}
+    private String closedSummary(){
+        StringBuilder all=new StringBuilder(closedFolder==null?"":I18n.f("文件夹 %s",closedFolder));
+        for(String name:closedNames){if(all.length()>0)all.append(" · ");all.append(name);}
+        return all.toString();
+    }
     private void importFiles(final int index){runTask(I18n.t("正在校验并导入 LUT"),new Task(){public void run()throws Exception{
         int added=0,existing=0,failed=0;importFocusId=null;
         for(int i=0;i<imports.size();i++){if(index>=0&&i!=index)continue;
@@ -736,7 +758,9 @@ public final class LibraryActivity extends Activity {
         }else if(mode.equals("language")){chooseLanguage(I18n.CHOICES[UiList.clamp(selection,I18n.CHOICES.length)]);
         }else if(mode.equals("import")){if(selection==0)scan();else libraryPage();
         }else if(mode.equals("files")){if(selection==0){if(importDone)finishImport();else if(!imports.isEmpty())importFiles(-1);else scan();}
+            else if(selection>imports.size()){mode="rename";selection=0;render();}
             else if(importResults.get(selection-1).startsWith("失败"))showNotice(I18n.t("这个文件未能导入"),I18n.parts(importResults.get(selection-1)));else if(!importDone)importFiles(selection-1);
+        }else if(mode.equals("rename")){scan();
         }else if(mode.equals("gallery")){if(!photos.isEmpty())openGallery(photos.get(selection).id);
         }else if(mode.equals("options")){
             if(selection>=optionIds.size())return;String row=optionIds.get(selection);
@@ -800,6 +824,7 @@ public final class LibraryActivity extends Activity {
         else if(mode.equals("language"))exitToCamera();
         else if(mode.equals("photo_format_choice"))closeFormatChoice();
         else if(mode.equals("photo_format")){mode="options";optionsFocus=PHOTO_FORMAT;render();}
+        else if(mode.equals("rename")){mode="files";selection=1+imports.size();render();}
         else if(mode.equals("notice")){if(previous.equals("loading"))exitToCamera();else action();}else if(mode.equals("help")){mode="options";optionsFocus="使用说明";render();}else libraryPage();}
     private void moveSelection(int delta){if(page.rows.isEmpty())return;selection=UiList.move(selection,delta,page.rows.size());render();}
     @Override public boolean dispatchKeyEvent(KeyEvent e){if(UiKeys.modeDial(e))return true; // Sony owns the PASM dial; never let it close the app.

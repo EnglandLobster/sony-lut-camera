@@ -111,11 +111,12 @@ The app starts in Simplified Chinese. In the LUT library press **MENU**: the fir
 ## Importing your own LUTs
 
 > [!IMPORTANT]
-> **Rename the file to the DOS 8.3 format before copying it to the camera**: a 1–8 character name and the `.CUB` extension, ideally uppercase letters and digits only.
-> For example `CV-Fuji-3513-V1.cube` → `FUJI3513.CUB`. With a longer name, or the four-letter `.cube` extension, the camera will not find the file. Only rename it; do not change the contents.
+> **The easy way: open [lutcamera.com/rename](https://lutcamera.com/en/rename/), add your `.cube` files and download them with names the camera can open.** It works on a phone, nothing is uploaded, the color data stays the same, and the original name still shows in the camera.
+> You can also rename by hand: up to 8 **uppercase** letters or digits, then `.CUB`, for example `CV-Fuji-3513-V1.cube` → `FUJI3513.CUB`.
+> Cards of 64 GB and up (exFAT) need this. Cards of 32 GB and below (FAT32) usually import without renaming. This comes from analyzing the camera firmware and is still waiting for a test of each case on a camera; see [the notes](docs/SD_FILE_NAMES.md) (Chinese).
 
-1. Put the renamed files directly in the `LUTS/` folder at the root of the SD card (`LUT/` works too, any letter case), not in a subfolder.
-2. In the LUT library press MENU → App Settings → Import LUTs, scan, then import all or a single file.
+1. Put the renamed files directly in the `LUTS/` folder at the root of the SD card (`LUT/` works too; keep the folder name uppercase), not in a subfolder.
+2. In the LUT library press MENU → App Settings → Import LUTs, scan, then import all or a single file. LUTs whose names the camera cannot open are listed there, with how to fix them.
 3. After importing, select the LUT and shoot. The name in the library comes from the TITLE inside the file and may differ from the file name.
 
 Creative LUTs made for regular (Rec.709) photos work best. Log conversion LUTs expect a matching Log input; applied to a regular photo, the colors will be off.
