@@ -29,7 +29,7 @@ for path in Path('out/legacy-smoke/classes').rglob('*.class'):
 PY_CLEAN
 "$java_home/bin/javac" --release 7 -Xlint:-options \
     -cp "out/apk/classes:$sdk/platforms/android-36/android.jar" \
-    -d out/legacy-smoke/classes android-tests/LegacyRuntimeSmoke.java android-tests/I18nTest.java android-tests/LanguageChoiceTest.java android-tests/CaptureOpenStepsTest.java android-tests/LiveViewReturnTest.java android-tests/AutoReviewEndTest.java android-tests/LightroomLookTest.java \
+    -d out/legacy-smoke/classes android-tests/LegacyRuntimeSmoke.java android-tests/I18nTest.java android-tests/LanguageChoiceTest.java android-tests/SettingsCopyTest.java android-tests/CaptureOpenStepsTest.java android-tests/LiveViewReturnTest.java android-tests/AutoReviewEndTest.java android-tests/LightroomLookTest.java \
     android-tests/CaptureSurfaceGateTest.java android-tests/CaptureJpegQualityTest.java android-tests/CaptureStoreEventsTest.java android-tests/CapturePipelineTest.java android-tests/CapturePairCompletionTest.java android-tests/LegacyDcfPredictionTest.java android-tests/CaptureReceiptPipelineTest.java android-tests/CaptureMemoryMapTest.java android-tests/CaptureStoreRpcTest.java android-tests/IndexedStoreTest.java android-tests/PhotoIndexTest.java android-tests/CaptureStartupErrorTest.java android-tests/DevelopingPreviewTest.java android-tests/JpegTailTest.java android-tests/ShutterConfirmationTest.java android-tests/ManualExposureTest.java android-tests/ViewfinderControlsTest.java android-tests/WhiteBalanceShiftTest.java android-tests/WhiteBalanceKelvinTest.java android-tests/ExposureOptionsTest.java android-tests/CaptureBaseLookTest.java android-tests/JpegPreviewTest.java android-tests/PhotoDeleteTargetTest.java android-tests/CaptureGeometryTest.java android-tests/LutScanIndexTest.java android-tests/LutLibraryTest.java android-tests/LutCategoryTest.java android-tests/LibraryHomeTest.java android-tests/UiMotionTest.java android-tests/PanelMotionTest.java android-tests/PhotoHudMotionTest.java android-tests/PhotoFormatTest.java android-tests/FilterStorePolicyTest.java android-tests/CapturePrescaleTest.java android-tests/ViewfinderGeometryTest.java android-tests/HistogramTest.java android-tests/HistogramGraphicsTest.java \
     android-tests/DiagnosticDispatchTest.java android-tests/DiagnosticBatchTest.java android-tests/ShutterAckWaitTest.java android-tests/ShutterKeyTraceTest.java android-tests/FocusTargetTest.java android-tests/FocusFeedbackTest.java android-tests/NativeSettingsTest.java android-tests/ZoomControlTest.java android-tests/ZoomGaugeTest.java android-tests/ReviewZoomTest.java android-tests/ReviewZoomMemoryTest.java
 find out/legacy-smoke/classes -name '*.class' > out/legacy-smoke/classes.txt
@@ -61,6 +61,9 @@ for suite in ['I18nTest','LanguageChoiceTest','CaptureOpenStepsTest','LiveViewRe
     lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.'+suite+' /data/local/tmp')
 # FAVS.DAT / RECENT.DAT replacement on the emulator's vfat card, as on the camera SD card.
 lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.LutCategoryTest /mnt/sdcard')
+# SETTINGS.INI written, replaced and interrupted, on the RAM disk and on vfat.
+lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.SettingsCopyTest /data/local/tmp')
+lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.SettingsCopyTest /mnt/sdcard')
 # Lightroom sidecars written and replaced on vfat.
 lines.append('app_process -Xmx24m /system/bin io.github.englandlobster.lutcamera.LightroomLookTest /mnt/sdcard')
 # Card formatted / replaced under a live library: refused writes, no empty LIBRARY, on vfat.

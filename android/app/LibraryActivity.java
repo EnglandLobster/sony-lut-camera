@@ -68,6 +68,7 @@ public final class LibraryActivity extends Activity {
             // Before anything below creates the library folder: it tells an
             // earlier version's card from a new user's.
             language=UiLanguage.decide(LibraryActivity.this);I18n.use(language.language);
+            openSettingsCopy();
             previews=new LutPreview(LibraryActivity.this);long t1=SystemClock.elapsedRealtime();
             library=new LutLibrary(ProductFiles.library());catalog=new PhotoCatalog(ProductFiles.photos(),Environment.getExternalStorageDirectory());long t2=SystemClock.elapsedRealtime();
             library.retireBuiltinSamples(ProductFiles.builtins());long t3=SystemClock.elapsedRealtime();
@@ -88,6 +89,8 @@ public final class LibraryActivity extends Activity {
                 +" retire_ms="+(t3-t2)+" purge_ms="+(t4-t3)+" builtins_ms="+(t5-t4)+" select_ms="+(t6-t5)+" total_ms="+(t6-t0));
         }},new Runnable(){public void run(){openRetried=false;
             finishLightroom();
+            // Restored settings (openSettingsCopy) count from the first page on.
+            page.motion(motionEnabled());
             if(language.ask){pickLanguage();return;}
             libraryOpened();}});
     }
@@ -205,7 +208,7 @@ public final class LibraryActivity extends Activity {
     interface Task {void run()throws Exception;}
     /** Owner decisions 2026-11-20: most users want the graded JPEG only;
      * the original JPEG or the camera RAW is saved only when chosen. */
-    private static final String CAPTURE_OPTIONS="capture_options",SAVE_MODE="save_mode",LEGACY_SAVE_ORIGINAL="save_original";
+    static final String CAPTURE_OPTIONS="capture_options",SAVE_MODE="save_mode",LEGACY_SAVE_ORIGINAL="save_original";
     static final String SAVE_GRADED="graded",SAVE_WITH_ORIGINAL="original",SAVE_WITH_RAW="raw";
     private String saveMode(){
         android.content.SharedPreferences prefs=getSharedPreferences(CAPTURE_OPTIONS,0);
@@ -219,8 +222,34 @@ public final class LibraryActivity extends Activity {
     private void cycleSaveMode(){
         String mode=saveMode(),next=mode.equals(SAVE_GRADED)?SAVE_WITH_ORIGINAL:mode.equals(SAVE_WITH_ORIGINAL)?SAVE_WITH_RAW:SAVE_GRADED;
         if(!getSharedPreferences(CAPTURE_OPTIONS,0).edit().putString(SAVE_MODE,next).remove(LEGACY_SAVE_ORIGINAL).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
-        SupportDiagnostics.event("save_mode","value="+next);
+        SupportDiagnostics.event("save_mode","value="+next);settingChanged();
         render();
+    }
+    /** The settings' copy on the card (SettingsCopy): off the UI thread, before
+     * the first page. A failure only means that no copy was used. */
+    private void openSettingsCopy(){
+        try{
+            SettingsCopy copy=SettingsStore.copy();
+            String result=cardReady()?copy.open(new SettingsStore(this)):"action=none card=not_mounted";
+            if(copy.restored())dropFilterOnlyFormat("settings_copy");
+            SupportDiagnostics.event("settings_copy",result);
+        }catch(Exception e){SupportDiagnostics.failure("settings_copy",e);}
+    }
+    private static boolean cardReady(){return Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState());}
+    /** UI thread, after the camera saved a changed setting. The change is
+     * numbered at once; the card is written in the background, and only for the
+     * latest of several quick changes. */
+    private void settingChanged(){
+        final SettingsStore store=new SettingsStore(this);
+        try{SettingsCopy.stamp(store);}catch(IOException e){SupportDiagnostics.failure("settings_copy",e);return;}
+        final String newest=store.history().get(0);
+        io.execute(new Runnable(){public void run(){
+            try{
+                if(!cardReady()||!newest.equals(store.history().get(0)))return;
+                SettingsCopy copy=SettingsStore.copy();boolean written=copy.write(store);
+                SupportDiagnostics.event("settings_copy","action=write written="+written+(written?"":" card="+copy.cardState()));
+            }catch(Exception e){SupportDiagnostics.failure("settings_copy",e);}
+        }});
     }
     private static final String PHOTO_FORMAT="照片规格";
     private PhotoFormat formats;
@@ -326,7 +355,7 @@ public final class LibraryActivity extends Activity {
         if(value.equals(formatRow.value(defaults)))edit.remove(formatRow.key);
         else edit.putString(formatRow.key,value);
         if(!edit.commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
-        SupportDiagnostics.event("photo_format_option",formatRow.key+"="+value);
+        SupportDiagnostics.event("photo_format_option",formatRow.key+"="+value);settingChanged();
         closeFormatChoice();
     }
 
@@ -342,7 +371,7 @@ public final class LibraryActivity extends Activity {
     private void cycleCaptureBase(){
         String next=CaptureBaseLook.next(captureBase());
         if(!getSharedPreferences(CaptureBaseLook.OPTIONS,0).edit().putString(CaptureBaseLook.OPTION_KEY,next).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
-        SupportDiagnostics.event("capture_base","value="+next);
+        SupportDiagnostics.event("capture_base","value="+next);settingChanged();
         render();
     }
     /** Ids of the app settings rows on screen (LibraryHome.SETTINGS order). */
@@ -362,7 +391,7 @@ public final class LibraryActivity extends Activity {
     private void toggleMotion(){
         boolean next=!motionEnabled();
         if(!getSharedPreferences(UiMotion.OPTIONS,0).edit().putBoolean(UiMotion.OPTION_ENABLED,next).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
-        SupportDiagnostics.event("ui_motion","value="+next);
+        SupportDiagnostics.event("ui_motion","value="+next);settingChanged();
         page.motion(next);render();
     }
     /** 极速调色 (应用设置): off by default (bit-exact lossless); on uses the 128x128x64 delta table. */
@@ -370,7 +399,7 @@ public final class LibraryActivity extends Activity {
     private void toggleFastGrading(){
         boolean next=!fastGradingEnabled();
         if(!getSharedPreferences(GradingMode.OPTIONS,0).edit().putBoolean(GradingMode.OPTION_FAST,next).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
-        SupportDiagnostics.event("grading_mode","value="+GradingMode.logValue(next));
+        SupportDiagnostics.event("grading_mode","value="+GradingMode.logValue(next));settingChanged();
         render();
     }
     /** 极速抓拍 (应用设置): off by default; on skips developing/review and stays on live view with status dot. */
@@ -378,7 +407,7 @@ public final class LibraryActivity extends Activity {
     private void toggleQuickCapture(){
         boolean next=!quickCaptureEnabled();
         if(!getSharedPreferences(QuickCaptureMode.OPTIONS,0).edit().putBoolean(QuickCaptureMode.OPTION_QUICK,next).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
-        SupportDiagnostics.event("quick_capture","value="+QuickCaptureMode.logValue(next));
+        SupportDiagnostics.event("quick_capture","value="+QuickCaptureMode.logValue(next));settingChanged();
         render();
     }
     /** How far a page is from the home screen, for the direction of its entry. */

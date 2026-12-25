@@ -11,4 +11,6 @@ final class ProductFiles {
     static File looks(){return new File(root(),"LOOKS");}
     /** Copy of the 语言 / Language choice (LanguageChoice). */
     static File language(){return new File(root(),I18n.CARD_FILE);}
+    /** Folder of the settings' copy (SettingsCopy). */
+    static File settings(){return root();}
 }

@@ -10,7 +10,7 @@
 
 如果应用连 LUT 库都打不开，错误提示页也有“导出诊断日志”入口。如果 SD 卡不可写，先解决写保护或空间问题再导出；机身内的最近记录会一并打包。无法再打开应用时，可以直接提供 SD 卡上的 `SONYLUT/DIAG/LOGS/` 文件夹。
 
-日志不打包照片、LUT 文件、系统 logcat 或网络凭据，不主动查询序列号。异常文本可能包含文件名，发送前可解压查看。
+日志不打包照片、LUT 文件、系统 logcat 或网络凭据，也不含序列号（应用只在机内用它算出设置副本的段名，见 `docs/ARCHITECTURE.md`）。异常文本可能包含文件名，发送前可解压查看。
 
 ## 记录范围
 
@@ -18,6 +18,7 @@
 - 每个进程的随机会话号、启动标识、时间与单调时钟。相机日期未设置时按同一启动内的 uptime 排序。
 - 菜单与生命周期、所选 LUT 的内容摘要和阶数、拟合、相机打开、参数能力、HDR/格式/画质/尺寸、预览与内存布局。
 - 拍摄、显影、完整 LUT 计算、保存通知、下一张待拍、参数恢复、正常退出。`prepare`、`lut_begin` 带 `grading_mode=fast|lossless` 与 `quick_capture=quick|standard`（`armed` 与 `next_ready` 亦记 `quick_capture`；开启极速抓拍跳过回看缓冲时记 `review_buffers_skipped reason=quick_capture`，保存返回后直接恢复取景记 `quick_capture_rearm`）；`next_ready` 之后，取景真正回来时记 `live_view_returned`（`source=camera_notice` 为收到相机通知，`half_press_timeout`／`limit`／`no_signal_on_this_body` 为没有通知时的回退；`since_ready_ms` 是比 `next_ready` 晚多少）；打开相机时记 `auto_review_end available=true|false`，每张结束检视的请求记 `auto_review_cancel`（`sent`、`call_ms` 为调用耗时、`since_request_ms` 距应用请求取景、`writing` 当时是否还在写卡），没有这条说明取景已经回来或正在退出；LUT 库切换「极速调色」／「极速抓拍」时在 UI 日志分别记 `grading_mode value=fast|lossless`、`quick_capture value=quick|standard`。`lut_done` JSON 附带调色模式（`mode=lossless|fast_delta128x128x64`；极速模式另带 `fast_table_keys_before`、`fast_table_keys`、`fast_table_bytes`）、按行统计的原生调色微剖析（`copy_in_ms`、`grade_ms`、`copy_out_ms`、`preview_ms`、`worker_ms` 及其 `*_sum_ms`、`pairs`、`same_uv`／`same_uv_pct`）、无损表的 `table_entry_bytes`（每项字节数）、`table_fills`（本张新算的颜色块，每块 32 项；首张多，之后应很少）、`table_fill_sum_ms`（算这些块的时间，四线程合计，每 16 块抽测 1 块估算）、`uncached_pairs`（表满后逐个计算的像素对）以及启动后一次性缓存的 `/proc/cpuinfo` 摘要（`cpu: {cores, features, hw, cpu}`）。
+- 应用设置的存储卡副本：打开 LUT 库时记一条 `settings_copy`（`action=none|restore|write`、`card=ok|missing|damaged|other_cameras|interrupted_write|unreadable`、`identified` 是否认得出机身、`changes`／`card_changes` 两边的编号数；恢复时 `restored=[设置:旧值>新值]`）；改设置后写卡再记一条 `action=write written=`。
 - 每张照片的 `photo_format` 记录请求值和读回的逻辑尺寸、比例、数字尺寸、JPEG 档和 APS-C 模式。`image` 记录 Sony 显影输出、画布和偏移。`original_saved`／`graded_saved` 记录 JPEG SOF 尺寸和字节数。排队写入的回执通过 `shot_of_file` 对应原来的快门。对比读回、显影有效区和 JPEG SOF，能判断缩小发生在 LUT 前还是编码时。
 - 拍摄页和相册的界面动效：每次会话结束一条 `ui_motion`（`screen=capture|gallery`，按 enter／move／cursor／toggle 给出 `runs`、`frames`、动画帧 `avg_ms`／`max_ms`，另有最慢的整屏重画 `full_redraw_max_ms` 和 `degraded`）；动效因机身太慢被自动停用时立即记一条 `ui_motion_degraded`。只有播过动画才记。
 - Sony 拍摄控制能力：`controls_ready` 带 `mode_switch_positions=`（数组、`null` 或 `error`）、`ev_dial=`（620 的 `valid:<值>,status:<原始值>` 或 `error`）、`key_logic=` 和 `focus_hold_api=`（反射可用性）。会话内确认实体模式转盘时记 `physical_dial_detected`。
