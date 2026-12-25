@@ -52,6 +52,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     private final ViewfinderControls.Host controlHost=new ViewfinderControls.Host(){
         public void changed(){
+            cachedShotParameters=null; // the next shot reads the changed settings
             showUserExposure();refreshControls();
             ui.removeCallbacks(saveLeftSettings);if(!closed)ui.postDelayed(saveLeftSettings,LEFT_SAVE_DELAY_MS);
         }
@@ -1396,6 +1397,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     shotFormatVerified=true;
                     targetThisShot=cached.target;
                     if(cached.target.same(logicalOutputSize))nativeTierThisShot=cached.nativeTier;
+                    // The snapshot's shutter speed is the one at its reading; the
+                    // camera moves it between shots, so log the metered values too.
+                    event("develop_settings","source=cached "+cached.developSettings
+                        +(productHud==null?"":" metered {"+productHud.readout.state()+"}"));
                     event("photo_format","source=cached requested {"+captureSetup.requestedFormat()+"} readback {"+formatReadback+"} "+formatMatches);
                 }else{
                     try{
