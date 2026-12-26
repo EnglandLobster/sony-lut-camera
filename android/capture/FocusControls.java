@@ -478,12 +478,14 @@ final class FocusControls {
         if(!restorePending&&!sceneMayHaveChanged)return;
         Map<String,String> now=driver.read();
         StringBuilder differs=new StringBuilder();
-        // Restore focus-mode / af-mode first so leaving MF does not inhibit
-        // restoring focus-area-type or face-detection-mode below.
+        // Restore non-MF focus-mode / af-mode first so leaving MF does not
+        // inhibit restoring focus-area-type or face-detection-mode below;
+        // if native was MF, restore it last so AF keys still apply first.
         String savedFocusMode=saved.get("focus-mode"),savedAfMode=saved.get("af-mode");
+        boolean savedManual=MODE_MF.equals(savedFocusMode);
         boolean focusModeChanged=savedFocusMode!=null&&!savedFocusMode.equals(now.get("focus-mode"));
         boolean afModeChanged=savedAfMode!=null&&FOCUS_AUTO.equals(savedFocusMode)&&!savedAfMode.equals(now.get("af-mode"));
-        if(focusModeChanged||afModeChanged){
+        if(!savedManual&&(focusModeChanged||afModeChanged)){
             String targetAf=FOCUS_AUTO.equals(savedFocusMode)?savedAfMode:null;
             driver.setFocusMode(savedFocusMode,targetAf);
             now=driver.read();
@@ -511,12 +513,17 @@ final class FocusControls {
                 }
             }
             driver.setFocusArea(savedArea,sx,sy);
-            Map<String,String> after=driver.read();
-            if(!savedArea.equals(after.get("focus-area-type")))differs.append("focus-area-type ");
-            if(pointChanged&&hasPointCoordinates&&(!saved.get("focus-point-x").equals(after.get("focus-point-x"))
-                    ||!saved.get("focus-point-y").equals(after.get("focus-point-y"))))differs.append("focus-point ");
-            log("focus_close","area="+after.get("focus-area-type")+" point="+after.get("focus-point-x")+","+after.get("focus-point-y")
+            now=driver.read();
+            if(!savedArea.equals(now.get("focus-area-type")))differs.append("focus-area-type ");
+            if(pointChanged&&hasPointCoordinates&&(!saved.get("focus-point-x").equals(now.get("focus-point-x"))
+                    ||!saved.get("focus-point-y").equals(now.get("focus-point-y"))))differs.append("focus-point ");
+            log("focus_close","area="+now.get("focus-area-type")+" point="+now.get("focus-point-x")+","+now.get("focus-point-y")
                 +" saved="+savedArea+" "+sx+","+sy);
+        }
+        if(savedManual&&!savedFocusMode.equals(now.get("focus-mode"))){
+            driver.setFocusMode(savedFocusMode,null);
+            now=driver.read();
+            if(!savedFocusMode.equals(now.get("focus-mode")))differs.append("focus-mode ");
         }
         if(differs.length()>0)throw new IOException("focus restore differs: "+differs.toString().trim());
     }
