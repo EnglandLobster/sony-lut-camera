@@ -36,7 +36,7 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 
 `PreJpegProbeActivity` 接到原生取景就绪回调后注册拍摄序列并启用 DirectShutter。半按走固件的对焦流程。旧版本的取景偏好和派生 PRV 可以留在 LUT 条目目录，取景入口只读 LUT 和精确色彩缓存。相机原生设置的恢复记录仍按各会话拥有的参数键读取。
 
-`FocusCameraInfo` 按照片比例查询 CameraEx 对焦区域表，按区域和显示方向选取几何。`FocusTarget` 把单框映射到视频坐标，`FocusFeedback` 处理固件的合焦状态和多框。`FocusNotifications` 将回调投递到主线程，`FocusJournal` 写每种区域的摘要与限流后的 AF 状态、索引、耗时。曝光补偿沿用拍摄设置的延迟写入队列，物理转盘变化优先。
+`FocusCameraInfo` 按照片比例查询 CameraEx 对焦区域表，按区域和显示方向选取几何。`FocusControls` 统一管理 `focus-mode`／`af-mode`（`AF-S`/`AF-A`/`AF-C`/`DMF`/`MF`）、对焦区域、自由点与人脸优先，并在退出或异常恢复时还原原生设置。`FocusTarget` 把单框映射到视频坐标，`FocusFeedback` 处理固件的合焦状态和多框。`FocusNotifications` 将回调投递到主线程，`FocusMagnifier`（纯 Java 状态机与缩略框几何）和 `CameraFocusMagnifier`（`CameraEx.PreviewMagnificationListener`、`setPreviewMagnification`、`stopPreviewMagnification` 反射桥）负责 DMF／MF 下的对焦环放大辅助，`PhotoHud.focusMagnifier` 在 `onDraw` 中零分配绘制缩略定位框与倍率。`FocusJournal` 写每种区域的摘要与限流后的 AF／放大事件。曝光补偿沿用拍摄设置的延迟写入队列，物理转盘变化优先。
 
 ## 直方图
 
