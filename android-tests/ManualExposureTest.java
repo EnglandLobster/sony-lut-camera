@@ -98,8 +98,17 @@ public final class ManualExposureTest {
             manualShutter=SHUTTERS.get(Math.max(0,Math.min(SHUTTERS.size()-1,i-d)));publish();
         }
         public void setIso(int iso){isoSets++;if(!ignoreIso)values.put("iso-sensitivity",Integer.toString(iso));}
-        /** Areas the camera refuses, and a body that ignores the point keys. */
-        final java.util.Set<String> rejectAreas=new java.util.HashSet<String>();boolean ignorePoint,dropPointOnAreaChange;
+        /** Areas and focus modes the camera refuses, and a body that ignores the point keys. */
+        final java.util.Set<String> rejectAreas=new java.util.HashSet<String>();
+        final java.util.Set<String> rejectFocusModes=new java.util.HashSet<String>();
+        boolean ignorePoint,dropPointOnAreaChange;
+        public void setFocusMode(String focusMode,String afMode){
+            String key=afMode==null?focusMode:focusMode+":"+afMode;
+            if(rejectFocusModes.contains(focusMode)||rejectFocusModes.contains(key))
+                throw new RuntimeException("setParameters failed");
+            if(focusMode!=null&&focusMode.length()>0)values.put("focus-mode",focusMode);
+            if(afMode!=null&&afMode.length()>0)values.put("af-mode",afMode);
+        }
         public void setFocusArea(String area,int x,int y){
             if(rejectAreas.contains(area))throw new RuntimeException("setParameters failed");
             boolean changed=!area.equals(values.get("focus-area-type"));

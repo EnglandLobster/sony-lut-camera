@@ -669,6 +669,53 @@ public final class ViewfinderControlsTest {
             vc.rotate(D2,1);check(rx.shutter().equals("1/500"),"wheel still sets shutter");
             ex.close();
         }
-        System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, dial follow, memory, composition grid, trash-key exit, list window rule");
+        {   // Unified focus mode (AF-S / AF-A / AF-C / DMF / MF) in Settings.
+            ManualExposureTest.Camera fc=new ManualExposureTest.Camera("program-auto");
+            fc.values.put("focus-mode-values","auto,dmf,manual");
+            fc.values.put("focus-mode","auto");
+            fc.values.put("af-mode-values","af-s,af-a,af-c");
+            fc.values.put("af-mode","af-c");
+            ManualExposure fex=new ManualExposure(fc,null);fex.open(new ManualExposure.Memory(),true);
+            FocusControls fctrl=new FocusControls(fc,null);fctrl.open(new FocusControls.Memory());
+            Host fh=new Host();ViewfinderControls fv=new ViewfinderControls(fex,fctrl,two,true,fh);fh.controls=fv;
+            check(fctrl.focusModes().equals(Arrays.asList("af-s","af-a","af-c","dmf","manual")),"all focus modes "+fctrl.focusModes());
+            check(fctrl.focusMode().equals("af-c")&&!fctrl.isDmf()&&!fctrl.isManual()&&!fctrl.supportsManualRing(),"initial AF-C");
+            fv.press(UiKeyActions.DOWN);
+            check(Arrays.asList(fv.rowLabels()).containsAll(Arrays.asList("对焦模式","对焦区域","人脸优先")),"settings includes focus mode "+Arrays.asList(fv.rowLabels()));
+            // Move to 对焦模式 row, quick-switch right from AF-C -> DMF.
+            int fmIdx=Arrays.asList(fv.rowLabels()).indexOf("对焦模式");
+            while(fv.selected()<fmIdx)fv.press(UiKeyActions.DOWN);
+            check(fv.rowValues()[fv.selected()].equals("AF-C"),"shows AF-C");
+            fv.press(UiKeyActions.RIGHT);
+            check(fctrl.isDmf()&&fctrl.supportsManualRing()&&!fctrl.isManual()&&"dmf".equals(fc.values.get("focus-mode"))
+                &&fv.rowValues()[fv.selected()].equals("DMF"),"switched to DMF "+fc.values.get("focus-mode"));
+            check(Arrays.asList(fv.rowLabels()).contains("对焦区域")&&Arrays.asList(fv.rowLabels()).contains("人脸优先"),"DMF keeps AF area and face rows");
+            // Open CHOICE list for 对焦模式, pick MF -> hides AF rows, disables direct focus point.
+            fv.press(UiKeyActions.OK);
+            check(fv.panel()==ViewfinderControls.Panel.CHOICE&&"对焦模式".equals(fv.title())
+                &&Arrays.asList(fv.rowLabels()).equals(Arrays.asList("AF-S","AF-A","AF-C","DMF","MF"))&&fv.selected()==3,"focus mode choice list "+Arrays.asList(fv.rowLabels()));
+            fv.press(UiKeyActions.DOWN);fv.press(UiKeyActions.OK);
+            check(fctrl.isManual()&&fctrl.supportsManualRing()&&!fctrl.isDmf()&&"manual".equals(fc.values.get("focus-mode")),"MF chosen");
+            check(!Arrays.asList(fv.rowLabels()).contains("对焦区域")&&!Arrays.asList(fv.rowLabels()).contains("人脸优先")&&fctrl.target()==null,"MF hides AF rows and target");
+            // Memory persistence for DMF.
+            fv.press(UiKeyActions.LEFT);
+            check(fctrl.isDmf(),"left from MF goes to DMF");
+            FocusControls.Memory saved=FocusControls.Memory.decode(fctrl.memory().encode());
+            check("dmf".equals(saved.mode),"DMF persisted in memory: "+fctrl.memory().encode());
+            // Refused focus mode is removed from the list cleanly.
+            fc.rejectFocusModes.add("auto:af-a");
+            fv.press(UiKeyActions.OK);
+            fv.press(UiKeyActions.UP);fv.press(UiKeyActions.UP);fv.press(UiKeyActions.OK);
+            check(!fctrl.focusModes().contains("af-a")&&fctrl.isDmf()&&fh.failure!=null,"refused AF-A removed and stayed on DMF");
+            // Close restores camera's native focus-mode and af-mode.
+            fctrl.close();fex.close();
+            check("auto".equals(fc.values.get("focus-mode"))&&"af-c".equals(fc.values.get("af-mode")),"native focus mode restored: "+fc.values.get("focus-mode")+"/"+fc.values.get("af-mode"));
+            // Re-open with saved DMF memory restores DMF immediately.
+            FocusControls fctrl2=new FocusControls(fc,null);fctrl2.open(saved);
+            check(fctrl2.isDmf()&&"dmf".equals(fc.values.get("focus-mode")),"re-open restores DMF memory");
+            fctrl2.close();
+            check("auto".equals(fc.values.get("focus-mode"))&&"af-c".equals(fc.values.get("af-mode")),"native focus mode restored on second close");
+        }
+        System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, focus mode/DMF, dial follow, memory, composition grid, trash-key exit, list window rule");
     }
 }

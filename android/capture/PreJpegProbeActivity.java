@@ -196,6 +196,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     });
     private final FocusJournal focusJournal=new FocusJournal(new ControlLog());
     private FocusNotifications focusNotifications;
+    private CameraFocusMagnifier focusMagnifier;
     /** Sony's live luminance analysis; see {@link HistogramGate} for when it is registered. */
     private CameraHistogram liveHistogram;
     private boolean histogramEnabled=HistogramGate.DEFAULT_ENABLED;
@@ -408,6 +409,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             focusViewPattern=pattern;
             focusFeedback.viewPattern(pattern);
             if(focus!=null){focus.viewPattern(pattern);refreshFocusTarget();}
+            if(focusMagnifier!=null){focusMagnifier.viewPattern(pattern);showFocusMagnifier();}
             showFocus();
         }
         @Override protected void videoRectChanged(int left,int top,int right,int bottom){
@@ -936,6 +938,16 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 }
             },focusJournal);
             focusNotifications.open(cameraEx);
+            focusMagnifier=new CameraFocusMagnifier(ui,new CameraFocusMagnifier.Host(){
+                public boolean allowed(){
+                    return !closed&&!destroyed&&controlsAdjustable()&&gallery==null&&!reviewing
+                        &&(controls==null||!controls.panelOpen());
+                }
+                public boolean ringAllowed(){return focus!=null&&focus.supportsManualRing();}
+                public String modePrefix(){return focus!=null&&focus.isDmf()?"DMF":"MF";}
+                public void changed(){showFocusMagnifier();}
+            },focusJournal);
+            focusMagnifier.open(cameraEx,camera,focusViewPattern);
             liveHistogram=new CameraHistogram(ui,productHud.liveHistogram,histogramHost);
             // A capability key: the parameters read at open are current for it.
             liveHistogram.open(cameraEx,p.get("preview-analize-supported"));
@@ -1369,6 +1381,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     private void arm(String origin){
         if(gate.arm()){
+        if(focusMagnifier!=null)focusMagnifier.onCaptureArmed();
         liveView.armed();ui.removeCallbacks(liveViewCheck);liveViewHint=false;
         shutterNoticed=false;
         final long shot=gate.shot();processingProgress.begin(shot);pressAt=SystemClock.elapsedRealtime();timingOrigin=origin;journalAtPress=journalWriteMs();
@@ -2035,7 +2048,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(productHud==null)return;
         boolean entering=!productHud.mode.equals("live");
         // A confirmation from the previous shot never carries into a new view.
-        if(entering){focusFeedback.clear();productHud.focusState=PhotoHud.FOCUS_NONE;productHud.focusFrames=new java.util.ArrayList<int[]>();}
+        if(entering){
+            focusFeedback.clear();productHud.focusState=PhotoHud.FOCUS_NONE;productHud.focusFrames=new java.util.ArrayList<int[]>();
+            if(focusMagnifier==null||!focusMagnifier.active()){
+                productHud.focusMagActive=false;productHud.focusMagRatio=0;productHud.focusMagLabel="";productHud.focusMagHint="";
+            }
+        }
         productHud.setVisibility(View.VISIBLE);productHud.mode="live";
         productHud.quickCaptureStatus=QuickCaptureMode.statusFor(quickCaptureActive(),null,gate.busy(),gate.state()==PreJpegGate.State.REARMING||liveView.waiting());
         productHud.qualityLabel=captureQualityDisplay();
@@ -2277,6 +2295,12 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         productHud.panelTitle=controls.title();productHud.panelRows=controls.rowLabels();productHud.panelValues=controls.rowValues();
         productHud.panelSelected=controls.selected();productHud.panelHint=controls.panelHint();
         productHud.afTarget=controls.afTarget();productHud.afEditing=controls.afEditing();
+        productHud.liveFocusMode=focus!=null&&focus.focusModes().size()>1?FocusControls.modeLabel(focus.focusMode()):"";
+        if(focus!=null&&focus.isManual()&&focusFeedback.state()!=FocusFeedback.State.NONE){
+            focusFeedback.clear();showFocus();
+        }
+        if(focusMagnifier!=null&&focusMagnifier.active()&&(focus==null||!focus.supportsManualRing()))
+            focusMagnifier.stop("mode_changed");
         productHud.liveShortcut=controls.liveHint();
         if(focus!=null&&!focusFeedback.sameArea(focus.area())){
             focusFeedback.areas(focus.area(),focus.frames());
@@ -2365,6 +2389,23 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private void refreshFocusTarget(){
         if(closed||destroyed||productHud==null||controls==null)return;
         productHud.afTarget=controls.afTarget();
+        if(productHud.mode.equals("live"))productHud.invalidate();
+    }
+    private void showFocusMagnifier(){
+        if(closed||destroyed||productHud==null)return;
+        boolean on=focusMagnifier!=null&&focusMagnifier.active();
+        productHud.focusMagActive=on;
+        if(on){
+            productHud.focusMagRatio=focusMagnifier.actualRatio();
+            productHud.focusMagX=focusMagnifier.displayX();
+            productHud.focusMagY=focusMagnifier.displayY();
+            productHud.focusMagLabel=focusMagnifier.label();
+            productHud.focusMagHint=I18n.t("↑↓←→ 移动 · ● 切换倍率 · MENU 退出");
+        }else{
+            productHud.focusMagRatio=0;
+            productHud.focusMagLabel="";
+            productHud.focusMagHint="";
+        }
         if(productHud.mode.equals("live"))productHud.invalidate();
     }
     private void showFocus(){
@@ -2503,6 +2544,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // The lever belongs to the photo from here on; a lens still moving
         // would never see its 645 release because the browser takes it.
         stopZoomNow(SystemClock.uptimeMillis());
+        if(focusMagnifier!=null)focusMagnifier.stop("gallery");
         try{holdShutter();}catch(Throwable e){failure("gallery_shutter",e);return;}
         galleryOpenedAt=SystemClock.elapsedRealtime();cataloguedAtOpen=catalogued;ui.removeCallbacks(unfiredPress);
         if(controls!=null)controls.closePanel(); // also drops a pending list write
@@ -2819,6 +2861,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(liveHistogram!=null){liveHistogram.close();liveHistogram=null;}
         if(telemetry!=null){telemetry.close();telemetry=null;}
         if(zoomTelemetry!=null){zoomTelemetry.close();zoomTelemetry=null;}
+        if(focusMagnifier!=null){focusMagnifier.close();focusMagnifier=null;}
         if(focusNotifications!=null){focusNotifications.close();focusNotifications=null;}
         release(retainedImage);retainedImage=null;
         if(filter!=null)try{filter.getClass().getMethod("release").invoke(filter);}catch(Throwable e){cleanupFailed=true;event("filter_release_error",cause(e).toString());}filter=null;
@@ -3110,6 +3153,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 }else if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){
                     long now=SystemClock.uptimeMillis();
                     if((controls==null||!controls.panelOpen())&&controlsAdjustable()){
+                        if(focusMagnifier!=null&&focusMagnifier.active())focusMagnifier.stop("zoom");
                         ui.removeCallbacks(zoomStop);
                         // A confirmed ISO/WB/option value still waiting for its
                         // 250 ms write goes to the camera before the lens moves.
@@ -3125,6 +3169,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 }
                 return true;
             }
+        }
+        if(productUi()&&focusMagnifier!=null&&focusMagnifier.active()
+                &&(scan==516||scan==517||key==516||key==517||key==KeyEvent.KEYCODE_FOCUS)){
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)focusMagnifier.stop("shutter_s1");
+            else if(e.getAction()==KeyEvent.ACTION_UP&&focus!=null&&focus.isDmf())focusMagnifier.stop("dmf_s1_up");
         }
         if(productUi()&&controls!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
                 &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&(controls.panelOpen()||controls.writePending())){
@@ -3169,6 +3218,29 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
             if(!reviewing&&controls!=null&&!controls.panelOpen()&&UiKeyActions.fn(key,scan))action=UiKeyActions.FN;
             if(action==UiKeys.BACK&&e.getAction()==KeyEvent.ACTION_UP&&consumeBackRelease){consumeBackRelease=false;return true;}
+            if(!reviewing&&focusMagnifier!=null&&focusMagnifier.active()&&(controls==null||!controls.panelOpen())){
+                if(action==UiKeys.BACK||key==KeyEvent.KEYCODE_BACK||key==KeyEvent.KEYCODE_MENU||scan==514){
+                    if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){
+                        consumeBackRelease=true;
+                        focusMagnifier.stop("menu");
+                    }
+                    return true;
+                }
+                if(action==UiKeys.OK){
+                    if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)focusMagnifier.cycleLevel();
+                    return true;
+                }
+                if(action==UiKeys.UP||action==UiKeys.DOWN||action==UiKeys.LEFT||action==UiKeys.RIGHT){
+                    if(e.getAction()==KeyEvent.ACTION_DOWN){
+                        int dx=action==UiKeys.LEFT?-1:action==UiKeys.RIGHT?1:0;
+                        int dy=action==UiKeys.UP?-1:action==UiKeys.DOWN?1:0;
+                        focusMagnifier.pan(dx,dy);
+                    }
+                    return true;
+                }
+                if(action==UiKeyActions.FN&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)
+                    focusMagnifier.stop("fn");
+            }
             if(controls!=null&&controls.panelOpen()&&action!=UiKeys.NONE){
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&(e.getRepeatCount()==0||controls.repeats(action))){
                     // MENU closes the list; its release must not also leave the viewfinder.
