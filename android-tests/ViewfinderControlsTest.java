@@ -715,6 +715,13 @@ public final class ViewfinderControlsTest {
             check(fctrl2.isDmf()&&"dmf".equals(fc.values.get("focus-mode")),"re-open restores DMF memory");
             fctrl2.close();
             check("auto".equals(fc.values.get("focus-mode"))&&"af-c".equals(fc.values.get("af-mode")),"native focus mode restored on second close");
+            // Native MF: switching to DMF + changing area restores area before returning to MF.
+            fc.values.put("focus-mode","manual");fc.values.put("focus-area-type","multi");fc.rejectAreaInMf=true;
+            FocusControls fctrl3=new FocusControls(fc,null);fctrl3.open(new FocusControls.Memory());
+            fctrl3.setFocusMode("dmf");fctrl3.setArea("center");
+            fctrl3.close();
+            fc.rejectAreaInMf=false;
+            check("manual".equals(fc.values.get("focus-mode"))&&"multi".equals(fc.values.get("focus-area-type")),"native MF and area both restored");
         }
         System.out.println("ViewfinderControlsTest passed: Sony dial codes, layouts, lists, live ISO/WB preview, AF point, face priority, focus mode/DMF, dial follow, memory, composition grid, trash-key exit, list window rule");
     }

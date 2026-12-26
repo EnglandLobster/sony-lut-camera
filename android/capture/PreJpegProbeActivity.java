@@ -3170,10 +3170,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 return true;
             }
         }
-        if(productUi()&&focusMagnifier!=null&&focusMagnifier.active()
-                &&(scan==516||scan==517||key==516||key==517||key==KeyEvent.KEYCODE_FOCUS)){
-            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)focusMagnifier.stop("shutter_s1");
-            else if(e.getAction()==KeyEvent.ACTION_UP&&focus!=null&&focus.isDmf())focusMagnifier.stop("dmf_s1_up");
+        if(productUi()&&focusMagnifier!=null&&focusMagnifier.active()){
+            String shutterEdge=ShutterKeyTrace.edge(key,scan,e.getAction()==KeyEvent.ACTION_DOWN,e.getRepeatCount());
+            if("S1_DOWN".equals(shutterEdge))focusMagnifier.stop("shutter_s1");
+            else if("S1_UP".equals(shutterEdge)&&focus!=null&&focus.isDmf())focusMagnifier.stop("dmf_s1_up");
         }
         if(productUi()&&controls!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0
                 &&(UiKeys.shutter(e)||key==KeyEvent.KEYCODE_FOCUS)&&(controls.panelOpen()||controls.writePending())){
