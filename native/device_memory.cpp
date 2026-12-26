@@ -226,7 +226,8 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
     unsigned w,h;
     double elapsed,prepare=0,properties=0,mapTime=0,unmapStart=0;
     sl::UyvyProfile profile;
-    const bool useFast=fastTable!=nullptr;
+    // A LUT whose changes do not fit the fast table is graded losslessly.
+    const bool useFast=fastTable!=nullptr&&fastTable->suits(lut);
     sl::YuvLutTable* activeTable=useFast?nullptr:table;
     size_t entriesBefore=activeTable?activeTable->populatedEntries():0,entriesPrepared=0;
     size_t fastKeysBefore=useFast?fastTable->populatedKeys():0;
@@ -256,7 +257,7 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
         entriesPrepared=activeTable?activeTable->populatedEntries():0;
         sl::apply_uyvy(lut,static_cast<uint8_t*>(map.data)+first,w,h,stride,workers,true,activeTable,preview,source,&visible,&profile,useFast?fastTable:nullptr,histogram);
         elapsed=sl::milliseconds()-start;
-        std::ostringstream graded;graded<<"lut_ms="<<int(elapsed)<<" workers="<<workers<<" mode="<<(useFast?"fast_yuv64x64x128":"lossless");
+        std::ostringstream graded;graded<<"lut_ms="<<int(elapsed)<<" workers="<<workers<<" mode="<<(useFast?"fast_delta128x128x64":"lossless");
         lutStage(e,owner,LUT_GRADED,graded.str());
         unmapStart=sl::milliseconds();
     }
@@ -264,7 +265,7 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
     double unmapTime=sl::milliseconds()-unmapStart;
     const double sameUvPct=profile.pairs?100.0*double(profile.sameUv)/double(profile.pairs):0.0;
     std::ostringstream out;
-    out<<"{\"mode\":\""<<(useFast?"fast_yuv64x64x128":"lossless")
+    out<<"{\"mode\":\""<<(useFast?"fast_delta128x128x64":"lossless")
         <<"\",\"fast_table_keys_before\":"<<fastKeysBefore
         <<",\"fast_table_keys\":"<<(useFast?fastTable->populatedKeys():0)
         <<",\"fast_table_bytes\":"<<(useFast?fastTable->residentBytes():0)
@@ -277,7 +278,10 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
         <<",\"table_entries_before\":"<<entriesBefore
         <<",\"table_entries_reused\":"<<entriesPrepared
         <<",\"table_entries\":"<<(activeTable?activeTable->populatedEntries():0)
-        <<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h
+        <<",\"table_entry_bytes\":"<<(activeTable?size_t(sl::YuvLutTable::ENTRY_BYTES):size_t(0))
+        <<",\"table_fills\":"<<profile.fills<<",\"uncached_pairs\":"<<profile.uncached
+        <<",\"table_fill_sum_ms\":";appendFixed1(out,profile.fillSumMs);
+    out<<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h
         <<",\"copy_in_ms\":";appendFixed1(out,profile.copyInMaxMs);
     out<<",\"copy_in_sum_ms\":";appendFixed1(out,profile.copyInSumMs);
     out<<",\"grade_ms\":";appendFixed1(out,profile.gradeMaxMs);

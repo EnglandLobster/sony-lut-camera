@@ -42,9 +42,9 @@ int main(){try{
     for(const char* name:{"out/tests/ID33.CUB","out/tests/COLOR17.CUB"}){
         sl::Lut lut;lut.load(name);auto one=original,four=original,direct=original;
         sl::YuvLutTable geometry;const size_t pageBytes=geometry.pageBytes(),pageKeys=geometry.keysPerPage();
-        require(pageKeys==pageBytes/2048,"keys per page mismatch for 8-byte bit-exact entries");
+        require(pageKeys==pageBytes/1024,"keys per page mismatch for 4-byte bit-exact entries");
         sl::YuvLutTable incremental(pageBytes);incremental.init();
-        require(incremental.bytes()==size_t(256)*256*256*8,"table virtual reservation should be 128 MiB");
+        require(incremental.bytes()==size_t(256)*256*256*4,"table virtual reservation should be 64 MiB");
         require(incremental.ensure(lut,0,1)&&incremental.populatedEntries()==32,"first luma range not built exactly");
         require(incremental.ensure(lut,0,129)&&incremental.populatedEntries()==64,"luma ranges overwritten or rebuilt");
         require(incremental.ensure(lut,1,2)&&incremental.populatedEntries()==96,"shared page budget rejected valid range");
@@ -115,7 +115,7 @@ int main(){try{
         }
         for(size_t i=stride*height;i<one.size();i++)require(one[i]==0xa7,"modified image guard");
         require(maxError<=1,"fixed-point conversion differs from floating reference");
-        // FastYuvTable (opt-in L2 64x64x128 direct YUV pool + 2x2 Bayer dither):
+        // FastYuvTable (opt-in L2 128x128x64 delta pool, 2x2 ordered dither on the grid point):
         // verify lazy contiguous allocation, thread determinism, bounds/padding,
         // fused review, warm reuse across shots, and smooth accuracy.
         sl::FastYuvTable fastTable;
@@ -129,7 +129,7 @@ int main(){try{
         require(fast1==fast4,"fast table thread outputs differ");
         require(fastProfile.pairs==uint64_t(width/2)*height,"fast table profile pair count mismatch");
         const size_t fastKeys=fastTable.populatedKeys();
-        require(fastKeys>0&&fastKeys<=sl::FastYuvTable::KEYS&&fastTable.residentBytes()==fastKeys*512U,"fast table slot count mismatch");
+        require(fastKeys>0&&fastKeys<=sl::FastYuvTable::KEYS&&fastTable.residentBytes()==fastKeys*256U,"fast table slot count mismatch");
         // Second shot on the same scene must reuse all warm slots without allocating new ones.
         auto fastWarm=scene;
         sl::apply_uyvy(lut,fastWarm.data(),width,height,stride,4,true,nullptr,nullptr,nullptr,nullptr,nullptr,&fastTable);
@@ -171,7 +171,7 @@ int main(){try{
         auto fastFused=scene;sl::PreviewTarget fastTarget{fastFusedReview.data(),pw,ph,ps};
         sl::apply_uyvy(lut,fastFused.data(),width,height,stride,4,true,nullptr,&fastTarget,nullptr,nullptr,nullptr,&fastTable);
         require(fastFused==fast4&&fastFusedReview==fastSeparate,"fast table fused review mismatch");
-        printf("PASS %s: bit-exact lossless (max float err %d/255), fast_yuv64x64x128 (keys %zu, mean %.2f LSB, max %d, PSNR %.1f dB, 2x2 PSNR %.1f dB)\n",
+        printf("PASS %s: bit-exact lossless (max float err %d/255), fast_delta128x128x64 (keys %zu, mean %.2f LSB, max %d, PSNR %.1f dB, 2x2 PSNR %.1f dB)\n",
                name,maxError,fastKeys,meanAbs,fastMax,psnr,blkPsnr);
     }
     // Verify native RGBA_8888 negative_thumbnail_rgba: warm inversion, white clamp,
@@ -217,18 +217,77 @@ int main(){try{
     sl::FastYuvTable idFast;idFast.init();
     sl::apply_uyvy(identity,gray.data(),512,1,1024,4,true,nullptr,nullptr,nullptr,nullptr,nullptr,&idFast);
     require(idFast.populatedKeys()==1,"neutral gray ramp should populate exactly 1 chroma slot");
-    for(int i=0;i<256;i++){
-        require(gray[i*4]==128&&gray[i*4+2]==128,"fast_yuv64x64x128 neutral gray chroma drifted");
-        const int lim=(i==253)?2:1;
-        require(std::abs(int(gray[i*4+1])-i)<=lim&&std::abs(int(gray[i*4+3])-i)<=lim,"fast_yuv64x64x128 neutral gray luma error out of range");
-        if(i==0||i==255)require(gray[i*4+1]==i&&gray[i*4+3]==i,"fast_yuv64x64x128 black/white endpoint drifted");
+    require(gray==saved,"fast_delta128x128x64 changed a gray ramp under the identity LUT");
+    // The whole gamut under the identity LUT: only the YUV->RGB->YUV rounding may remain.
+    {
+        std::vector<uint8_t> all;
+        for(int r=0;r<256;r+=15)for(int g=0;g<256;g+=15)for(int b=0;b<256;b+=15){
+            const int y=clamp(0.299*r+0.587*g+0.114*b);
+            all.push_back(uint8_t(clamp(-0.168736*r-0.331264*g+0.5*b+128)));all.push_back(uint8_t(y));
+            all.push_back(uint8_t(clamp(0.5*r-0.418688*g-0.081312*b+128)));all.push_back(uint8_t(y));
+        }
+        auto src=all;const int pairs=int(all.size()/4);
+        require(idFast.suits(identity),"identity LUT refused by the fast table");
+        sl::apply_uyvy(identity,all.data(),pairs*2,1,all.size(),1,true,nullptr,nullptr,nullptr,nullptr,nullptr,&idFast);
+        int worst=0;for(size_t i=0;i<all.size();i++)worst=std::max(worst,std::abs(int(all[i])-int(src[i])));
+        require(worst<=4,"fast_delta128x128x64 identity drifted across the gamut");
+    }
+    // A black and white LUT must come out exactly neutral, whatever the source chroma.
+    {
+        const char* path="out/tests/MONO_FAST.CUB";
+        FILE* f=fopen(path,"wb");require(f!=nullptr,"cannot write the black and white fixture");
+        fputs("LUT_3D_SIZE 2\n",f);
+        for(int i=0;i<8;i++){const double y=0.299*(i&1)+0.587*((i>>1)&1)+0.114*((i>>2)&1);fprintf(f,"%.6f %.6f %.6f\n",y,y,y);}
+        fclose(f);
+        sl::Lut mono;mono.load(path);remove(path);
+        sl::FastYuvTable flat;flat.init();
+        require(flat.suits(mono)&&flat.flatChroma()&&!idFast.flatChroma(),"black and white LUT not recognised");
+        std::vector<uint8_t> all;
+        for(int u=0;u<256;u+=5)for(int v=0;v<256;v+=5){all.push_back(uint8_t(u));all.push_back(uint8_t(u+v));all.push_back(uint8_t(v));all.push_back(uint8_t(u*3+v));}
+        const int width2=int(all.size()/2);
+        sl::apply_uyvy(mono,all.data(),width2,1,all.size(),1,true,nullptr,nullptr,nullptr,nullptr,nullptr,&flat);
+        for(size_t i=0;i<all.size();i+=2)require(all[i]==128,"fast black and white output is tinted");
+    }
+    // Deltas are signed bytes: an inverting LUT must be refused, not clamped.
+    {
+        const char* path="out/tests/INVERT_FAST.CUB";
+        FILE* f=fopen(path,"wb");require(f!=nullptr,"cannot write the inverting fixture");
+        fputs("LUT_3D_SIZE 2\n",f);
+        for(int i=0;i<8;i++)fprintf(f,"%d %d %d\n",!(i&1),!(i&2),!(i&4));
+        fclose(f);
+        sl::Lut invert;invert.load(path);remove(path);
+        sl::FastYuvTable refused;refused.init();
+        require(!refused.suits(invert)&&!refused.suits(invert),"inverting LUT accepted by the fast table");
+    }
+    // Every eighth chroma level times every luma: colours inside the RGB cube stay
+    // close to the lossless result; outside it a clamped delta may be further off,
+    // but it saturates and never wraps around.
+    {
+        sl::Lut look;look.load("android-assets/GR3XNEG.CUB"); // the built-in look that clamps most
+        sl::FastYuvTable table;table.init();
+        require(table.suits(look),"built-in look refused by the fast table");
+        const int w=512;int inside=0,outside=0;
+        std::vector<uint8_t> row(w*2),exact;
+        for(int u=0;u<256;u+=8)for(int v=0;v<256;v+=8){
+            for(int y=0;y<256;y++){row[y*4]=uint8_t(u);row[y*4+1]=row[y*4+3]=uint8_t(y);row[y*4+2]=uint8_t(v);}
+            exact=row;auto fast=row;
+            sl::apply_uyvy(look,exact.data(),w,1,w*2,1,true);
+            sl::apply_uyvy(look,fast.data(),w,1,w*2,1,true,nullptr,nullptr,nullptr,nullptr,nullptr,&table);
+            for(int y=0;y<256;y++){
+                const double r=y+1.402*(v-128),g=y-0.344136*(u-128)-0.714136*(v-128),b=y+1.772*(u-128);
+                const bool rgb=r>=0&&r<=255&&g>=0&&g<=255&&b>=0&&b<=255;
+                for(int k=0;k<4;k++){int& worst=rgb?inside:outside;worst=std::max(worst,std::abs(int(fast[y*4+k])-int(exact[y*4+k])));}
+            }
+        }
+        printf("fast_delta128x128x64 worst error: %d inside the RGB cube, %d outside\n",inside,outside);
+        require(inside<=16&&outside>16&&outside<=64,"fast table error out of range");
     }
     // Boundary values (0, 1, 127, 128, 254, 255) on all channels must never overflow or corrupt guards.
     std::vector<uint8_t> edges(64+16,0xa7);
     const uint8_t vals[]={0,1,127,128,247,248,254,255};
     for(int i=0;i<8;i++){edges[i*4]=vals[i];edges[i*4+1]=vals[7-i];edges[i*4+2]=vals[(i+3)&7];edges[i*4+3]=vals[i];}
     sl::apply_uyvy(identity,edges.data(),16,1,32,2,true,nullptr,nullptr,nullptr,nullptr,nullptr,&idFast);
-    for(size_t i=32;i<edges.size();i++)require(edges[i]==0xa7,"fast_yuv64x64x128 edge test overwrote guard");
+    for(size_t i=32;i<edges.size();i++)require(edges[i]==0xa7,"fast_delta128x128x64 edge test overwrote guard");
     // Verify 32-row dynamic atomic chunk scheduling produces bit-exact UYVY, preview, and sourcePreview
     // across non-multiple-of-32 heights, small heights (< 32), and cropped preview regions.
     sl::Lut dynLut;dynLut.load("out/tests/COLOR17.CUB");
@@ -242,6 +301,7 @@ int main(){try{
             p[2]=uint8_t((x*13+y*3+40)&255);p[3]=uint8_t((x*5+y*9+17)&255);
         }
         d4=d1;
+        std::vector<uint8_t> again=d1,full=d1;
         const sl::UyvyRegion dreg={4,dh>16?5:2,dw-8,dh>16?dh-10:dh-4};
         const int pw=16,ph=dh>16?11:5;
         std::vector<uint8_t> p1(size_t(ph)*pw*4,0),p4(size_t(ph)*pw*4,0);
@@ -256,6 +316,15 @@ int main(){try{
         require(p1==p4,"dynamic 32-row lossless fused preview diverged between 1 and 4 workers");
         require(s1==s4,"dynamic 32-row lossless fused sourcePreview diverged between 1 and 4 workers");
         require(dp4.pairs==uint64_t(dh)*uint64_t(dw/2),"dynamic 32-row pairs count mismatch");
+        // What the journal tells apart: the first photo computes blocks, the same
+        // photo again computes none, and a full table computes pair by pair.
+        require(dp1.fills>0&&dp1.uncached==0&&dp1.fillSumMs>0,"first photo did not report its computed blocks");
+        sl::UyvyProfile da,df;
+        sl::apply_uyvy(dynLut,again.data(),dw,dh,dstride,4,true,&dt4,nullptr,nullptr,nullptr,&da);
+        require(again==d1&&da.fills==0&&da.uncached==0&&da.fillSumMs==0,"known colors were computed again");
+        sl::YuvLutTable none(0);none.init();
+        sl::apply_uyvy(dynLut,full.data(),dw,dh,dstride,4,true,&none,nullptr,nullptr,nullptr,&df);
+        require(full==d1&&df.fills==0&&df.uncached==df.pairs,"a full table did not report the pairs computed one by one");
     }
     // Verify copyFromDevice (128B+64B+tail) and copyToDevice (64B+tail) across aligned and
     // unaligned base addresses and row byte widths exercising 0, 1, and multiple 128B/64B bursts.
@@ -384,5 +453,5 @@ int main(){try{
         require(qcFastProf.previewMaxMs==0.0&&qcFastProf.previewSumMs==0.0,"null-preview fast grading spent non-zero preview time");
     }
     bool rejected=false;try{sl::apply_uyvy(identity,gray.data(),511,1,1024,4);}catch(const std::exception&){rejected=true;}require(rejected,"odd UYVY width accepted");
-    puts("PASS neutral ramp, fast_yuv64x64x128 zero-drift neutral gray, dynamic 32-row scheduling, VFP copy bounds, fastRow & cachedRow 2-pair unroll, extremes and invalid geometry");return 0;
+    puts("PASS neutral ramp, fast_delta128x128x64 zero-drift neutral gray, dynamic 32-row scheduling, VFP copy bounds, fastRow & cachedRow 2-pair unroll, extremes and invalid geometry");return 0;
 }catch(const std::exception& e){fprintf(stderr,"FAIL: %s\n",e.what());return 1;}}

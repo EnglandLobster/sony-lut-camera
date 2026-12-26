@@ -244,6 +244,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     /** Live view is really back, not only requested; see {@link LiveViewReturn}. */
     private final LiveViewReturn liveView=new LiveViewReturn();
     private boolean liveViewHint;
+    private AutoReviewEnd autoReviewEnd;
     private final Runnable liveViewCheck=new Runnable(){public void run(){checkLiveView(false);}};
     private HandlerThread thread;private Handler work;
     private SurfaceHolder holder;private TextView status;
@@ -943,6 +944,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         Camera.Parameters p=openParameters;openParameters=null;
         registerCameraListeners();
         if(productUi()){
+            autoReviewEnd=new AutoReviewEnd(cameraEx);
+            event("auto_review_end",autoReviewEnd.available()?"available=true":"available=false reason="+autoReviewEnd.reason());
             telemetry=new CaptureTelemetry(this,ui,new CaptureTelemetry.Observer(){
                 public void changed(CaptureReadout values){
                     if(closed||destroyed||productHud==null)return;
@@ -2054,6 +2057,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     +" display_to_ready_ms="+displayToReady+" preview_resume_ms="+(nextReadyAt-rearmAt)+" cache_preserved=true");
                 savedStatus(I18n.f("成片 %s 秒 · 下张可拍 %s 秒",seconds(shownAt-pressAt),seconds(nextReadyAt-pressAt)));
             }
+            endAutoReview();
             long shownAt=displayedAt>0?displayedAt:nextReadyAt;
             QueuedShot q=queued;
             if(q!=null&&q.shot==shot){q.display=shownAt-pressAt;q.ready=nextReadyAt-pressAt;recordQueued(q,false);}
@@ -2061,6 +2065,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             maybeOpenGallery();
             checkLiveView(false);
         }catch(Throwable e){failure("unlock_next_shot",e);}
+    }
+    /** UI thread, shutter unlocked, this shot's records handed to the camera: end
+     * the camera's review of it, as a half press would. Not when live view is
+     * already back (review off in the menu, or a half press), and not when the
+     * session is about to end or open the history: those paths stay as they were. */
+    private void endAutoReview(){
+        AutoReviewEnd end=autoReviewEnd;
+        if(end==null||!end.available()||liveView.back()||exitAfterWrites||stopAfterStore||finishOnRelease!=null||playbackRequested)return;
+        long begin=SystemClock.elapsedRealtime();
+        String refused=end.cancel();long now=SystemClock.elapsedRealtime();
+        event("auto_review_cancel","sent="+(refused==null)+" call_ms="+(now-begin)+" since_request_ms="+(begin-rearmAt)+" writing="+writing()+(refused==null?"":" reason="+refused));
     }
     /** UI thread. Says that the next shot can be taken only once live view is
      * really back; until then the quick capture dot stays yellow and a viewfinder

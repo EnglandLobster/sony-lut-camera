@@ -100,7 +100,7 @@ public final class LiveViewReturnTest {
         check(part(s,"private void productLive(","productHud.qualityLabel").contains("||liveView.waiting()"),"a redrawn viewfinder keeps the dot yellow");
         String cancel=part(s,"private void cancelShutter(","private void arm(");
         check(cancel.contains("liveView.canceled()")&&cancel.contains("checkLiveView(false)"),"a refused press keeps its own hint");
-        check(!s.contains("AutoPictureReview"),"the camera's picture review is neither read nor changed");
+        check(!s.contains("AutoPictureReview")&&!s.contains("PictureReviewTime"),"the menu's picture review time is neither read nor changed");
         check(part(s,"private void queuedConfirmed(","private void queuedHandedOff(").contains("quickCaptureLive()"),"a confirmed slow save takes its page down");
     }
     private static String part(String s,String from,String to){

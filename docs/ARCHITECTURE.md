@@ -86,14 +86,16 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 - **热函数对齐**：`SL_HOT_ALIGN`／`SL_HOT_NOINLINE_ALIGN` 与构建选项 `-falign-functions=64` 固定热函数入口，速度不随无关的链接布局变化。
 - **分段计时**：各线程在行边界累计读入、调色、写回、回看采样的时间，写入 `lut_done`（字段见 `docs/DIAGNOSTICS.md`）。逐像素循环内不计时。
 - **动态分块**：`apply_uyvy` 的线程用 `__sync_fetch_and_add` 每次领取 32 行，画面各部分难易不均时不会互相等待。每块入口按原整数公式重算 `previewY`，结果与线程数无关。
-- **无损查表**（默认，`YuvLutTable` + `cachedRow`）：每项 8 字节（`Y8 | Cb24 | Cr24`），与逐像素参考实现逐字节一致。键按 2×2 `(U,V)` 分块排列，相近色度落在相邻内存页。每次处理两个 UYVY 像素对，色度相同时只查一次；未命中走独立的冷路径。
-- **极速调色**（可选，`GradingMode` + `FastYuvTable` + `fastRow`）：输入量化为 `64×64` 色度 × `128` 亮度，配 2×2 有序抖动，不插值。表按需填充，上限 2 MiB。结果是近似值：中性灰不偏色，灰阶亮度有几级偏差。开关存于 `ui_options`，经 Intent extra `fast_grading` 传入 `:capture`。
+- **无损查表**（默认，`YuvLutTable` + `cachedRow`）：每项 4 字节（`R8 | G8 | B8 | ~Y8`），与逐像素参考实现逐字节一致；一对像素的色度在查表后由两项 RGB 之和按整数公式算出。值为 0 表示尚未计算（任何颜色都不会得到 0），查找时不再另查“是否已填”表，其他线程刚填好的项也立即可用。键按 2×2 `(U,V)` 分块排列，相近色度落在相邻内存页。每次处理两个 UYVY 像素对，色度相同时只查一次；未命中走独立的冷路径。
+- **极速调色**（可选，`GradingMode` + `FastYuvTable` + `fastRow`）：表的网格为 `128×128` 色度 × `64` 亮度，存“成片减原图”的带符号差值，配 2×2 有序抖动，不插值；差值加回原像素，所以网格以下的细节不会丢。LUT 会把色度压平时（黑白、单色调）色度改以中性灰为基准。表按需填充，上限 4 MiB。结果是近似值。差值超出范围的 LUT（反相、伪彩色）自动改用无损查表，日志 `mode=lossless`。开关存于 `ui_options`，经 Intent extra `fast_grading` 传入 `:capture`。
 - **相机内存读写**：`copyFromDevice`／`copyToDevice` 在 ARMv7 上用 VFPv3-D16 `vldmia`／`vstmia` 突发读写，不用 NEON。ARMv5TE、主机、未对齐的行和行尾用 `memcpy`。
 - **回看采样与直方图**：`previewRow` 查表换算 RGB，与原整数公式逐字节一致。直方图在采样后的同一行累计，线程汇合后相加，与 `review_histogram` 逐档一致。`preview_uyvy` 最多用 4 线程；显影底片由 `negative_thumbnail_rgba` 直接写入位图。
 
 仅成片／＋RAW 的连续拍摄在 `storeImage` 返回后由 `releaseQueued` 停预览、放上回看图并立即 `rearm()`，不等回看图首帧。`PreviewStart` 与 `first_frame` 先后均可。`＋原片` 与诊断核验仍在展示之后才恢复取景。
 
 `next_ready` 只表示快门锁已解开。**取景是否真的回来由 `LiveViewReturn` 判断**：每次曝光正好对应两次 `PreviewStart`，一次由应用的 `rearm()` 请求，一次由相机自己发出。相机菜单的“自动检视”关着时，相机那次在快门后 0.5 秒内到；开着时，要等菜单设定的检视时间走完（设 2 秒时为交出成片后约 1.85 秒），或用户半按快门。第二次通知到达前，极速抓拍的圆点保持黄色，标准流程里半按打开的取景页显示“正在恢复取景…”。快门不受影响。没有第二次通知的机身有时限：半按后 1.5 秒，否则 11 秒；出现过一次超时，本次会话不再等。应用不读写自动检视设置。
+
+**结束本次检视**（`AutoReviewEnd`）：快门锁解开后，相机还停在检视画面时，应用替用户结束这一张的检视，效果等同半按快门，菜单设置不变。调用的是 `CameraEx.native_cancelAutoPictureReview()`，只发一条无参数消息（0x1024）。固件端（`CommandProcessorCameraStopAutoReview`）投出“停止检视”事件后立即答复，不等待；相机关闭应用的相机时也总会投同一个事件。20 份固件都有这个接口。取景已经回来、正在等写完退出、正在等打开相册时不发。机身没有这个接口或拒绝一次后，本次会话保持原样。提示仍等第二次通知，不因发出请求而提前。
 
 **极速抓拍**（可选，`QuickCaptureMode`，Intent extra `quick_capture`）只用于仅成片／＋RAW 的连续拍摄：不分配回看位图，不生成显影缩略图和直方图，`PhotoHud` 留在 `live`，右上角圆点提示状态。保存确认与 `stopPreview → prepareFilter → startPreview` 的顺序不变。慢速保存的提示页在保存确认、下一张开始或就绪时由 `quickCaptureLive()` 撤下。
 
@@ -150,3 +152,15 @@ Sony PMCA 框架（`WhiteBalanceController`）把每个预设的偏移存在应�
 - `crs:CameraProfile` 取自当前拍摄参数快照（`CaptureShotParameters` 缓存或回退实时读取）中的 `color-mode`／`picture-effect`，不在每次 RAW 回调重复读取参数。Adobe 没有对应配置时不写这一项。图片配置文件（PP）读不到，不在判断之内。
 - 交给相机、认不出文件名的照片没有 XMP（`receipt_skipped … lightroom_sidecar=unknown_file`）。
 - 日志：`lightroom_look_ready`（带 `ms`）、`lightroom_sidecar`、`lightroom_sidecar_failed`、`lightroom_sidecar_deferred`、`lightroom_pending_dropped`、`lightroom_pending_failed`。
+
+## 应用设置的存储卡副本
+
+相机把应用数据放在内存盘，关机时备份。备份失败时，下次开机恢复的是更早的备份，用户改过的设置随之变回旧值。`SettingsCopy`（判断与文件格式，纯 Java）和 `SettingsStore`（偏好与机身标识）在 `SONYLUT/SETTINGS.INI` 另存一份：保存方式、照片规格、拍摄底色、极速调色、极速抓拍、界面动效。语言仍在 `LANGUAGE.INI`；取景页记住的参数、网格和直方图不在内。
+
+- **先后怎么判断。** 不看时间（相机里的 Android 时钟每次开机都从 1970 年算起）。用户每改一次设置就得到一个随机编号，机内和卡上都记着一路走来的编号，新的在前，最多 400 个。卡上的列表里有机内最新的编号、而且它不是卡上最新的，说明相机退回了过去，用卡上的。其余情况一律以机内为准，并改写卡上的副本。
+- **机内没有编号**（旧版应用留下的备份，或应用数据被清空）时用卡上的，但只认同一台机身写的。
+- **机内设置和上次编号时不一致**（旧版应用改过，或两次写入之间应用被结束）当作用户的新选择。
+- **多台相机共用一张卡：** 每台一段，最多 8 台。段名由型号和序列号算出（SHA-256 前 16 位），文件和日志里都没有序列号原文。读不到序列号的机身不做“没有编号”的恢复。
+- **损坏：** 每段带校验，坏的当作没有。写入时先写 `SETTINGS.TM~` 并落盘，再替换；中途断电时，下次开机从两份里取较新的。更高版本的文件不读也不改。
+- **时机：** 打开 LUT 库时、显示第一页之前判断一次；之后每次改设置，机内立即编号，卡在后台写。没有卡、写不了卡都不提示，也不影响设置本身。
+- **做不到的：** 从没在新版里改过设置就没有副本；相机退回过去、且插的是另一张卡时，只能用那张卡知道的；两张卡各自留有退回之后的修改时无法排序，以机内为准；超过 400 次修改之前的备份无法证明先后，也以机内为准。

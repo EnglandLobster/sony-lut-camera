@@ -8,10 +8,12 @@ package io.github.englandlobster.lutcamera;
  * off, its own comes 0.1-0.5 s after the shutter. With the review on, the camera
  * keeps showing its review for the menu time after the graded store and only then
  * returns to live view (about 1.85 s after the store at 2 s, 9.9 s on one A7), or
- * sooner when the user half-presses. The app's own request is acknowledged within
- * 10-50 ms in both cases, so that alone does not mean live view is back: on an
- * A6300 two of four presses this early were refused. Field journals 2026-11/12:
- * 72 of 72 shots watched for 2.5 s or longer, 7 bodies, all three save modes.
+ * sooner when the user half-presses or the app ends it (AutoReviewEnd). The app's
+ * own request is acknowledged within 10-50 ms in both cases, so that alone does
+ * not mean live view is back: on an A6300 two of four presses this early were
+ * refused. Field journals 2026-11/12: 72 of 72 shots watched for 2.5 s or longer,
+ * 7 bodies, all three save modes. The firmware agrees: startPreview always sends
+ * one, a change of the camera's state back to live view sends the other.
  *
  * This only decides what the screen says. The shutter is unlocked as before, so
  * a wrong or missing notification can never block a shot, and every wait ends:
@@ -50,6 +52,8 @@ final class LiveViewReturn {
     synchronized void rearmed(long now){heldNotices=-1;waiting=true;since=now;halfPressAt=-1;}
     synchronized void halfPressed(long now){if(waiting&&halfPressAt<0)halfPressAt=now;}
     synchronized boolean waiting(){return waiting;}
+    /** Both notifications of this exposure have arrived: no review is on screen. */
+    synchronized boolean back(){return notices>=NOTICES;}
     /** Stop waiting without a verdict: the history covers the viewfinder, or the session ends. */
     synchronized void reset(){waiting=false;heldNotices=-1;halfPressAt=-1;}
     /** Why live view counts as back now, once per wait; null while still waiting. */

@@ -47,7 +47,7 @@ DISP 在 A6300、A6000、A7 等多数机身就是方向键上（扫描码 103）
 
 - MENU →「应用设置」→「极速调色」，按中央键在「关」（默认）与「开」之间切换。
 - **关（默认）**：使用逐像素无损精确调色（`YuvLutTable` 8 字节/项，与原版逐字节一致）。
-- **开**：启用原生 L2 常驻 `64×64×128` 量化直接查找表（`FastYuvTable`）与 2×2 Bayer 有序抖动，无插值、无乘法，缩短调色耗时；在 100% 以上放大观察平滑渐变时可能存在轻微像素级量化近似，平坦区域放大后可见规则细点纹。中性灰的色度不偏色，纯黑和纯白不变；中间灰阶的亮度仍会因 128 级量化和抖动有几级偏差。
+- **开**：启用原生 L2 常驻 `128×128×64` 量化直接查找表（`FastYuvTable`）与 2×2 Bayer 有序抖动，无插值、无乘法，缩短调色耗时；在 100% 以上放大观察平滑渐变时可能存在轻微像素级量化近似，平坦区域放大后可见规则细点纹。中性灰的色度不偏色，纯黑和纯白不变；中间灰阶的亮度仍可能有几级偏差。差值超出范围的 LUT（反相、伪彩色）自动改用无损查表。
 - 偏好存在 `ui_options`（`GradingMode.OPTIONS`，键 `fast_grading`），进入拍摄时通过 Intent 参数 `fast_grading`（`GradingMode.EXTRA_FAST`）传给 `:capture` 进程，拍摄进程不直接读偏好文件（与「界面动效」一致）。测试：`android-tests/GradingModeTest.java`、`android-tests/LibraryHomeTest.java`。
 
 ### 极速抓拍
@@ -68,6 +68,7 @@ DISP 在 A6300、A6000、A7 等多数机身就是方向键上（扫描码 103）
 - 简体中文（默认）和 English。MENU →「应用设置」第一行是语言项：中文界面显示「语言 / Language」，英文界面显示「Language / 语言」，右侧是当前语言「中文」／「English」，中央键切换。放在第一行，是为了看不懂当前语言的人也能在 MENU 第一眼找到。
 - 存在应用偏好 `ui_language`（键 `language`，值 `zh`／`en`）；没有保存过或值不认识时用中文。没有读系统 `Locale`：唯一的样本（A6300，中文菜单）是 `zh_CN`，相机菜单语言改成英文后 Android 的 locale 会不会跟着变没有核实。
 - 语言页（v0.12.4-beta.1 起）：新用户第一次打开 LUT 库前显示「Language / 语言」，简体中文在前、默认高亮，↑↓ 选择，中央键确定，MENU 退出应用（下次再问）。判断在 `LanguageChoice`：机内有选择就用它，并把卡上的 `SONYLUT/LANGUAGE.INI` 改成一致；机内没有才读卡上的；两边都没有但卡上已有 LUT 库的是老用户，用中文、不问。判断在建目录和装内置 LUT 之前做；看过语言页却没选就退出的，用偏好 `asked` 记住，不会被当成老用户。写不了卡时不提示、不重复问。
+- 应用设置的存储卡副本（`SONYLUT/SETTINGS.INI`）：相机重启后设置变回旧值时，打开 LUT 库会自动恢复用户最后的选择，没有提示。以机内为准，只有能证明卡上更新时才用卡上的。规则见 `docs/ARCHITECTURE.md`。
 - 切换后立即重画当前页面，不重启、不改 Android `Configuration`（API 10 安全）。相册和 LUT 库同进程，直接用新语言；进入拍摄时用 Intent 参数 `ui_language` 带给拍摄进程（与 `ui_motion`、`capture_base` 相同）。
 - 实现：`I18n`（纯 Java）。代码里写中文原文，显示前经 `I18n.t`／`I18n.f`，英文表 `I18n.PAIRS` 以中文为键；没有条目的文字（LUT 名称、文件名）原样显示。作为标识比较或存进卡里的中文（设置项、分组名、导入状态、LUT 来源）保持中文，只在显示时翻译。`scripts/check_ui_text.py` 检查每段中文都经过 I18n 或在白名单里、每条都有英文、英文字符都在 `UIFONT.TTF` 里；`I18nTest` 检查占位符、换行和首尾空格一致。
 - 英文用索尼英文菜单的叫法（Creative Style、Picture Effect、WB Shift、Metering Mode、ISO AUTO Min. SS、Flexible Spot 等），按键提示保留 ● ↑↓ ←→ MENU 符号。所有文字绘制前都经 `UiDraw.Fit` 按宽度截断，不会重叠或越界；英文按 640×480 和 720×480 截图逐屏核过长度：LUT 库各页用 API10 模拟器实机截图，拍摄页、回看、相册的 PhotoHud 用 `android-tests/UiLanguageShots.java` 在 API10 模拟器里按两种语言画出（`app_process … UiLanguageShots <目录>`）。
