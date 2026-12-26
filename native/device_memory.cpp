@@ -278,10 +278,7 @@ std::string applyImage(JNIEnv* e,jobject image,const sl::Lut& lut,sl::YuvLutTabl
         <<",\"table_entries_before\":"<<entriesBefore
         <<",\"table_entries_reused\":"<<entriesPrepared
         <<",\"table_entries\":"<<(activeTable?activeTable->populatedEntries():0)
-        <<",\"table_entry_bytes\":"<<(activeTable?size_t(sl::YuvLutTable::ENTRY_BYTES):size_t(0))
-        <<",\"table_fills\":"<<profile.fills<<",\"uncached_pairs\":"<<profile.uncached
-        <<",\"table_fill_sum_ms\":";appendFixed1(out,profile.fillSumMs);
-    out<<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h
+        <<",\"workers\":"<<workers<<",\"width\":"<<w<<",\"height\":"<<h
         <<",\"copy_in_ms\":";appendFixed1(out,profile.copyInMaxMs);
     out<<",\"copy_in_sum_ms\":";appendFixed1(out,profile.copyInSumMs);
     out<<",\"grade_ms\":";appendFixed1(out,profile.gradeMaxMs);

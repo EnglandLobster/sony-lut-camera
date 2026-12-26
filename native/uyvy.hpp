@@ -3,11 +3,11 @@
 namespace sl {
 class YuvLutTable {
 public:
-    static const size_t ENTRY_BYTES=sizeof(uint32_t);
+    static const size_t ENTRY_BYTES=sizeof(uint64_t);
     static const size_t KEY_BYTES=256U*ENTRY_BYTES;
     static const size_t TABLE_BYTES=size_t(256)*256*256*ENTRY_BYTES;
-    // 2x2 (U,V) tile index: four neighbouring chroma keys share one 4 KiB page.
-    // Entries are exact and mark themselves as computed (see pack()).
+    // 2x2 (U,V) tile index: keeps nearby chroma keys on the same or adjacent
+    // 4 KiB physical pages while preserving bit-exact 64-bit entries.
     static inline unsigned key(unsigned u,unsigned v){
         return ((u&0xFEU)<<8)|((v&0xFEU)<<1)|((u&1U)<<1)|(v&1U);
     }
@@ -20,7 +20,7 @@ public:
     void prepare(const Lut& lut,const uint8_t* image,int width,int height,size_t stride,int workers);
     bool ensure(const Lut& lut,unsigned uv,unsigned lumaMask);
     std::vector<uint8_t> snapshot() const{return ready_;}
-    const uint32_t* block(unsigned uv) const {return rgb_+size_t(uv)*256;}
+    const uint64_t* block(unsigned uv) const {return rgb_+size_t(uv)*256;}
     size_t bytes() const{return rgb_?TABLE_BYTES:0;}
     size_t residentBytes() const;
     size_t populatedEntries() const;
@@ -32,7 +32,7 @@ private:
     YuvLutTable(const YuvLutTable&);
     YuvLutTable& operator=(const YuvLutTable&);
     void populate(const Lut& lut,const std::vector<int>& indices,int workers);
-    uint32_t* rgb_;
+    uint64_t* rgb_;
     std::vector<uint8_t> ready_;
     const size_t pageBytes_,keysPerPage_;
     std::vector<uint8_t> pages_,reserved_;
@@ -92,14 +92,9 @@ struct UyvyProfile {
     double previewMaxMs,previewSumMs;
     double workerMaxMs,workerSumMs;
     uint64_t pairs,sameUv;
-    // Lossless table only: color blocks (32 entries) computed for this photo,
-    // the time that took over all workers (estimated from one in 16), and the
-    // pairs computed one by one because the table was full.
-    uint64_t fills,uncached;
-    double fillSumMs;
     UyvyProfile():copyInMaxMs(0),copyInSumMs(0),gradeMaxMs(0),gradeSumMs(0),
         copyOutMaxMs(0),copyOutSumMs(0),previewMaxMs(0),previewSumMs(0),
-        workerMaxMs(0),workerSumMs(0),pairs(0),sameUv(0),fills(0),uncached(0),fillSumMs(0){}
+        workerMaxMs(0),workerSumMs(0),pairs(0),sameUv(0){}
 };
 struct PreviewHistogram {
     int step;

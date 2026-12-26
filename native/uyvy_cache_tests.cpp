@@ -22,7 +22,7 @@ int main(int argc,char** argv){try{
     if(argc!=3)throw std::runtime_error("usage: cache-tests IDENTITY.cube COLOR.cube");
     const int width=64,height=32;const size_t stride=width*2+17;
     sl::YuvLutTable geometry;const size_t page=geometry.pageBytes(),keys=geometry.keysPerPage();
-    require(keys==page/1024,"keys per page mismatch for 4-byte bit-exact entries");
+    require(keys==page/2048,"keys per page mismatch for 8-byte bit-exact entries");
     for(int file=1;file<argc;file++){
         sl::Lut lut;lut.load(argv[file]);sl::YuvLutTable cache(page*4);cache.init();
         for(unsigned i=0;i<4;i++)require(cache.ensure(lut,i*keys+1,255),"could not fill fixture cache");

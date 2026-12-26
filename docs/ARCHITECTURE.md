@@ -86,7 +86,7 @@ Java 文件按职责分目录，全部使用同一 `io.github.englandlobster.lut
 - **热函数对齐**：`SL_HOT_ALIGN`／`SL_HOT_NOINLINE_ALIGN` 与构建选项 `-falign-functions=64` 固定热函数入口，速度不随无关的链接布局变化。
 - **分段计时**：各线程在行边界累计读入、调色、写回、回看采样的时间，写入 `lut_done`（字段见 `docs/DIAGNOSTICS.md`）。逐像素循环内不计时。
 - **动态分块**：`apply_uyvy` 的线程用 `__sync_fetch_and_add` 每次领取 32 行，画面各部分难易不均时不会互相等待。每块入口按原整数公式重算 `previewY`，结果与线程数无关。
-- **无损查表**（默认，`YuvLutTable` + `cachedRow`）：每项 4 字节（`R8 | G8 | B8 | ~Y8`），与逐像素参考实现逐字节一致；一对像素的色度在查表后由两项 RGB 之和按整数公式算出。值为 0 表示尚未计算（任何颜色都不会得到 0），查找时不再另查“是否已填”表，其他线程刚填好的项也立即可用。键按 2×2 `(U,V)` 分块排列，相近色度落在相邻内存页。每次处理两个 UYVY 像素对，色度相同时只查一次；未命中走独立的冷路径。
+- **无损查表**（默认，`YuvLutTable` + `cachedRow`）：每项 8 字节（`Y8 | Cb24 | Cr24`），与逐像素参考实现逐字节一致。键按 2×2 `(U,V)` 分块排列，相近色度落在相邻内存页。每次处理两个 UYVY 像素对，色度相同时只查一次；未命中走独立的冷路径。
 - **极速调色**（可选，`GradingMode` + `FastYuvTable` + `fastRow`）：表的网格为 `128×128` 色度 × `64` 亮度，存“成片减原图”的带符号差值，配 2×2 有序抖动，不插值；差值加回原像素，所以网格以下的细节不会丢。LUT 会把色度压平时（黑白、单色调）色度改以中性灰为基准。表按需填充，上限 4 MiB。结果是近似值。差值超出范围的 LUT（反相、伪彩色）自动改用无损查表，日志 `mode=lossless`。开关存于 `ui_options`，经 Intent extra `fast_grading` 传入 `:capture`。
 - **相机内存读写**：`copyFromDevice`／`copyToDevice` 在 ARMv7 上用 VFPv3-D16 `vldmia`／`vstmia` 突发读写，不用 NEON。ARMv5TE、主机、未对齐的行和行尾用 `memcpy`。
 - **回看采样与直方图**：`previewRow` 查表换算 RGB，与原整数公式逐字节一致。直方图在采样后的同一行累计，线程汇合后相加，与 `review_histogram` 逐档一致。`preview_uyvy` 最多用 4 线程；显影底片由 `negative_thumbnail_rgba` 直接写入位图。
