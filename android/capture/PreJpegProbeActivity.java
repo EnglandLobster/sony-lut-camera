@@ -101,7 +101,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             syncHistogram();
         }
         public boolean magnifierAvailable(){return focusMagnifier!=null&&focusMagnifier.supported();}
-        public void magnify(){if(focusMagnifier!=null)focusMagnifier.start();}
+        public void magnify(){
+            if(focusMagnifier!=null&&!focusMagnifier.start()&&liveView.waiting()&&productHud!=null)productHud.showLiveHint(I18n.t("正在恢复取景…"));
+        }
     };
     /** Trailing pause after the latest UI-first control adjustment. */
     static final long SELECTION_SETTLE_MS=250;
@@ -978,6 +980,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                     return !closed&&!destroyed&&controlsAdjustable()&&gallery==null&&!reviewing
                         &&(controls==null||!controls.panelOpen());
                 }
+                public boolean live(){return active&&!closed&&gate.state()==PreJpegGate.State.READY&&!liveView.waiting();}
                 // As Sony's own app: MF at any time, DMF only while half-pressed,
                 // never by itself on an adapter's separate phase sensor.
                 public boolean ringAllowed(){
@@ -1418,7 +1421,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,false);
             if(!gate.cancelShutter())return;
             liveView.canceled();
-            if(focusMagnifier!=null)focusMagnifier.onLiveView();
+            // With the previous shot's review still on, checkLiveView below does it later.
+            if(focusMagnifier!=null&&!liveView.waiting())focusMagnifier.onLiveView();
             endProcessing();reviewing=false;clearOriginalReview();
             review.setImageBitmap(null);review.setVisibility(View.INVISIBLE);
             if(active)review.showGraphicsOutput();

@@ -28,7 +28,7 @@ public final class FocusMagnifierTest {
         check(FocusMagnifier.resolveTimeoutMs(false,"0")==5000L&&FocusMagnifier.resolveTimeoutMs(false,"2")==2000L,"assist off");
         check(FocusMagnifier.resolveTimeoutMs(true,null)==5000L&&FocusMagnifier.resolveTimeoutMs(true,"none")==5000L,"unknown -> 5s default");
 
-        ring();unavailable();pan();levels();answers();captures();geometry();
+        ring();unavailable();pan();levels();answers();captures();shotOrder();geometry();
         System.out.println("FocusMagnifierTest passed: levels, camera settings, ring trigger, cycling, panning/reversed view, unanswered requests, captures, minimap");
     }
 
@@ -140,6 +140,42 @@ public final class FocusMagnifierTest {
         check(m.start(300L)==START&&!m.liveAgain(),"a new view before the check is left alone");
         check(m.stop()&&!m.stop(),"stop once");
         check(!m.liveAgain(),"no capture, nothing to check");
+        m.unconfirmed();
+        check(m.liveAgain()&&!m.liveAgain(),"a refused stop is sent again");
+        m.unconfirmed();m.start(400L);
+        check(!m.liveAgain(),"a view of our own replaces it");m.unconfirmed();m.stop();
+        check(!m.liveAgain(),"and is not mistaken for a leftover");
+    }
+
+    /** The order of a shot taken from the magnified view, as the capture page
+     * runs it: arm, the app's preview request, unlock, end of the picture
+     * review (one message), the camera's own notice, then the one stop. */
+    private static void shotOrder(){
+        // Review on, ended by the app; standard and quick capture alike.
+        FocusMagnifier m=magnifier(0L);LiveViewReturn live=new LiveViewReturn();
+        m.start(0L);m.onChanged(true,590,100);
+        live.armed();check(m.capture(),"arm clears the view");
+        live.notice();live.rearmed(1000L);
+        check(!live.back()&&live.settle(1000L)==null&&live.waiting(),"unlocked, review still on: end it, send no stop yet");
+        live.notice();
+        check("camera_notice".equals(live.settle(1100L))&&!live.waiting()&&m.liveAgain(),"live view back: now the stop");
+        // Quick capture: the next press comes before live view is back.
+        m.start(2000L);m.onChanged(true,590,100);live.armed();m.capture();live.notice();live.rearmed(3000L);
+        live.armed();check(!m.capture()&&live.settle(3010L)==null,"second press: the first wait ends without a verdict");
+        live.notice();live.notice();live.rearmed(6000L);
+        check("camera_notice".equals(live.settle(6001L))&&m.liveAgain()&&!m.liveAgain(),"the stop is still owed, once, after the second shot");
+        // A press the camera refused while the previous review was still on.
+        m.start(7000L);m.onChanged(true,590,100);live.armed();m.capture();live.notice();live.rearmed(8000L);
+        live.armed();m.capture();live.canceled();
+        check(live.waiting(),"the earlier wait is back, so the stop waits with it");
+        live.notice();check("camera_notice".equals(live.settle(8100L))&&m.liveAgain(),"and follows it");
+        // Review off in the camera menu: live view is back before the unlock.
+        m.start(9000L);m.onChanged(true,590,100);live.armed();m.capture();live.notice();live.notice();live.rearmed(9500L);
+        check(live.back()&&"camera_notice".equals(live.settle(9500L))&&m.liveAgain(),"no review to end, the stop follows at once");
+        // The camera reported the end itself: nothing to send.
+        m.start(9900L);m.onChanged(true,590,100);live.armed();m.capture();m.onChanged(false,100,0);
+        live.notice();live.notice();live.rearmed(9950L);live.settle(9950L);
+        check(!m.liveAgain(),"no stop when the camera said so");
     }
 
     private static void geometry(){

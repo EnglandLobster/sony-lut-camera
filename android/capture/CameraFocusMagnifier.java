@@ -18,6 +18,9 @@ final class CameraFocusMagnifier {
     interface Host {
         /** True while live view owns the camera and controls may write it. */
         boolean allowed();
+        /** No shot under way and live view really back: before that the
+         * firmware refuses both starting and stopping. */
+        boolean live();
         /** True when turning the focus ring may magnify now. */
         boolean ringAllowed();
         /** DMF: the view starts at the position the AF locked on. */
@@ -92,7 +95,7 @@ final class CameraFocusMagnifier {
 
     /** Settings row, for lenses that report no ring (no contacts, adapters). */
     boolean start(){
-        if(closed||!host.allowed())return false;
+        if(closed||!host.live()||!host.allowed())return false;
         FocusMagnifier.Action action=state.start(SystemClock.uptimeMillis());
         apply(action,"menu");
         return action==FocusMagnifier.Action.START;
@@ -122,7 +125,7 @@ final class CameraFocusMagnifier {
     void onLiveView(){
         if(closed||!state.liveAgain())return;
         journal.magnifier("af_mag_stop","reason=after_capture");
-        invokeStop("after_capture");
+        if(!invokeStop("after_capture"))state.unconfirmed(); // again after the next shot, or on close
     }
 
     void close(){
@@ -178,11 +181,12 @@ final class CameraFocusMagnifier {
         // An earlier request may already have magnified the picture.
         if(state.stop())invokeStop("start_failed");
     }
-    private void invokeStop(String reason){
-        if(cameraEx==null)return;
-        try{cameraEx.getClass().getMethod("stopPreviewMagnification").invoke(cameraEx);}
+    private boolean invokeStop(String reason){
+        if(cameraEx==null)return false;
+        try{cameraEx.getClass().getMethod("stopPreviewMagnification").invoke(cameraEx);return true;}
         catch(Exception e){journal.magnifier("af_mag_err","stop "+reason+" "+root(e));}
         catch(LinkageError e){journal.magnifier("af_mag_err","stop "+reason+" "+root(e));}
+        return false;
     }
 
     private boolean registerListener(Object camEx){
@@ -218,13 +222,21 @@ final class CameraFocusMagnifier {
 
     private void handleRing(boolean turning,int px,int py){
         if(closed)return;
-        boolean allowed=turning&&!state.active()&&host.allowed()&&host.ringAllowed();
+        boolean allowed=turning&&!state.active()&&host.live()&&host.allowed()&&host.ringAllowed();
         boolean dmf=allowed&&host.dmf();
         apply(state.onRing(turning,dmf,px,py,allowed,SystemClock.uptimeMillis()),"ring_"+(dmf?"dmf":"mf"));
     }
 
     private void handleChanged(boolean on,int ratio,int level){
-        if(closed||!state.onChanged(on,ratio,level))return;
+        if(closed)return;
+        if(on&&!state.active()){
+            // Magnified without a view on screen here, for instance restored
+            // by the camera after a shot. During a shot, wait for live view.
+            state.unconfirmed();
+            if(host.live())onLiveView();
+            return;
+        }
+        if(!state.onChanged(on,ratio,level))return;
         journal.magnifier("af_mag_state","on="+on+" ratio="+ratio+" level="+level);
         schedule();
         host.changed();

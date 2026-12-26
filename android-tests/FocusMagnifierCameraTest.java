@@ -19,7 +19,8 @@ public final class FocusMagnifierCameraTest {
     static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
 
     static final class Host implements CameraFocusMagnifier.Host {
-        boolean allowed=true,ring=true,dmf=true;int changed;
+        boolean allowed=true,ring=true,dmf=true,live=true;int changed;
+        public boolean live(){return live;}
         public boolean allowed(){return allowed;}
         public boolean ringAllowed(){return ring;}
         public boolean dmf(){return dmf;}
@@ -56,7 +57,7 @@ public final class FocusMagnifierCameraTest {
     public static void main(String[] args)throws Exception{
         if(Looper.myLooper()==null)Looper.prepare();
         ui=new Handler();
-        working();missing();refusing();unanswered();watch();
+        working();afterShot();missing();refusing();unanswered();watch();
         System.out.println("FocusMagnifierCameraTest passed: ring to camera and back, flip, shot, missing/empty/refusing/throwing interfaces, unanswered requests, outside mode changes");
         System.exit(0);
     }
@@ -100,6 +101,29 @@ public final class FocusMagnifierCameraTest {
         check(camera.calls.size()==calls,"late callbacks are dropped");
     }
 
+    private static void afterShot()throws Exception{
+        CameraEx camera=new CameraEx();Rig r=new Rig(camera,full(),true,true);
+        // Shutter unlocked, live view not back: the firmware would refuse, and
+        // two refusals must not switch the magnifier off for the session.
+        r.host.live=false;
+        for(int i=0;i<3;i++){camera.magnification.onInfoUpdated(true,at(9,9),camera);camera.magnification.onInfoUpdated(false,at(9,9),camera);pump(20);}
+        check(!r.magnifier.start()&&camera.calls.isEmpty()&&r.magnifier.supported(),"nothing asked before live view is back");
+        r.host.live=true;check(r.magnifier.start(),"then it works");
+        camera.magnification.onChanged(true,590,100,at(0,0),camera);pump(20);
+        // The camera refuses the stop once, then takes it after the next shot.
+        r.magnifier.onCaptureArmed();camera.failStop=true;r.magnifier.onLiveView();
+        camera.failStop=false;r.magnifier.onCaptureArmed();r.magnifier.onLiveView();r.magnifier.onLiveView();
+        check(camera.calls.equals(Arrays.asList("start 100 0,0","stop","stop")),"refused stop sent again, then no more "+camera.calls);
+        // The camera magnifies again by itself after a shot.
+        camera.calls.clear();r.host.live=false;
+        camera.magnification.onChanged(true,590,100,at(0,0),camera);pump(20);
+        check(camera.calls.isEmpty()&&!r.magnifier.active(),"not during the shot");
+        r.host.live=true;r.magnifier.onLiveView();check(camera.calls.equals(Arrays.asList("stop")),"but once live view is back");
+        camera.magnification.onChanged(true,590,100,at(0,0),camera);pump(20);
+        check(camera.calls.size()==2,"at once while live "+camera.calls);
+        camera.magnification.onChanged(false,100,0,at(0,0),camera);pump(20);r.magnifier.close();
+        check(camera.calls.size()==2,"off reported: nothing left to stop on close "+camera.calls);
+    }
     private static void inert(Rig r,CameraEx camera,String what){
         check(!r.magnifier.supported()&&!r.magnifier.start()&&!r.magnifier.active(),what+": never magnifies");
         r.magnifier.cycleLevel();r.magnifier.pan(1,1);r.magnifier.viewPattern(FocusTarget.REVERSED_VIEW);

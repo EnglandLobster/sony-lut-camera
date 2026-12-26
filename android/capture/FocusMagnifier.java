@@ -257,6 +257,10 @@ final class FocusMagnifier {
         captured=false;
         return true;
     }
+    /** The camera may be magnifying although nothing here asked for it: a
+     * stop it refused, or an "on" nobody waits for. {@link #liveAgain}
+     * reports it once more. */
+    void unconfirmed(){if(!active)captured=true;}
 
     /** Preformatted HUD label (called only on state changes, never in onDraw). */
     static String formatLabel(String prefix,int actualRatio,int levelIndex,int levelCount){
