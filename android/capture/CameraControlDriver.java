@@ -221,6 +221,34 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
      * full-parameter write committed every point and the exit restore; the
      * empty-parameter keys were mostly refused, and with setFocusAreaMode in
      * the same write the point jumped to -1000,-1000. */
+    public void setFocusMode(final String focusMode,final String afMode)throws Exception{
+        Map<String,String> patch=new LinkedHashMap<String,String>();
+        patch.put("focus-mode",focusMode);
+        if(afMode!=null)patch.put("af-mode",afMode);
+        if(writeKeys(patch))return;
+        // Two-pass full-parameter fallback: some firmware requires switching
+        // focus-mode to "auto" before accepting a new af-mode value.
+        if(afMode!=null){
+            try{
+                write(one("focus-mode",focusMode));
+                if(writeKeys(one("af-mode",afMode))&&focusMode.equals(read().get("focus-mode")))return;
+            }catch(RuntimeException e){android.util.Log.w("LutControls","focus_mode_twopass_failed "+patch+" "+e);}
+        }
+        try{
+            modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+                p.setFocusMode(focusMode);
+                if(afMode!=null)m.getClass().getMethod("setAutoFocusMode",String.class).invoke(m,afMode);
+            }});
+            Map<String,String> after=read();
+            if(focusMode.equals(after.get("focus-mode"))&&(afMode==null||afMode.equals(after.get("af-mode"))))return;
+        }catch(Exception e){android.util.Log.w("LutControls","focus_mode_modifier_failed "+patch+" "+root(e));}
+        if(afMode!=null){
+            modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{p.setFocusMode(focusMode);}});
+            modify(new Patch(){public void apply(Object m,Camera.Parameters p)throws Exception{
+                m.getClass().getMethod("setAutoFocusMode",String.class).invoke(m,afMode);
+            }});
+        }
+    }
     public void setFocusArea(final String area,final int x,final int y)throws Exception{
         Map<String,String> before=read();
         final boolean flex=FocusTarget.flexible(area)&&before.get("focus-point-x")!=null&&before.get("focus-point-y")!=null;

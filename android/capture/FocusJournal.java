@@ -45,6 +45,10 @@ final class FocusJournal {
         event("af_done","status="+status+" index="+index+" ms="+duration);
     }
 
+    /** Once per session: focus magnification capabilities read from CameraEx. */
+    void magnifierCaps(String detail){log.log("af_mag_caps",detail);}
+    void magnifier(String name,String detail){event(name,detail);}
+
     private void event(String name,String detail){
         if(events>=MAX_EVENTS)return;
         events++;

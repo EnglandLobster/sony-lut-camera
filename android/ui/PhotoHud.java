@@ -92,7 +92,7 @@ final class PhotoHud extends View {
         detail=text;loadingStep=step;loadingSteps=steps;progress=I18n.f("第 %d 步，共 %d 步",step,steps);update();
     }
     boolean liveInfoVisible=true;
-    String liveExposure="",liveCompensation="+0.0 EV",qualityLabel="",liveMode="P",liveIso="",liveWhiteBalance="";
+    String liveExposure="",liveCompensation="+0.0 EV",qualityLabel="",liveMode="P",liveFocusMode="",liveIso="",liveWhiteBalance="";
     /** Active white balance shift ("A2 G1") over the WB readout; empty at 0,0. */
     String liveWhiteBalanceShift="";
     /** White balance shift grid {ab, gm, abMin, abMax, gmMin, gmMax} while it
@@ -131,6 +131,11 @@ final class PhotoHud extends View {
     boolean reviewPanel;
     /** Background card write of a released shot ("写入中"), empty when none. */
     String writing="";
+    /** Focus magnification (MF Assist / DMF) HUD state; preformatted off onDraw. */
+    boolean focusMagActive;
+    int focusMagRatio,focusMagX,focusMagY;
+    String focusMagLabel="",focusMagHint="";
+    private final float[] focusMagBox=new float[4];
     /** Flexible-spot AF point in Sony's -1000..1000 frame coordinates. */
     FocusTarget afTarget;
     boolean afEditing;
@@ -471,6 +476,26 @@ final class PhotoHud extends View {
         quickDotDirty.set((int)Math.floor((cx-pad)*sx)-1,(int)Math.floor((cy-pad)*scale)-1,
             (int)Math.ceil((cx+pad)*sx)+1,(int)Math.ceil((cy+pad)*scale)+1);
     }
+    /** Sony-style MF Assist corner minimap and magnification ratio badge.
+     * Allocates nothing during onDraw. */
+    private void focusMagnifier(Canvas c,float w){
+        float mw=100f,mh=Math.round(mw/Math.max(1f,captureAspect));
+        float mr=w-16f,ml=mr-mw,mb=420f,mt=mb-mh;
+        p.setStyle(Paint.Style.FILL);p.setColor(0xa80d1114);
+        c.drawRect(ml,mt,mr,mb,p);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.5f);p.setColor(0x90ffffff);
+        c.drawRect(ml,mt,mr,mb,p);
+        FocusMagnifier.minimapBox(focusMagX,focusMagY,focusMagRatio,focusMagBox);
+        float bl=ml+focusMagBox[0]*mw,bt=mt+focusMagBox[1]*mh;
+        float br=ml+focusMagBox[2]*mw,bb=mt+focusMagBox[3]*mh;
+        p.setStyle(Paint.Style.FILL);p.setColor(0x38e29a3b);
+        c.drawRect(bl,bt,br,bb,p);
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2f);p.setColor(CameraPage.ACCENT);
+        c.drawRect(bl,bt,br,bb,p);
+        p.setStyle(Paint.Style.FILL);
+        if(focusMagLabel.length()>0)right(c,focusMagLabel,mr,mt-8f,18,CameraPage.ACCENT);
+        if(liveInfoVisible&&focusMagHint.length()>0)chip(c,focusMagHint,12,390,ml-24,15,false);
+    }
     /** Sony-style confirmation: green frames where the camera focused and a
      * green dot at the lower left; a miss says so in the same place. */
     private void focusConfirmation(Canvas c,float w){
@@ -748,23 +773,30 @@ final class PhotoHud extends View {
         }else if(live){
             // Camera-style edge readouts, with outlined text instead of
             // full-width bars. The native preview geometry is unchanged.
-            grid(c,w);
-            if(afTarget!=null)afPoint(c,w);
-            focusConfirmation(c,w);
+            if(!focusMagActive){
+                grid(c,w);
+                if(afTarget!=null)afPoint(c,w);
+                focusConfirmation(c,w);
+            }
             quickCaptureDot(c,w,scale);
             if(liveInfoVisible){
-                histogram(c,liveHistogram,12,382,scale);
+                if(!focusMagActive)histogram(c,liveHistogram,12,382,scale);
                 text(c,liveMode,14,34,24,CameraPage.ACCENT);
                 text(c,fit(name,w-(quickCaptureStatus!=QuickCaptureMode.STATUS_OFF?208:180),18),48,31,18,CameraPage.TEXT);
                 text(c,fit(qualityLabel,w-(liveKelvin?228:180),16),48,55,16,CameraPage.MUTED);
+                float rightEdge=w-14;
                 if(liveKelvin){
-                    float x=w-14;
                     if(liveWhiteBalanceShift.length()>0){
-                        right(c,liveWhiteBalanceShift,x,55,16,CameraPage.ACCENT);
+                        right(c,liveWhiteBalanceShift,rightEdge,55,16,CameraPage.ACCENT);
                         // right() leaves the paint at the text size it used.
-                        x-=p.measureText(liveWhiteBalanceShift)+8;
+                        rightEdge-=p.measureText(liveWhiteBalanceShift)+8;
                     }
-                    right(c,liveWhiteBalance,x,55,18,CameraPage.TEXT);
+                    right(c,liveWhiteBalance,rightEdge,55,18,CameraPage.TEXT);
+                    rightEdge-=p.measureText(liveWhiteBalance)+12;
+                }
+                if(liveFocusMode.length()>0&&!focusMagActive){
+                    int fmColor="DMF".equals(liveFocusMode)||"MF".equals(liveFocusMode)?CameraPage.ACCENT:CameraPage.MUTED;
+                    right(c,liveFocusMode,rightEdge,55,16,fmColor);
                 }
                 battery(c,w-(quickCaptureStatus!=QuickCaptureMode.STATUS_OFF?132:104),17);
                 readouts();
@@ -777,8 +809,9 @@ final class PhotoHud extends View {
                     center(c,fit(liveWhiteBalance,cell-16,21),cell*4.5f,463,21,CameraPage.TEXT);
                     if(liveWhiteBalanceShift.length()>0)center(c,fit(liveWhiteBalanceShift,cell-16,16),cell*4.5f,438,16,CameraPage.ACCENT);
                 }
-                if(!listShown&&!gridShown&&!kelvinShown&&!motion.active()&&settingsNotice.length()==0)zoomBar(c,w,now,scale);
+                if(!focusMagActive&&!listShown&&!gridShown&&!kelvinShown&&!motion.active()&&settingsNotice.length()==0)zoomBar(c,w,now,scale);
             }
+            if(focusMagActive)focusMagnifier(c,w);
             if(settingsNotice.length()>0){
                 wrapNotice(w-72);
                 for(int line=0;line<noticeCount;line++)chip(c,noticeLines[line],24,78+line*30,w-48,17,false);
@@ -788,9 +821,11 @@ final class PhotoHud extends View {
             if(kelvinShown)kelvinPanel(c);
             else if(gridShown)shiftPanel(c);
             else if(listShown)panel(c);
-            if(liveHint.length()>0)chip(c,liveHint,12,390,w-24,16,false);
-            else if(liveInfoVisible&&!listShown&&!gridShown&&!kelvinShown&&!afEditing&&liveShortcut.length()>0)
-                chip(c,liveShortcut,12,390,w-24,16,false);
+            if(!focusMagActive){
+                if(liveHint.length()>0)chip(c,liveHint,12,390,w-24,16,false);
+                else if(liveInfoVisible&&!listShown&&!gridShown&&!kelvinShown&&!afEditing&&liveShortcut.length()>0)
+                    chip(c,liveShortcut,12,390,w-24,16,false);
+            }
         }else if(enlarged){
             // Enlarged playback: the photo alone, with the zoom readout at the
             // bottom and an arrow on every edge that still has photo beyond.
