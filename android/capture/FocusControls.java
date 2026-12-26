@@ -36,11 +36,24 @@ final class FocusControls {
     private String focusMode,area,face,editArea;
     private boolean faceAvailable,hasPointCoordinates,editing,restorePending;
     private int x,y,editX,editY;
+    /** The mode the user picked in this app; null follows the camera. */
+    private String chosenMode;
+    /** This session wrote focus-mode/af-mode, so exit puts them back. */
+    private boolean modeWritten;
+    private boolean modeDial,wheelFocus;
 
     FocusControls(Driver driver,Log log){this(driver,log,null,-1,FocusTarget.NORMAL_VIEW);}
     FocusControls(Driver driver,Log log,FocusCameraInfo cameraInfo,int aspect,int viewPattern){
         this.driver=driver;this.log=log;this.cameraInfo=cameraInfo;this.aspect=aspect;this.viewPattern=viewPattern;
     }
+    /** What the body itself decides, asked before open().
+     * @param modeDial a focus mode dial (ScalarInput 597: RX1R II, RX10
+     *     series) sets the mode; Sony's own app then offers no mode menu
+     * @param wheelFocus manual focus is driven by the rear wheel through
+     *     CameraEx focus drive, not by a ring (ui.mf.operation=1: HX60).
+     *     This app uses the wheel for exposure, so MF/DMF would leave the
+     *     user without any way to focus and are not offered */
+    void body(boolean modeDial,boolean wheelFocus){this.modeDial=modeDial;this.wheelFocus=wheelFocus;}
 
     static final class Memory {
         String mode,area,face;int x=Integer.MIN_VALUE,y=Integer.MIN_VALUE;
@@ -71,7 +84,7 @@ final class FocusControls {
         }
     }
     Memory memory(){
-        Memory m=new Memory();m.mode=focusModes.size()>1?focusMode:null;m.area=area;m.face=faceAvailable?face:null;
+        Memory m=new Memory();m.mode=chosenMode;m.area=area;m.face=faceAvailable?face:null;
         if(hasPointCoordinates){m.x=x;m.y=y;}
         return m;
     }
@@ -89,6 +102,18 @@ final class FocusControls {
             return FOCUS_AUTO;
         }
         return fm;
+    }
+    /** The modes this body can be switched to: none to choose from when a
+     * dial decides, no MF/DMF without a ring to focus with. A mode the
+     * camera is already in always stays listed. */
+    private List<String> bodyModes(Map<String,String> p,String current){
+        List<String> out=modeValues(p.get("focus-mode-values"),p.get("af-mode-values"),current);
+        if(modeDial)out.clear();
+        if(wheelFocus){
+            if(!MODE_MF.equals(current))out.remove(MODE_MF);
+            if(!MODE_DMF.equals(current))out.remove(MODE_DMF);
+        }
+        return out;
     }
     static List<String> modeValues(String focusModeCsv,String afModeCsv,String current){
         List<String> fm=values(focusModeCsv),am=values(afModeCsv),out=new ArrayList<String>();
@@ -173,9 +198,13 @@ final class FocusControls {
             if(p.get(key)!=null)saved.put(key,p.get(key));
         List<String> adopted=NativeSettings.adopt(saved,pending,NATIVE_KEYS);
         if(!adopted.isEmpty())log("focus_native_recovered",adopted.toString());
+        chosenMode=remembered.mode;modeWritten=false;
+        for(String key:adopted)if(key.startsWith("focus-mode=")||key.startsWith("af-mode="))modeWritten=true;
         original=saved;restorePending=!adopted.isEmpty();
         focusMode=readFocusMode(p);
-        focusModes.clear();focusModes.addAll(modeValues(p.get("focus-mode-values"),p.get("af-mode-values"),focusMode));
+        // The dial is the user's own setting; an older record never beats it.
+        if(modeDial){modeWritten=false;keepNativeMode(p);}
+        focusModes.clear();focusModes.addAll(bodyModes(p,focusMode));
         area=p.get("focus-area-type");
         FocusCameraInfo.Lens lens=cameraInfo==null?new FocusCameraInfo.Lens(null,null):cameraInfo.lens();
         sensor=lens.sensor();lensType=lens.type;
@@ -188,8 +217,11 @@ final class FocusControls {
         List<String> skipped=new ArrayList<String>();
         // Restore non-manual focus mode first so AF area/point writes are not
         // inhibited; switch into manual last so remembered AF area still applies.
-        if(remembered.mode!=null&&!MODE_MF.equals(remembered.mode)&&focusModes.contains(remembered.mode)&&!remembered.mode.equals(focusMode))
-            try{setFocusMode(remembered.mode);}catch(Exception e){skipped.add("mode");log("focus_restore_skipped","mode "+e);}
+        // A lens without contacts cannot autofocus: keep the camera's mode.
+        if(lens.absent&&remembered.mode!=null&&!MODE_MF.equals(remembered.mode)){
+            skipped.add("mode_no_lens");
+        }else if(remembered.mode!=null&&!MODE_MF.equals(remembered.mode)&&focusModes.contains(remembered.mode)&&!remembered.mode.equals(focusMode))
+            try{applyMode(remembered.mode);}catch(Exception e){skipped.add("mode");log("focus_restore_skipped","mode "+e);}
         if(remembered.face!=null&&faceAvailable&&!remembered.face.equals(face))
             try{setFace("auto".equals(remembered.face));}catch(Exception e){skipped.add("face");log("focus_restore_skipped","face "+e);}
         if(remembered.area!=null&&areas.contains(remembered.area)&&!remembered.area.equals(area))
@@ -200,10 +232,11 @@ final class FocusControls {
         else if(flexible()&&pointAvailable()&&remembered.x!=Integer.MIN_VALUE&&(remembered.x!=x||remembered.y!=y))
             try{commit(area,remembered.x,remembered.y);}catch(Exception e){skipped.add("point");log("focus_restore_skipped","point "+e);}
         if(MODE_MF.equals(remembered.mode)&&focusModes.contains(MODE_MF)&&!MODE_MF.equals(focusMode))
-            try{setFocusMode(MODE_MF);}catch(Exception e){skipped.add("mode");log("focus_restore_skipped","mode "+e);}
+            try{applyMode(MODE_MF);}catch(Exception e){skipped.add("mode");log("focus_restore_skipped","mode "+e);}
         if(queried==null)refreshTarget();
         log("focus_open",state()+" modes="+focusModes+" areas="+areas+" face_values="+faces+" skipped="+skipped
-            +" lens_type="+lens.type+" phase_shift_sensor="+lens.phaseShiftSensor
+            +" chosen="+chosenMode+" mode_dial="+modeDial+" wheel_focus="+wheelFocus
+            +" lens_type="+lens.type+" lens_absent="+lens.absent+" phase_shift_sensor="+lens.phaseShiftSensor
             +" sensor="+sensor+" resolved="+resolveSensor(sensor,area));
     }
     private FocusCameraInfo.Sensor sensor=FocusCameraInfo.Sensor.UNKNOWN;
@@ -216,7 +249,7 @@ final class FocusControls {
             Map<String,String> p=driver.read();
             FocusCameraInfo.Lens lens=cameraInfo==null?new FocusCameraInfo.Lens(null,null):cameraInfo.lens();
             String currentMode=readFocusMode(p);
-            List<String> nextModes=modeValues(p.get("focus-mode-values"),p.get("af-mode-values"),currentMode);
+            List<String> nextModes=bodyModes(p,currentMode);
             String current=p.get("focus-area-type");
             List<String> next=areaValues(p.get("focus-area-type-values"),lens.sensor(),current);
             boolean changed=lens.sensor()!=sensor||!next.equals(areas)||(current!=null&&!current.equals(area))
@@ -237,6 +270,15 @@ final class FocusControls {
     Map<String,String> original(){return original==null?null:new LinkedHashMap<String,String>(original);}
     List<String> focusModes(){return new ArrayList<String>(focusModes);}
     String focusMode(){return focusMode;}
+    /** The settings row: more than one mode to switch between. */
+    boolean modeSelectable(){return focusModes.size()>1;}
+    /** The HUD names the mode where the row or a dial can change it. */
+    boolean showsMode(){return focusMode!=null&&(modeDial||modeSelectable());}
+    boolean modeDial(){return modeDial;}
+    boolean wheelFocus(){return wheelFocus;}
+    /** LA-EA2/EA4: Sony's own app never magnifies by itself on the
+     * adapter's separate phase sensor. */
+    boolean phaseSensor(){return resolveSensor(sensor,area)==FocusCameraInfo.Sensor.PHASE;}
     boolean isDmf(){return MODE_DMF.equals(focusMode);}
     boolean isManual(){return MODE_MF.equals(focusMode);}
     boolean supportsManualRing(){return isDmf()||isManual();}
@@ -285,12 +327,49 @@ final class FocusControls {
             listener==null?null:listener.centerByIndex,range,face());
     }
 
+    /** SettingChangedListener types: TYPE_FOCUS_MODE 2, TYPE_AUTO_FOCUS_MODE 8. */
+    static boolean modeChange(Object types){
+        if(!(types instanceof int[]))return false;
+        for(int type:(int[])types)if(type==2||type==8)return true;
+        return false;
+    }
+    /** True when the camera reports another mode than the one shown (lens
+     * AF/MF switch, lens change). Compares only; no camera access. */
+    boolean modeDiffers(String cameraFocusMode,String cameraAfMode){
+        if(original==null||cameraFocusMode==null)return false;
+        Map<String,String> p=new LinkedHashMap<String,String>();
+        p.put("focus-mode",cameraFocusMode);p.put("af-mode",cameraAfMode);
+        return !readFocusMode(p).equals(focusMode);
+    }
+    /** The user turned the focus mode dial. Sony's own app applies the
+     * position itself; from here on it is also what exit leaves behind. */
+    void followDial(String mode)throws Exception{
+        if(original==null||!modeDial||!validMode(mode))return;
+        try{
+            if(!mode.equals(readFocusMode(driver.read())))driver.setFocusMode(targetFocusMode(mode),targetAfMode(mode));
+        }finally{
+            Map<String,String> now=driver.read();
+            String actual=readFocusMode(now);
+            if(actual!=null)focusMode=actual;
+            keepNativeMode(now);
+            String actualArea=now.get("focus-area-type");
+            if(actualArea!=null&&!actualArea.equals(area)){area=actualArea;notified=null;}
+            refreshTarget();
+            log("focus_dial","position="+mode+" mode="+focusMode);
+        }
+    }
+    private void keepNativeMode(Map<String,String> now){
+        for(String key:new String[]{"focus-mode","af-mode"})if(now.get(key)!=null)original.put(key,now.get(key));
+    }
+
+    /** The user picks a focus mode; it is remembered once the camera took it. */
+    void setFocusMode(String value)throws Exception{applyMode(value);chosenMode=value;}
     /** Switch focus mode (AF-S / AF-A / AF-C / DMF / MF). A mode the body
      * refuses for this session is removed from the list so the row skips it. */
-    void setFocusMode(String value)throws Exception{
+    private void applyMode(String value)throws Exception{
         if(!focusModes.contains(value))throw new IOException("unsupported focus mode "+value);
         String fm=targetFocusMode(value),am=targetAfMode(value);
-        restorePending=true;
+        restorePending=true;modeWritten=true;
         try{
             driver.setFocusMode(fm,am);
             Map<String,String> after=driver.read();
@@ -454,6 +533,7 @@ final class FocusControls {
         if(MODE_DMF.equals(value))return "DMF";
         if(MODE_MF.equals(value))return "MF";
         if(FOCUS_AUTO.equals(value))return "AF";
+        if("neighbor".equals(value))return "SMF"; // Sony's 半手动 on ring-less bodies
         return value;
     }
     static String areaLabel(String value){
@@ -471,6 +551,9 @@ final class FocusControls {
     }
     String state(){return "mode="+focusMode+" area="+area+" x="+x+" y="+y+" face="+face+" point="+pointAvailable()+" face_available="+faceAvailable;}
 
+    private static boolean differs(Map<String,String> saved,Map<String,String> now,String key){
+        return saved.get(key)!=null&&!saved.get(key).equals(now.get(key));
+    }
     void close()throws Exception{close(false);}
     void close(boolean sceneMayHaveChanged)throws Exception{
         editing=false;if(original==null)return;
@@ -478,23 +561,27 @@ final class FocusControls {
         if(!restorePending&&!sceneMayHaveChanged)return;
         Map<String,String> now=driver.read();
         StringBuilder differs=new StringBuilder();
-        // Restore non-MF focus-mode / af-mode first so leaving MF does not
-        // inhibit restoring focus-area-type or face-detection-mode below;
-        // if native was MF, restore it last so AF keys still apply first.
+        // Focus mode goes back only when this app changed it. Each part is
+        // restored on its own: a lens switched to MF refuses the mode, and
+        // that must not keep the area and face setting from going back.
+        // Area and face first need an AF mode; the user's own mode is last.
         String savedFocusMode=saved.get("focus-mode"),savedAfMode=saved.get("af-mode");
-        boolean savedManual=MODE_MF.equals(savedFocusMode);
-        boolean focusModeChanged=savedFocusMode!=null&&!savedFocusMode.equals(now.get("focus-mode"));
-        boolean afModeChanged=savedAfMode!=null&&FOCUS_AUTO.equals(savedFocusMode)&&!savedAfMode.equals(now.get("af-mode"));
-        if(!savedManual&&(focusModeChanged||afModeChanged)){
-            String targetAf=FOCUS_AUTO.equals(savedFocusMode)?savedAfMode:null;
-            driver.setFocusMode(savedFocusMode,targetAf);
-            now=driver.read();
-            if(!savedFocusMode.equals(now.get("focus-mode")))differs.append("focus-mode ");
-            if(targetAf!=null&&!targetAf.equals(now.get("af-mode")))differs.append("af-mode ");
+        boolean mode=modeWritten&&savedFocusMode!=null;
+        if(mode){
+            boolean afChanged=savedAfMode!=null&&!savedAfMode.equals(now.get("af-mode"));
+            boolean leaveManual=MODE_MF.equals(now.get("focus-mode"))&&(!MODE_MF.equals(savedFocusMode)
+                ||differs(saved,now,"face-detection-mode")||differs(saved,now,"focus-area-type")
+                ||differs(saved,now,"focus-point-x")||differs(saved,now,"focus-point-y"));
+            if(afChanged||leaveManual){
+                try{driver.setFocusMode(FOCUS_AUTO,savedAfMode);}
+                catch(Exception e){log("focus_mode_restore_error",FOCUS_AUTO+" "+root(e));}
+                now=driver.read();
+                if(differs(saved,now,"af-mode"))differs.append("af-mode ");
+            }
         }
         String savedFace=saved.get("face-detection-mode");
         if(savedFace!=null&&!savedFace.equals(now.get("face-detection-mode"))){
-            driver.setFaceDetection(savedFace);
+            try{driver.setFaceDetection(savedFace);}catch(Exception e){log("focus_face_restore_error",root(e).toString());}
             now=driver.read();
             if(!savedFace.equals(now.get("face-detection-mode")))differs.append("face-detection-mode ");
         }
@@ -512,7 +599,7 @@ final class FocusControls {
                     break;
                 }
             }
-            driver.setFocusArea(savedArea,sx,sy);
+            try{driver.setFocusArea(savedArea,sx,sy);}catch(Exception e){log("focus_area_restore_error",root(e).toString());}
             now=driver.read();
             if(!savedArea.equals(now.get("focus-area-type")))differs.append("focus-area-type ");
             if(pointChanged&&hasPointCoordinates&&(!saved.get("focus-point-x").equals(now.get("focus-point-x"))
@@ -520,11 +607,13 @@ final class FocusControls {
             log("focus_close","area="+now.get("focus-area-type")+" point="+now.get("focus-point-x")+","+now.get("focus-point-y")
                 +" saved="+savedArea+" "+sx+","+sy);
         }
-        if(savedManual&&!savedFocusMode.equals(now.get("focus-mode"))){
-            driver.setFocusMode(savedFocusMode,null);
+        if(mode&&!savedFocusMode.equals(now.get("focus-mode"))){
+            try{driver.setFocusMode(savedFocusMode,FOCUS_AUTO.equals(savedFocusMode)?savedAfMode:null);}
+            catch(Exception e){log("focus_mode_restore_error",savedFocusMode+" "+root(e));}
             now=driver.read();
             if(!savedFocusMode.equals(now.get("focus-mode")))differs.append("focus-mode ");
         }
+        if(mode)log("focus_mode_close","mode="+readFocusMode(now)+" saved="+savedFocusMode+"/"+savedAfMode);
         if(differs.length()>0)throw new IOException("focus restore differs: "+differs.toString().trim());
     }
 }

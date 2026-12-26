@@ -145,6 +145,42 @@ final class CameraInputs {
             return Boolean.valueOf(((Integer)value).intValue()==1);
         }catch(Throwable e){return null;}
     }
+    /** Sony's FocusModeController / CameraSetting read these two for the
+     * same decisions; the firmware backup of 20 bodies has 1 for the HX60
+     * and HX60V only, and none on platform 1.x (NEX). */
+    static final String MF_OPERATION="ui.mf.operation",PREVIEW_MAGNIFICATION="ui.preview.magnification";
+    static boolean flag(String property){
+        try{
+            Object value=Class.forName(PROPERTIES).getMethod("getInt",String.class).invoke(null,property);
+            return value instanceof Integer&&((Integer)value).intValue()==1;
+        }catch(Exception e){return false;}
+        catch(LinkageError e){return false;}
+    }
+    /** ISV_KEY_AF_MF_MODE: valid only on a body with a focus mode dial. */
+    static final int FOCUS_DIAL=597,FOCUS_DIAL_MF=598,FOCUS_DIAL_AF_C=599,FOCUS_DIAL_AF_S=600,FOCUS_DIAL_AF_A=601,FOCUS_DIAL_DMF=646;
+    static boolean focusDialKey(int code){return code>=FOCUS_DIAL&&code<=FOCUS_DIAL_AF_A||code==FOCUS_DIAL_DMF;}
+    static boolean hasFocusDial(){return Boolean.TRUE.equals(has(FOCUS_DIAL));}
+    /** The dial's position as a FocusControls mode; null when not told. */
+    static String focusDialMode(){
+        Integer position=status(FOCUS_DIAL);
+        return position==null?null:focusDialMode(position.intValue());
+    }
+    static String focusDialMode(int position){
+        switch(position){
+            case FOCUS_DIAL_MF:return FocusControls.MODE_MF;
+            case FOCUS_DIAL_AF_C:return FocusControls.MODE_AF_C;
+            case FOCUS_DIAL_AF_S:return FocusControls.MODE_AF_S;
+            case FOCUS_DIAL_AF_A:return FocusControls.MODE_AF_A;
+            case FOCUS_DIAL_DMF:return FocusControls.MODE_DMF;
+            default:return null;
+        }
+    }
+    static final int S1=516;
+    /** S1 as the camera reports it now, or null. */
+    static Boolean halfPressed(){
+        Integer value=status(S1);
+        return value==null?null:Boolean.valueOf(value.intValue()==1);
+    }
     static String describe(){
         StringBuilder s=new StringBuilder();
         int[] codes={ControlLayout.DIAL1_STATUS,ControlLayout.DIAL2_STATUS,ControlLayout.KURU_STATUS,

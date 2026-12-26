@@ -286,6 +286,33 @@ public final class PhotoHudMotionTest {
         f.bitmap.recycle();reference.bitmap.recycle();bare.bitmap.recycle();
         runs++;
     }
+    /** Magnified live view in each photo shape: the window inside the
+     * minimap, nothing allocated while drawing, nothing left afterwards. */
+    static void focusMagnifier(int width)throws Exception{
+        String tag="magnifier"+width;
+        Frames f=new Frames(width,480),bare=new Frames(width,480);
+        PhotoHud hud=live(true),plain=live(false);
+        hud.layout(0,0,width,480);plain.layout(0,0,width,480);
+        hud.liveFocusMode=plain.liveFocusMode="MF";
+        FocusMagnifier m=new FocusMagnifier(new FocusMagnifier.Settings(new int[]{100,200},0,true,true));
+        m.start(0);m.onChanged(true,590,100);for(int i=0;i<40;i++)m.pan(1,-1,1);
+        hud.focusMagX=m.displayX();hud.focusMagY=m.displayY();
+        hud.focusMagLabel=FocusMagnifier.formatLabel("MF",m.actualRatio(),m.levelIndex(),m.levelCount());
+        hud.focusMagHint=I18n.t("↑↓←→ 移动 · ● 切换倍率 · MENU 退出");hud.focusMagActive=true;
+        float[] shapes={3f/2,16f/9,4f/3,1f};
+        f.full(hud,1000);hud.takeFrameAllocations();
+        for(int i=0;i<shapes.length;i++){
+            m.aspect(shapes[i]);hud.captureAspect=shapes[i];hud.focusMagHalfWidth=m.halfWidth();hud.focusMagHalfHeight=m.halfHeight();
+            f.full(hud,1100+i*100);save(f.bitmap,tag+"-"+i);
+        }
+        check(hud.takeFrameAllocations()==0,tag+": drawing allocates nothing");
+        hud.liveInfoVisible=false;f.full(hud,1600);save(f.bitmap,tag+"-clean");hud.liveInfoVisible=true;
+        hud.focusMagActive=false;hud.captureAspect=plain.captureAspect;f.full(hud,2000);bare.full(plain,2000);
+        check(differing(pixels(f.bitmap),pixels(bare.bitmap))==0,tag+": nothing left after it closes");save(bare.bitmap,tag+"-off");
+        plain.liveKelvin=true;plain.liveWhiteBalance="9900K";plain.liveWhiteBalanceShift="A7 G7";plain.liveFocusMode="AF-S";
+        bare.full(plain,2100);save(bare.bitmap,tag+"-kelvin");
+        f.bitmap.recycle();bare.bitmap.recycle();runs++;
+    }
     /** Enlarged playback: arrows and the zoom readout redraw without
      * allocating; no 原片 / LUT 成片 switch, no histogram. */
     static void enlargedReview(int width)throws Exception{
@@ -435,6 +462,7 @@ public final class PhotoHudMotionTest {
             liveLists(width,true);
             reviewAndGallery(width);
             zoomBar(width);
+            focusMagnifier(width);
             enlargedReview(width);
             kelvinCard(width);
         }

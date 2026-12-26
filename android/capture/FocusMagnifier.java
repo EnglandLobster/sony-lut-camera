@@ -4,25 +4,51 @@ import java.util.Arrays;
 
 /** Pure MF Assist / DMF focus magnification state machine and minimap geometry.
  * No Android types so host tests cover every ring, shutter, pan, timeout and
- * async callback race. Sony's coordinates stay in NORMAL_VIEW (-1000..1000)
- * and mirror X only for display and horizontal D-pad panning in REVERSED_VIEW. */
+ * async callback race.
+ *
+ * <p>Positions are kept in Sony's NORMAL_VIEW space (-1000..1000, the range
+ * CommandProcessorCameraStartPreviewMagnification accepts). The camera takes
+ * them as the screen shows them: with the monitor flipped Sony's own app
+ * negates X in startFocusMagnification and sends the position again when the
+ * monitor flips while magnified, and so does this class. The AF position the
+ * ring notification brings is NORMAL_VIEW already. Positions the camera
+ * reports back are not used, as in Sony's app. */
 final class FocusMagnifier {
     enum Action { NONE, START, KEEP, STOP }
 
     static final int LIMIT=1000;
     static final long DEFAULT_TIMEOUT_MS=5000L;
+    /** A request the camera has not answered by then did not magnify. */
+    static final long ANSWER_MS=1500L;
+    /** Unanswered requests after which this session stops asking, so the
+     * keys never keep being taken for a picture that is not magnified. */
+    static final int MAX_UNANSWERED=2;
 
-    private final int[] levels;
-    private final long timeoutMs;
-    private int viewPattern=FocusTarget.NORMAL_VIEW;
-    private boolean active,awaiting,expectStaleOff,ringTurning;
-    private int levelIndex=-1,actualRatio,x,y;
-    private long deadline;
-
-    FocusMagnifier(int[] supportedLevels,long timeoutMs){
-        this.levels=sanitizeLevels(supportedLevels);
-        this.timeoutMs=Math.max(0L,timeoutMs);
+    /** What the body offers; read once when the camera opens. */
+    static final class Settings {
+        /** Sony's level ids (100, 200), not ratios. */
+        final int[] levels;
+        final long timeoutMs;
+        /** False when MF Assist is off in the camera menu: the ring then
+         * does not magnify; the settings row still does. */
+        final boolean ring;
+        /** False on bodies that only magnify the centre (ui.preview.magnification=1). */
+        final boolean movable;
+        Settings(int[] levels,long timeoutMs,boolean ring,boolean movable){
+            this.levels=sanitizeLevels(levels);this.timeoutMs=Math.max(0L,timeoutMs);this.ring=ring;this.movable=movable;
+        }
     }
+
+    private final Settings settings;
+    /** Magnified window relative to 2000/ratio; see {@link #windowScale}. */
+    private float scaleX=1f,scaleY=1f;
+    private int viewPattern=FocusTarget.NORMAL_VIEW;
+    private boolean active,acknowledged,awaiting,offWhileAwaiting,ringTurning,captured;
+    private int levelIndex=-1,actualRatio,x,y,unanswered;
+    private int lastX,lastY;
+    private long deadline,answerBy;
+
+    FocusMagnifier(Settings settings){this.settings=settings;}
 
     /** Filter out <= 0 (Sony uses 0 as an arbitrary-zoom sentinel), deduplicate
      * and sort ascending so level 0 is the lowest magnification step. */
@@ -39,155 +65,197 @@ final class FocusMagnifier {
         }
         return Arrays.copyOf(copy,count);
     }
-
-    /** Resolve effective auto-exit timeout from Sony's native MF Assist
-     * settings. Positive native seconds are honored directly; 0 means
-     * unlimited when native MF Assist is enabled; otherwise fall back to 5 s
-     * so magnification always returns cleanly even if native MF Assist was off. */
-    static long resolveTimeoutMs(boolean nativeEnabled,int nativeSeconds){
-        if(nativeSeconds>0)return nativeSeconds*1000L;
-        if(nativeSeconds==0&&nativeEnabled)return 0L;
+    /** "100,200" from prv-mag-values; anything unreadable is left out. */
+    static int[] parseLevels(String csv){
+        if(csv==null)return new int[0];
+        String[] parts=csv.split(",");
+        int[] out=new int[parts.length];
+        for(int i=0;i<parts.length;i++)try{out[i]=Integer.parseInt(parts[i].trim());}catch(NumberFormatException e){out[i]=0;}
+        return sanitizeLevels(out);
+    }
+    /** prv-mag-mode: MF Assist in the camera menu; on unless it says "false". */
+    static boolean ringEnabled(String mode){return !"false".equals(mode);}
+    /** prv-mag-time: seconds after the ring stops, 0 for no limit (as in
+     * Sony's own app). Missing, unreadable, or with MF Assist off: 5 s. */
+    static long resolveTimeoutMs(boolean nativeEnabled,String nativeSeconds){
+        int seconds;
+        try{seconds=nativeSeconds==null?-1:Integer.parseInt(nativeSeconds.trim());}catch(NumberFormatException e){seconds=-1;}
+        if(seconds>0)return seconds*1000L;
+        if(seconds==0&&nativeEnabled)return 0L;
         return DEFAULT_TIMEOUT_MS;
     }
 
-    boolean supported(){return levels.length>0;}
-    int[] levels(){return Arrays.copyOf(levels,levels.length);}
-    int levelCount(){return levels.length;}
+    boolean supported(){return settings.levels.length>0&&unanswered<MAX_UNANSWERED;}
+    boolean ringEnabled(){return settings.ring;}
+    boolean movable(){return settings.movable;}
+    int[] levels(){return Arrays.copyOf(settings.levels,settings.levels.length);}
+    int levelCount(){return settings.levels.length;}
     int levelIndex(){return levelIndex;}
-    int level(){return levelIndex>=0&&levelIndex<levels.length?levels[levelIndex]:0;}
+    int level(){return levelIndex>=0&&levelIndex<settings.levels.length?settings.levels[levelIndex]:0;}
     boolean active(){return active;}
     boolean ringTurning(){return ringTurning;}
     int actualRatio(){return actualRatio;}
     int x(){return x;}
     int y(){return y;}
+    /** X as the screen shows it, which is also what the camera is given. */
     int displayX(){return viewPattern==FocusTarget.REVERSED_VIEW?-x:x;}
     int displayY(){return y;}
-    long timeoutMs(){return timeoutMs;}
-    long deadline(){return deadline;}
-    void viewPattern(int pattern){viewPattern=pattern;}
 
-    /** Camera coordinate pan limit for the current magnification ratio. */
-    int panLimit(){
-        return actualRatio>100?Math.max(0,LIMIT-100000/actualRatio):900;
+    /** START when the magnified view has to be sent again for the new side. */
+    Action viewPattern(int pattern,long now){
+        if(viewPattern==pattern)return Action.NONE;
+        viewPattern=pattern;
+        return active&&x!=0?request(now):Action.NONE;
     }
 
-    private static int clamp(int value,int limit){
-        return Math.max(-limit,Math.min(limit,value));
+    /** Sony's window is 2000/ratio on both axes for a 3:2 picture; other
+     * shapes stretch the axis that fills less of the monitor
+     * (FocusMagnificationController.getMagnifyingFrameSize). */
+    static float[] windowScale(float aspect){
+        if(aspect>1.6f)return new float[]{1f,32f/27f};
+        if(aspect<=0f||aspect>=1.45f)return new float[]{1f,1f};
+        return aspect<1.2f?new float[]{1.5f,1f}:new float[]{1.125f,1f};
+    }
+    void aspect(float aspect){float[] s=windowScale(aspect);scaleX=s[0];scaleY=s[1];}
+    float halfWidth(){return half(actualRatio,scaleX);}
+    float halfHeight(){return half(actualRatio,scaleY);}
+    private static float half(int ratio,float scale){
+        float half=(ratio>100?100000f/ratio:200f)*scale;
+        return Math.max(60f,Math.min(1000f,half));
+    }
+    int panLimitX(){return actualRatio>100?LIMIT-Math.round(halfWidth()):900;}
+    int panLimitY(){return actualRatio>100?LIMIT-Math.round(halfHeight()):900;}
+    private void clampPosition(){x=clamp(x,panLimitX());y=clamp(y,panLimitY());}
+    private static int clamp(int value,int limit){return Math.max(-limit,Math.min(limit,value));}
+
+    private Action begin(int px,int py,long now){
+        levelIndex=0;actualRatio=0;
+        x=settings.movable?clamp(px,LIMIT):0;y=settings.movable?clamp(py,LIMIT):0;
+        active=true;acknowledged=false;
+        return request(now);
+    }
+    private Action request(long now){
+        awaiting=true;offWhileAwaiting=false;captured=false;answerBy=now+ANSWER_MS;
+        keepAlive(now);
+        return Action.START;
+    }
+    private void keepAlive(long now){deadline=!ringTurning&&settings.timeoutMs>0?now+settings.timeoutMs:0;}
+    private void clear(){
+        if(active){lastX=x;lastY=y;}
+        active=false;acknowledged=false;awaiting=false;offWhileAwaiting=false;levelIndex=-1;actualRatio=0;deadline=0;answerBy=0;
     }
 
-    /** Lens focus ring notification from CameraEx.PreviewMagnificationListener. */
-    Action onRing(boolean turning,int focusX,int focusY,boolean allowedMode,long now){
+    /** Lens focus ring notification from CameraEx.PreviewMagnificationListener.
+     * Always tell this class about the ring, so a stop during a capture is
+     * not missed; {@code allowed} says whether it may magnify now.
+     * @param atFocus start at the AF position (DMF after a half-press);
+     *     otherwise where the last magnified view was */
+    Action onRing(boolean turning,boolean atFocus,int focusX,int focusY,boolean allowed,long now){
         ringTurning=turning;
-        if(turning){
-            deadline=0;
-            if(!allowedMode||!supported())return Action.NONE;
-            if(!active){
-                levelIndex=0;
-                actualRatio=0;
-                x=clamp(focusX,LIMIT);
-                y=clamp(focusY,LIMIT);
-                active=true;
-                awaiting=true;
-                return Action.START;
-            }
-            return Action.KEEP;
-        }
-        if(active&&timeoutMs>0){
-            deadline=now+timeoutMs;
-            return Action.KEEP;
-        }
-        return Action.NONE;
+        if(active){keepAlive(now);return Action.KEEP;}
+        if(!turning||!allowed||!settings.ring||!supported())return Action.NONE;
+        return begin(atFocus?focusX:lastX,atFocus?focusY:lastY,now);
     }
 
-    /** Center key: start at level 0, step to the next level, or stop after the
-     * highest level so every camera can both step up and exit cleanly. */
+    /** Start by hand (settings row): lenses that report no ring. */
+    Action start(long now){
+        if(active||!supported())return Action.NONE;
+        return begin(lastX,lastY,now);
+    }
+
+    /** Center key while magnified: the next level, or stop after the highest. */
     Action cycleLevel(long now){
-        if(!supported())return Action.NONE;
-        if(!active){
-            levelIndex=0;
-            actualRatio=0;
-            x=0;y=0;
-            active=true;
-            awaiting=true;
-            deadline=!ringTurning&&timeoutMs>0?now+timeoutMs:0;
-            return Action.START;
-        }
-        if(levelIndex+1<levels.length){
+        if(!active)return Action.NONE;
+        if(levelIndex+1<settings.levels.length){
             levelIndex++;
-            actualRatio=0;
-            awaiting=true;
-            int lim=panLimit();
-            x=clamp(x,lim);y=clamp(y,lim);
-            deadline=!ringTurning&&timeoutMs>0?now+timeoutMs:0;
-            return Action.START;
+            return request(now);
         }
         stop();
         return Action.STOP;
     }
 
-    /** Pan the magnified region with D-pad; dx is in screen space and mirrors
-     * in REVERSED_VIEW. */
+    /** Pan the magnified region with D-pad; dx is in screen space. */
     Action pan(int dx,int dy,long now){
         if(!active||(dx==0&&dy==0))return Action.NONE;
+        keepAlive(now);
+        if(!settings.movable)return Action.KEEP;
         int mx=viewPattern==FocusTarget.REVERSED_VIEW?-dx:dx;
         int step=actualRatio>100?Math.max(40,25000/actualRatio):100;
-        int lim=panLimit();
-        int nx=clamp(x+mx*step,lim),ny=clamp(y+dy*step,lim);
-        deadline=!ringTurning&&timeoutMs>0?now+timeoutMs:0;
+        int nx=clamp(x+mx*step,panLimitX()),ny=clamp(y+dy*step,panLimitY());
         if(nx==x&&ny==y)return Action.KEEP;
         x=nx;y=ny;
-        awaiting=true;
-        return Action.START;
+        return request(now);
     }
 
     /** Async state callback from CameraEx.PreviewMagnificationListener.
      * Returns true when visible HUD state changed. */
-    boolean onChanged(boolean on,int ratio,int reportedLevel,int rx,int ry){
+    boolean onChanged(boolean on,int ratio,int reportedLevel){
         if(!on){
-            if(active&&awaiting&&expectStaleOff){
-                expectStaleOff=false;
-                return false;
-            }
-            expectStaleOff=false;
+            captured=false;
             if(!active)return false;
-            active=false;awaiting=false;levelIndex=-1;actualRatio=0;deadline=0;
+            // Off while a request is out belongs to the previous view, or is
+            // a refusal; the answer deadline tells which.
+            if(awaiting){offWhileAwaiting=true;return false;}
+            clear();
             return true;
         }
-        expectStaleOff=false;
         if(!active)return false;
         int wanted=level();
         if(wanted>0&&reportedLevel>0&&reportedLevel!=wanted)return false;
-        awaiting=false;
-        int nx=clamp(rx,LIMIT),ny=clamp(ry,LIMIT);
-        int nr=ratio>0?ratio:actualRatio;
-        boolean changed=nr!=actualRatio||nx!=x||ny!=y;
-        actualRatio=nr;x=nx;y=ny;
-        return changed;
+        awaiting=false;offWhileAwaiting=false;answerBy=0;acknowledged=true;unanswered=0;
+        int nr=ratio>0?ratio:actualRatio,ox=x,oy=y;
+        boolean changed=nr!=actualRatio;
+        actualRatio=nr;
+        if(changed)clampPosition();
+        return changed||ox!=x||oy!=y;
     }
 
-    /** Auto-exit timer fired at {@code now}. */
-    Action onTimeout(long now){
-        if(!active||ringTurning||deadline<=0||now<deadline)return Action.NONE;
+    /** When {@link #onTimer} has something to decide next; 0 for never. */
+    long nextTimer(){
+        if(!active)return 0;
+        long idle=ringTurning?0:deadline;
+        return idle>0&&answerBy>0?Math.min(idle,answerBy):Math.max(idle,answerBy);
+    }
+    /** STOP when the view was idle too long, or the camera never answered. */
+    Action onTimer(long now){
+        if(!active)return Action.NONE;
+        if(answerBy>0&&now>=answerBy){
+            answerBy=0;
+            if(!acknowledged||offWhileAwaiting){
+                if(!acknowledged)unanswered++;
+                stop();
+                return Action.STOP;
+            }
+            awaiting=false; // same place again: the camera has nothing to report
+        }
+        if(ringTurning||deadline<=0||now<deadline)return Action.NONE;
         stop();
         return Action.STOP;
     }
+    int unanswered(){return unanswered;}
 
-    /** Stop magnification (user MENU, S1 release in DMF, gallery, pause, close).
+    /** Stop magnification (user MENU, half-press, gallery, pause, close).
      * Returns true when a CameraEx.stopPreviewMagnification call is needed. */
     boolean stop(){
         if(!active)return false;
-        active=false;awaiting=false;expectStaleOff=true;
-        levelIndex=-1;actualRatio=0;deadline=0;
+        clear();
         return true;
     }
 
-    /** Clear local state when capture starts (firmware stops magnified live
-     * view automatically on S2 without needing a synchronous stop call). */
-    boolean clearLocal(){
+    /** A capture starts. Nothing is sent to the camera then: the firmware
+     * leaves the magnified view by itself. {@link #liveAgain} checks it did. */
+    boolean capture(){
         boolean was=active;
-        active=false;awaiting=false;expectStaleOff=false;ringTurning=false;
-        levelIndex=-1;actualRatio=0;deadline=0;
+        clear();ringTurning=false;
+        if(was)captured=true;
         return was;
+    }
+    /** Live view is back after a capture. True when the camera has not said
+     * that the magnified view ended, so it has to be told. */
+    boolean liveAgain(){
+        if(!captured||active)return false;
+        captured=false;
+        return true;
     }
 
     /** Preformatted HUD label (called only on state changes, never in onDraw). */
@@ -204,15 +272,12 @@ final class FocusMagnifier {
     /** Normalized [left, top, right, bottom] (0..1) of the magnified window
      * inside the full frame minimap. Writes into caller's float[4] to avoid
      * allocations in onDraw. */
-    static void minimapBox(int displayX,int displayY,int actualRatio,float[] out){
-        float half=actualRatio>100?100000f/actualRatio:200f;
-        if(half<60f)half=60f;
-        if(half>1000f)half=1000f;
-        float cx=Math.max(-1000f+half,Math.min(1000f-half,displayX));
-        float cy=Math.max(-1000f+half,Math.min(1000f-half,displayY));
-        out[0]=Math.max(0f,(cx-half+1000f)/2000f);
-        out[1]=Math.max(0f,(cy-half+1000f)/2000f);
-        out[2]=Math.min(1f,(cx+half+1000f)/2000f);
-        out[3]=Math.min(1f,(cy+half+1000f)/2000f);
+    static void minimapBox(int displayX,int displayY,float halfWidth,float halfHeight,float[] out){
+        float cx=Math.max(-1000f+halfWidth,Math.min(1000f-halfWidth,displayX));
+        float cy=Math.max(-1000f+halfHeight,Math.min(1000f-halfHeight,displayY));
+        out[0]=Math.max(0f,(cx-halfWidth+1000f)/2000f);
+        out[1]=Math.max(0f,(cy-halfHeight+1000f)/2000f);
+        out[2]=Math.min(1f,(cx+halfWidth+1000f)/2000f);
+        out[3]=Math.min(1f,(cy+halfHeight+1000f)/2000f);
     }
 }

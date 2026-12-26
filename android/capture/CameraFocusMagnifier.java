@@ -8,41 +8,45 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
-import java.util.List;
 
 /** Bridges Sony's CameraEx focus magnification (MF Assist) API to the pure
  * {@link FocusMagnifier} state machine on the UI thread. All CameraEx calls
- * are reflection-guarded and gated by {@link Host#allowed()} so nothing ever
- * touches the camera while a capture is running or after close(). */
+ * go through reflection and are gated by {@link Host#allowed()} so nothing
+ * ever touches the camera while a capture is running or after close(). A
+ * body without the interface, the levels or an answer simply never magnifies. */
 final class CameraFocusMagnifier {
     interface Host {
         /** True while live view owns the camera and controls may write it. */
         boolean allowed();
-        /** True when the active focus mode supports focus-ring assist (DMF or MF). */
+        /** True when turning the focus ring may magnify now. */
         boolean ringAllowed();
-        /** Short mode tag shown on the magnification badge ("DMF" or "MF"). */
-        String modePrefix();
+        /** DMF: the view starts at the position the AF locked on. */
+        boolean dmf();
         /** Called on the UI thread whenever the magnification HUD changes. */
         void changed();
     }
 
     private static final String LISTENER_CLASS="com.sony.scalar.hardware.CameraEx$PreviewMagnificationListener";
+    private static final String VALUES="prv-mag-values",MODE="prv-mag-mode",TIME="prv-mag-time";
+    private static final FocusMagnifier.Settings NONE=new FocusMagnifier.Settings(null,0,false,false);
     private final Handler ui;
     private final Host host;
     private final FocusJournal journal;
     private Object cameraEx;
     private Object listener;
-    private FocusMagnifier state=new FocusMagnifier(new int[0],FocusMagnifier.DEFAULT_TIMEOUT_MS);
+    private FocusMagnifier state=new FocusMagnifier(NONE);
     private boolean closed;
 
-    private final Runnable timeoutTask=new Runnable(){
+    private final Runnable timer=new Runnable(){
         public void run(){
             if(closed)return;
-            if(state.onTimeout(SystemClock.uptimeMillis())==FocusMagnifier.Action.STOP){
-                journal.magnifier("af_mag_stop","reason=timeout");
-                invokeStop("timeout");
+            int before=state.unanswered();
+            if(state.onTimer(SystemClock.uptimeMillis())==FocusMagnifier.Action.STOP){
+                String reason=state.unanswered()>before?"no_answer":"timeout";
+                journal.magnifier("af_mag_stop","reason="+reason+" supported="+state.supported());
+                invokeStop(reason);
                 host.changed();
-            }
+            }else schedule();
         }
     };
 
@@ -50,47 +54,59 @@ final class CameraFocusMagnifier {
         this.ui=ui;this.host=host;this.journal=journal;
     }
 
-    void open(Object cameraEx,Camera camera,int viewPattern){
+    /** @param p the parameters the caller has just read; the three keys are
+     *     in every one of the 20 firmware images, so no further camera read
+     * @param adjustable false when the body focuses without a ring
+     * @param movable false when it only magnifies the centre */
+    void open(Object cameraEx,Camera.Parameters p,int viewPattern,float aspect,boolean adjustable,boolean movable){
         closed=false;
         this.cameraEx=cameraEx;
-        int[] levels=readSupportedLevels(cameraEx,camera);
-        boolean nativeEnabled=readNativeEnabled(cameraEx,camera);
-        int nativeSeconds=readNativeTimeSeconds(cameraEx,camera);
-        long timeoutMs=FocusMagnifier.resolveTimeoutMs(nativeEnabled,nativeSeconds);
-        state=new FocusMagnifier(levels,timeoutMs);
-        state.viewPattern(viewPattern);
-        boolean registered=registerListener(cameraEx);
-        journal.magnifierCaps("levels="+Arrays.toString(state.levels())
-            +" native_on="+nativeEnabled+" native_time_s="+nativeSeconds
-            +" timeout_ms="+timeoutMs+" listener="+registered);
+        int[] levels=FocusMagnifier.parseLevels(value(p,VALUES));
+        // Capability keys may only be listed in the supported set.
+        if(levels.length==0&&adjustable)levels=FocusMagnifier.parseLevels(value(supportedParameters(cameraEx),VALUES));
+        boolean ring=FocusMagnifier.ringEnabled(value(p,MODE));
+        long timeoutMs=FocusMagnifier.resolveTimeoutMs(ring,value(p,TIME));
+        // Without the listener the camera's state would be unknown.
+        boolean registered=adjustable&&levels.length>0&&registerListener(cameraEx);
+        state=new FocusMagnifier(registered?new FocusMagnifier.Settings(levels,timeoutMs,ring,movable):NONE);
+        state.viewPattern(viewPattern,0);
+        state.aspect(aspect);
+        journal.magnifierCaps("levels="+Arrays.toString(levels)
+            +" native_on="+value(p,MODE)+" native_time_s="+value(p,TIME)
+            +" timeout_ms="+timeoutMs+" adjustable="+adjustable+" movable="+movable+" listener="+registered);
     }
 
     boolean supported(){return state.supported();}
+    boolean movable(){return state.movable();}
     boolean active(){return state.active();}
-    int actualRatio(){return state.actualRatio();}
     int displayX(){return state.displayX();}
     int displayY(){return state.displayY();}
-    String label(){return FocusMagnifier.formatLabel(host.modePrefix(),state.actualRatio(),state.levelIndex(),state.levelCount());}
-    void viewPattern(int pattern){state.viewPattern(pattern);}
-
-    boolean cycleLevel(){
-        if(closed||!host.allowed()||!state.supported())return false;
-        long now=SystemClock.uptimeMillis();
-        FocusMagnifier.Action action=state.cycleLevel(now);
-        applyAction(action,"key",now);
-        return action!=FocusMagnifier.Action.NONE;
+    float halfWidth(){return state.halfWidth();}
+    float halfHeight(){return state.halfHeight();}
+    String label(){return FocusMagnifier.formatLabel(host.dmf()?"DMF":"MF",state.actualRatio(),state.levelIndex(),state.levelCount());}
+    void aspect(float aspect){state.aspect(aspect);}
+    void viewPattern(int pattern){
+        if(closed)return;
+        apply(state.viewPattern(pattern,SystemClock.uptimeMillis()),"view");
     }
 
-    boolean pan(int dx,int dy){
-        if(closed||!host.allowed()||!state.active())return false;
-        long now=SystemClock.uptimeMillis();
-        FocusMagnifier.Action action=state.pan(dx,dy,now);
-        applyAction(action,"pan",now);
-        return action!=FocusMagnifier.Action.NONE;
+    /** Settings row, for lenses that report no ring (no contacts, adapters). */
+    boolean start(){
+        if(closed||!host.allowed())return false;
+        FocusMagnifier.Action action=state.start(SystemClock.uptimeMillis());
+        apply(action,"menu");
+        return action==FocusMagnifier.Action.START;
     }
-
+    void cycleLevel(){
+        if(closed||!host.allowed())return;
+        apply(state.cycleLevel(SystemClock.uptimeMillis()),"key");
+    }
+    void pan(int dx,int dy){
+        if(closed||!host.allowed())return;
+        apply(state.pan(dx,dy,SystemClock.uptimeMillis()),"pan");
+    }
     void stop(String reason){
-        ui.removeCallbacks(timeoutTask);
+        ui.removeCallbacks(timer);
         if(!state.stop())return;
         journal.magnifier("af_mag_stop","reason="+reason);
         invokeStop(reason);
@@ -99,69 +115,74 @@ final class CameraFocusMagnifier {
 
     /** Clear local state when S2 / capture arm takes over the camera. */
     void onCaptureArmed(){
-        ui.removeCallbacks(timeoutTask);
-        if(state.clearLocal())host.changed();
+        ui.removeCallbacks(timer);
+        if(state.capture())host.changed();
+    }
+    /** Live view returned after a shot: never leave it magnified unseen. */
+    void onLiveView(){
+        if(closed||!state.liveAgain())return;
+        journal.magnifier("af_mag_stop","reason=after_capture");
+        invokeStop("after_capture");
     }
 
     void close(){
         if(closed)return;
         closed=true;
-        ui.removeCallbacks(timeoutTask);
-        if(state.stop())invokeStop("close");
+        ui.removeCallbacks(timer);
+        if(state.stop()||state.liveAgain())invokeStop("close");
         if(cameraEx!=null&&listener!=null){
             try{
                 Class<?> type=Class.forName(LISTENER_CLASS);
                 cameraEx.getClass().getMethod("setPreviewMagnificationListener",type).invoke(cameraEx,new Object[]{null});
-            }catch(Throwable ignored){}
+            }catch(Exception e){journal.magnifier("af_mag_err","detach "+root(e));}
+            catch(LinkageError e){journal.magnifier("af_mag_err","detach "+root(e));}
         }
         listener=null;
         cameraEx=null;
     }
 
-    private void applyAction(FocusMagnifier.Action action,String reason,long now){
+    private void apply(FocusMagnifier.Action action,String reason){
         if(action==FocusMagnifier.Action.NONE)return;
         if(action==FocusMagnifier.Action.START){
-            scheduleTimeout(now);
-            journal.magnifier("af_mag_start","reason="+reason+" level="+state.level()+" x="+state.x()+" y="+state.y());
-            invokeStart(state.level(),state.x(),state.y(),reason);
+            schedule();
+            if(!"pan".equals(reason))journal.magnifier("af_mag_start","reason="+reason+" level="+state.level()+" x="+state.displayX()+" y="+state.y());
+            invokeStart();
             host.changed();
         }else if(action==FocusMagnifier.Action.KEEP){
-            scheduleTimeout(now);
-        }else if(action==FocusMagnifier.Action.STOP){
-            ui.removeCallbacks(timeoutTask);
+            schedule();
+        }else{
+            ui.removeCallbacks(timer);
             journal.magnifier("af_mag_stop","reason="+reason);
             invokeStop(reason);
             host.changed();
         }
     }
-
-    private void scheduleTimeout(long now){
-        ui.removeCallbacks(timeoutTask);
-        long deadline=state.deadline();
-        if(deadline>0)ui.postDelayed(timeoutTask,Math.max(0L,deadline-now));
+    private void schedule(){
+        ui.removeCallbacks(timer);
+        long at=state.nextTimer();
+        if(at>0)ui.postDelayed(timer,Math.max(0L,at-SystemClock.uptimeMillis()));
     }
 
-    private void invokeStart(int level,int x,int y,String reason){
-        if(cameraEx==null||!host.allowed())return;
-        try{
-            Pair<Integer,Integer> pos=new Pair<Integer,Integer>(Integer.valueOf(x),Integer.valueOf(y));
-            cameraEx.getClass().getMethod("setPreviewMagnification",int.class,Pair.class)
-                .invoke(cameraEx,Integer.valueOf(level),pos);
-        }catch(Throwable e){
-            journal.magnifier("af_mag_err","start "+reason+" "+root(e));
-            ui.removeCallbacks(timeoutTask);
-            state.clearLocal();
-            host.changed();
-        }
-    }
-
-    private void invokeStop(String reason){
+    private void invokeStart(){
         if(cameraEx==null)return;
         try{
-            cameraEx.getClass().getMethod("stopPreviewMagnification").invoke(cameraEx);
-        }catch(Throwable e){
-            journal.magnifier("af_mag_err","stop "+reason+" "+root(e));
-        }
+            Pair<Integer,Integer> pos=new Pair<Integer,Integer>(Integer.valueOf(state.displayX()),Integer.valueOf(state.y()));
+            cameraEx.getClass().getMethod("setPreviewMagnification",int.class,Pair.class)
+                .invoke(cameraEx,Integer.valueOf(state.level()),pos);
+        }catch(Exception e){startFailed(e);}
+        catch(LinkageError e){startFailed(e);}
+    }
+    private void startFailed(Throwable e){
+        journal.magnifier("af_mag_err","start "+root(e));
+        ui.removeCallbacks(timer);
+        // An earlier request may already have magnified the picture.
+        if(state.stop())invokeStop("start_failed");
+    }
+    private void invokeStop(String reason){
+        if(cameraEx==null)return;
+        try{cameraEx.getClass().getMethod("stopPreviewMagnification").invoke(cameraEx);}
+        catch(Exception e){journal.magnifier("af_mag_err","stop "+reason+" "+root(e));}
+        catch(LinkageError e){journal.magnifier("af_mag_err","stop "+reason+" "+root(e));}
     }
 
     private boolean registerListener(Object camEx){
@@ -170,105 +191,55 @@ final class CameraFocusMagnifier {
             InvocationHandler handler=new InvocationHandler(){
                 public Object invoke(Object proxy,Method method,Object[] args){
                     String name=method.getName();
+                    if(method.getDeclaringClass()==Object.class){
+                        if(name.equals("hashCode"))return Integer.valueOf(System.identityHashCode(proxy));
+                        if(name.equals("equals"))return Boolean.valueOf(proxy==args[0]);
+                        return "LutFocusMagnifier";
+                    }
                     if("onInfoUpdated".equals(name)&&args!=null&&args.length>=2){
                         final boolean turning=Boolean.TRUE.equals(args[0]);
                         final int px=pairFirst(args[1]),py=pairSecond(args[1]);
                         ui.post(new Runnable(){public void run(){handleRing(turning,px,py);}});
-                    }else if("onChanged".equals(name)&&args!=null&&args.length>=4){
+                    }else if("onChanged".equals(name)&&args!=null&&args.length>=3){
                         final boolean on=Boolean.TRUE.equals(args[0]);
                         final int ratio=intArg(args[1]),level=intArg(args[2]);
-                        final int px=pairFirst(args[3]),py=pairSecond(args[3]);
-                        ui.post(new Runnable(){public void run(){handleChanged(on,ratio,level,px,py);}});
+                        ui.post(new Runnable(){public void run(){handleChanged(on,ratio,level);}});
                     }
                     return null;
                 }
             };
-            listener=Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type},handler);
-            camEx.getClass().getMethod("setPreviewMagnificationListener",type).invoke(camEx,listener);
+            Object value=Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type},handler);
+            camEx.getClass().getMethod("setPreviewMagnificationListener",type).invoke(camEx,value);
+            listener=value;
             return true;
-        }catch(Throwable e){
-            journal.magnifier("af_mag_err","listener "+root(e));
-            listener=null;
-            return false;
-        }
+        }catch(Exception e){journal.magnifier("af_mag_err","listener "+root(e));return false;}
+        catch(LinkageError e){journal.magnifier("af_mag_err","listener "+root(e));return false;}
     }
 
     private void handleRing(boolean turning,int px,int py){
-        if(closed||!host.allowed())return;
-        long now=SystemClock.uptimeMillis();
-        boolean allowedMode=host.ringAllowed();
-        FocusMagnifier.Action action=state.onRing(turning,px,py,allowedMode,now);
-        if(action==FocusMagnifier.Action.START){
-            journal.magnifier("af_mag_ring","turning=true pos="+px+","+py+" mode="+host.modePrefix());
-        }
-        applyAction(action,"ring",now);
-    }
-
-    private void handleChanged(boolean on,int ratio,int level,int px,int py){
         if(closed)return;
-        if(state.onChanged(on,ratio,level,px,py)){
-            journal.magnifier("af_mag_state","on="+on+" ratio="+ratio+" level="+level+" pos="+px+","+py);
-            if(!state.active())ui.removeCallbacks(timeoutTask);
-            host.changed();
-        }
+        boolean allowed=turning&&!state.active()&&host.allowed()&&host.ringAllowed();
+        boolean dmf=allowed&&host.dmf();
+        apply(state.onRing(turning,dmf,px,py,allowed,SystemClock.uptimeMillis()),"ring_"+(dmf?"dmf":"mf"));
     }
 
-    private static int[] readSupportedLevels(Object camEx,Camera cam){
-        int[] fromCurrent=levelsFromParameters(camEx,currentParameters(cam));
-        if(fromCurrent.length>0)return fromCurrent;
-        // Some Sony firmware exposes prv-mag-values only via getSupportedParameters.
-        Camera.Parameters supported=supportedParameters(camEx);
-        return levelsFromParameters(camEx,supported);
+    private void handleChanged(boolean on,int ratio,int level){
+        if(closed||!state.onChanged(on,ratio,level))return;
+        journal.magnifier("af_mag_state","on="+on+" ratio="+ratio+" level="+level);
+        schedule();
+        host.changed();
     }
 
-    private static Camera.Parameters currentParameters(Camera cam){
-        try{return cam.getParameters();}catch(Throwable e){return null;}
+    private static String value(Camera.Parameters p,String key){
+        return p==null?null:p.get(key);
     }
-
+    /** 0 is the still set, as Sony's CameraSetting asks for it; platform 1.x
+     * (NEX) has no such method. */
     private static Camera.Parameters supportedParameters(Object camEx){
         try{return (Camera.Parameters)camEx.getClass().getMethod("getSupportedParameters",int.class).invoke(camEx,Integer.valueOf(0));}
-        catch(Throwable first){
-            try{return (Camera.Parameters)camEx.getClass().getMethod("getSupportedParameters").invoke(camEx);}
-            catch(Throwable ignored){return null;}
-        }
+        catch(Exception e){return null;}
+        catch(LinkageError e){return null;}
     }
-
-    @SuppressWarnings("unchecked")
-    private static int[] levelsFromParameters(Object camEx,Camera.Parameters p){
-        if(p==null)return new int[0];
-        try{
-            Object modifier=camEx.getClass().getMethod("createParametersModifier",Camera.Parameters.class).invoke(camEx,p);
-            Object raw=modifier.getClass().getMethod("getSupportedPreviewMagnification").invoke(modifier);
-            if(raw instanceof List){
-                List<?> list=(List<?>)raw;
-                int[] out=new int[list.size()];
-                for(int i=0;i<list.size();i++)out[i]=intArg(list.get(i));
-                return FocusMagnifier.sanitizeLevels(out);
-            }
-        }catch(Throwable ignored){}
-        return new int[0];
-    }
-
-    private static boolean readNativeEnabled(Object camEx,Camera cam){
-        Camera.Parameters p=currentParameters(cam);
-        if(p==null)return true;
-        try{
-            Object modifier=camEx.getClass().getMethod("createParametersModifier",Camera.Parameters.class).invoke(camEx,p);
-            Object value=modifier.getClass().getMethod("getPreviewMagnificationOnManualFocus").invoke(modifier);
-            return value==null||Boolean.TRUE.equals(value);
-        }catch(Throwable ignored){return true;}
-    }
-
-    private static int readNativeTimeSeconds(Object camEx,Camera cam){
-        Camera.Parameters p=currentParameters(cam);
-        if(p==null)return -1;
-        try{
-            Object modifier=camEx.getClass().getMethod("createParametersModifier",Camera.Parameters.class).invoke(camEx,p);
-            Object value=modifier.getClass().getMethod("getPreviewMagnificationTimeOnManualFocus").invoke(modifier);
-            return value instanceof Integer?((Integer)value).intValue():-1;
-        }catch(Throwable ignored){return -1;}
-    }
-
     private static int intArg(Object value){return value instanceof Number?((Number)value).intValue():0;}
     private static int pairFirst(Object value){return value instanceof Pair?intArg(((Pair<?,?>)value).first):0;}
     private static int pairSecond(Object value){return value instanceof Pair?intArg(((Pair<?,?>)value).second):0;}

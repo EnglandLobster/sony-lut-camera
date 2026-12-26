@@ -9,6 +9,14 @@ public final class ScalarProperties {
     public static String platform;
     public static boolean platformFails;
 
+    /** Integer properties of the body under test; a missing one throws, as on platform 1.x. */
+    public static final java.util.Map<String,Integer> ints=new java.util.HashMap<String,Integer>();
+    public static int getInt(String name){
+        Integer value=ints.get(name);
+        if(value==null)throw new UnsupportedOperationException(name);
+        return value.intValue();
+    }
+
     public static int[] getIntArray(String name){
         if(!"input.mode.sw.mode.list".equals(name))throw new AssertionError(name);
         if(fail)throw new UnsupportedOperationException("mode list unavailable");

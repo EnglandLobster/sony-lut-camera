@@ -56,10 +56,14 @@ final class ViewfinderControls {
         void gridChanged(CompositionGrid grid);
         /** The histogram setting changed: drawing, listener and memory only. */
         void histogramChanged(boolean enabled);
+        /** The body can magnify live view now that the focus mode is MF. */
+        boolean magnifierAvailable();
+        /** Magnify; called after the settings list has closed. */
+        void magnify();
     }
     /** CHOICE is the option list of one settings row (focus mode, area, face, mode). */
     enum Panel { NONE, ISO, WB, WB_KELVIN, WB_KELVIN_SHIFT, WB_SHIFT, SETTINGS, CHOICE, POINT }
-    private enum Row { FOCUS_MODE, POINT, AREA, FACE, MODE, EV, METERING, ISO_MIN, ISO_MAX, MIN_SHUTTER, GRID, HISTOGRAM }
+    private enum Row { FOCUS_MODE, MAGNIFY, POINT, AREA, FACE, MODE, EV, METERING, ISO_MIN, ISO_MAX, MIN_SHUTTER, GRID, HISTOGRAM }
 
     private static final String EV_DIAL_CONTROL="由机身转盘控制";
     private static final String USE_EV_DIAL="请使用机身曝光补偿转盘";
@@ -362,7 +366,8 @@ final class ViewfinderControls {
     private void buildRows(){
         rows.clear();
         if(exposure.evAvailable())rows.add(Row.EV);
-        if(focus!=null&&focus.focusModes().size()>1)rows.add(Row.FOCUS_MODE);
+        if(focus!=null&&focus.modeSelectable())rows.add(Row.FOCUS_MODE);
+        if(focus!=null&&focus.isManual()&&host.magnifierAvailable())rows.add(Row.MAGNIFY);
         if(focus!=null&&focus.pointAvailable()&&!focus.isManual())rows.add(Row.POINT);
         if(focus!=null&&focus.areas().size()>1&&!focus.isManual())rows.add(Row.AREA);
         if(focus!=null&&focus.faceAvailable()&&!focus.isManual())rows.add(Row.FACE);
@@ -573,6 +578,7 @@ final class ViewfinderControls {
         if(action==UiKeyActions.OK){
             if(row==Row.POINT)enterPoint(false);
             else if(row==Row.EV){queueEv(0);return true;}
+            else if(row==Row.MAGNIFY){magnify();return true;}
             else openChoice(row);
             host.changed();return true;
         }
@@ -582,11 +588,8 @@ final class ViewfinderControls {
             queueEv(exposure.stepEvTarget(shownEv(),direction));return true;
         }
         if(optionRow(row)){stepOption(row,direction);return true;}
-        if(row==Row.FOCUS_MODE){
-            List<String> modes=focus.focusModes();int i=modes.indexOf(focus.focusMode());
-            focus.setFocusMode(modes.get(((i<0?0:i)+direction+modes.size())%modes.size()));
-            refreshSettingsRows();
-        }else if(row==Row.AREA){
+        if(row==Row.MAGNIFY){if(direction>0)magnify();return true;}
+        if(row==Row.AREA){
             List<String> areas=focus.areas();int i=areas.indexOf(focus.area());
             focus.setArea(areas.get(((i<0?0:i)+direction+areas.size())%areas.size()));
         }else if(row==Row.FACE)focus.setFace(!focus.face());
@@ -604,8 +607,7 @@ final class ViewfinderControls {
     }
     private void openChoice(Row row){
         choices.clear();String current;
-        if(row==Row.FOCUS_MODE){choices.addAll(focus.focusModes());current=focus.focusMode();}
-        else if(row==Row.AREA){choices.addAll(focus.areas());current=focus.area();}
+        if(row==Row.AREA){choices.addAll(focus.areas());current=focus.area();}
         else if(row==Row.FACE){choices.add("off");choices.add("auto");current=focus.face()?"auto":"off";}
         else if(row==Row.GRID){for(CompositionGrid g:CompositionGrid.values())choices.add(g.key);current=grid.key;}
         else if(row==Row.HISTOGRAM){choices.add("off");choices.add("on");current=HistogramGate.encode(histogram);}
@@ -633,10 +635,7 @@ final class ViewfinderControls {
             pendOption(row,value);host.changed();host.writeSoon();
             return true;
         }
-        if(row==Row.FOCUS_MODE){
-            focus.setFocusMode(value);
-            refreshSettingsRows();
-        }else if(row==Row.AREA){
+        if(row==Row.AREA){
             focus.setArea(value);
             // Choosing a flexible spot goes straight to placing it.
             if(focus.flexible()&&focus.pointAvailable())enterPoint(false);
@@ -676,16 +675,18 @@ final class ViewfinderControls {
     }
 
     // ---- metering / ISO AUTO options ------------------------------------------------
-    private static boolean optionRow(Row r){return r==Row.METERING||r==Row.ISO_MIN||r==Row.ISO_MAX||r==Row.MIN_SHUTTER;}
+    private static boolean optionRow(Row r){return r==Row.FOCUS_MODE||r==Row.METERING||r==Row.ISO_MIN||r==Row.ISO_MAX||r==Row.MIN_SHUTTER;}
     private List<String> optionValues(Row r){
         List<String> out=new ArrayList<String>();
-        if(r==Row.METERING)out.addAll(options.meteringValues());
+        if(r==Row.FOCUS_MODE)out.addAll(focus.focusModes());
+        else if(r==Row.METERING)out.addAll(options.meteringValues());
         else if(r==Row.MIN_SHUTTER)out.addAll(options.shutterChoices());
         else for(Integer v:options.isoValues())out.add(v.toString());
         return out;
     }
     /** The camera's verified value of a row. */
     private String actualOption(Row r){
+        if(r==Row.FOCUS_MODE)return focus.focusMode();
         if(r==Row.METERING)return options.metering();
         if(r==Row.MIN_SHUTTER)return options.shutter();
         return Integer.toString(r==Row.ISO_MIN?options.isoMin():options.isoMax());
@@ -705,15 +706,17 @@ final class ViewfinderControls {
         return actualOption(r);
     }
     private void pendOption(Row r,String value){pending=Pending.OPTION;pendingPanel=Panel.SETTINGS;pendingRow=r;pendingOption=value;}
-    /** ←→ on an option row: metering wraps like the focus area, the ordered
+    /** ←→ on an option row: focus mode and metering wrap like the focus area, the ordered
      * lists (ISO, minimum shutter) stop at their ends. */
     private void stepOption(Row r,int direction){
         List<String> values=optionValues(r);if(values.isEmpty())return;
         int i=values.indexOf(shownOption(r)),n=values.size();
-        int next=r==Row.METERING?((i<0?0:i)+direction+n)%n:Math.max(0,Math.min(n-1,(i<0?0:i)+direction));
+        // A mode of the camera that the list does not offer steps onto its ends.
+        int next=r==Row.FOCUS_MODE?((i<0&&direction>0?-1:Math.max(0,i))+direction+n)%n
+            :r==Row.METERING?((i<0?0:i)+direction+n)%n:Math.max(0,Math.min(n-1,(i<0?0:i)+direction));
         if(i==next)return;
         String value=values.get(next);
-        if(value.equals(actualOption(r))&&(r==Row.METERING||r==Row.MIN_SHUTTER||rangeUnchanged(r,value))){
+        if(value.equals(actualOption(r))&&(r==Row.FOCUS_MODE||r==Row.METERING||r==Row.MIN_SHUTTER||rangeUnchanged(r,value))){
             // Back on the camera's value: nothing left to write.
             if(pending==Pending.OPTION&&pendingRow==r)dropPending();
             host.changed();return;
@@ -728,6 +731,11 @@ final class ViewfinderControls {
     }
     private void applyOption(Row r,String value)throws Exception{
         if(r==Row.EV){exposure.setSoftwareEv(Integer.parseInt(value));return;}
+        if(r==Row.FOCUS_MODE){
+            // MF hides the AF rows; a refused mode leaves the list.
+            try{focus.setFocusMode(value);}finally{refreshSettingsRows();}
+            return;
+        }
         if(options==null||!options.available()||r==null||value==null)return;
         if(r==Row.METERING)options.setMetering(value);
         else if(r==Row.ISO_MIN)options.setIsoMin(Integer.parseInt(value));
@@ -735,9 +743,24 @@ final class ViewfinderControls {
         else if(r==Row.MIN_SHUTTER)options.setShutter(value);
     }
     private static String optionLabel(Row r,String value){
+        if(r==Row.FOCUS_MODE)return FocusControls.modeLabel(value);
         if(r==Row.METERING)return ExposureOptions.meteringLabel(value);
         if(r==Row.MIN_SHUTTER)return ExposureOptions.shutterLabel(value);
         return value;
+    }
+
+    private void magnify(){panel=Panel.NONE;host.changed();host.magnify();}
+    /** The camera changed the focus mode itself (dial, lens): an open list
+     * may show rows that no longer apply. */
+    void focusModeMoved(){
+        if(pendingRow==Row.FOCUS_MODE)dropPending();
+        if(panel==Panel.SETTINGS||panel==Panel.CHOICE||panel==Panel.POINT)closePanel();
+        host.changed();
+    }
+    /** For the HUD: the chosen mode at once, "" where nothing can change it. */
+    String focusModeText(){
+        if(focus==null||!focus.showsMode())return "";
+        return FocusControls.modeLabel(pending==Pending.OPTION&&pendingRow==Row.FOCUS_MODE?pendingOption:focus.focusMode());
     }
 
     private void enterPoint(boolean fromLive){
@@ -817,6 +840,7 @@ final class ViewfinderControls {
     private static String rowName(Row r){
         switch(r){
             case FOCUS_MODE:return I18n.t("对焦模式");
+            case MAGNIFY:return I18n.t("对焦放大");
             case POINT:return I18n.t("移动对焦点");
             case AREA:return I18n.t("对焦区域");
             case FACE:return I18n.t("人脸优先");
@@ -944,8 +968,7 @@ final class ViewfinderControls {
                 String[] out=new String[choices.size()];
                 for(int i=0;i<out.length;i++){
                     String v=choices.get(i);
-                    out[i]=choiceRow==Row.FOCUS_MODE?FocusControls.modeLabel(v)
-                        :choiceRow==Row.AREA?FocusControls.areaLabel(v):choiceRow==Row.FACE?("auto".equals(v)?I18n.t("开"):I18n.t("关"))
+                    out[i]=choiceRow==Row.AREA?FocusControls.areaLabel(v):choiceRow==Row.FACE?("auto".equals(v)?I18n.t("开"):I18n.t("关"))
                         :choiceRow==Row.HISTOGRAM?("on".equals(v)?I18n.t("开"):I18n.t("关"))
                         :optionRow(choiceRow)?optionLabel(choiceRow,v)
                         :choiceRow==Row.GRID?I18n.t(CompositionGrid.decode(v).label):modeName(ManualExposure.Mode.valueOf(v));
@@ -960,8 +983,7 @@ final class ViewfinderControls {
         String[] out=new String[rows.size()];
         for(int i=0;i<out.length;i++){
             Row r=rows.get(i);
-            if(r==Row.FOCUS_MODE)out[i]=FocusControls.modeLabel(focus.focusMode());
-            else if(r==Row.POINT)out[i]="";
+            if(r==Row.POINT||r==Row.MAGNIFY)out[i]="";
             else if(r==Row.AREA)out[i]=FocusControls.areaLabel(focus.area());
             else if(r==Row.FACE)out[i]=focus.face()?I18n.t("开"):I18n.t("关");
             else if(r==Row.EV)out[i]=exposure.evDialLocked()?I18n.t(EV_DIAL_CONTROL):compensationText();
@@ -996,6 +1018,7 @@ final class ViewfinderControls {
                 if(rows.isEmpty())return "";
                 Row row=rows.get(selected);
                 if(row==Row.POINT)return I18n.t("● 移动对焦点 · MENU 返回");
+                if(row==Row.MAGNIFY)return I18n.t("● 放大取景 · MENU 返回");
                 if(row==Row.EV)return exposure.evDialLocked()?I18n.t("MENU 返回"):I18n.t("←→ 调节 · ● 归零 · MENU 返回");
                 return I18n.t("● 选择 · ←→ 快速切换 · MENU 返回");
             }

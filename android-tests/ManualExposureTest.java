@@ -101,8 +101,9 @@ public final class ManualExposureTest {
         /** Areas and focus modes the camera refuses, and a body that ignores the point keys. */
         final java.util.Set<String> rejectAreas=new java.util.HashSet<String>();
         final java.util.Set<String> rejectFocusModes=new java.util.HashSet<String>();
-        boolean ignorePoint,dropPointOnAreaChange,rejectAreaInMf;
+        boolean ignorePoint,dropPointOnAreaChange,rejectAreaInMf,ignoreFocusModes;int modeWrites;
         public void setFocusMode(String focusMode,String afMode){
+            modeWrites++;if(ignoreFocusModes)return;
             String key=afMode==null?focusMode:focusMode+":"+afMode;
             if(rejectFocusModes.contains(focusMode)||rejectFocusModes.contains(key))
                 throw new RuntimeException("setParameters failed");

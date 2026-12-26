@@ -10,7 +10,7 @@ final class FocusJournal {
     private static final long CONTINUOUS_INTERVAL_MS=250;
     private final FocusControls.Log log;
     private final Set<String> modes=new HashSet<String>();
-    private int events;
+    private int events,magnifierEvents;
     private long started=-1,lastContinuous=-1;
 
     FocusJournal(FocusControls.Log log){this.log=log;}
@@ -47,7 +47,12 @@ final class FocusJournal {
 
     /** Once per session: focus magnification capabilities read from CameraEx. */
     void magnifierCaps(String detail){log.log("af_mag_caps",detail);}
-    void magnifier(String name,String detail){event(name,detail);}
+    /** Its own budget: turning the ring never uses up the AF lines. */
+    void magnifier(String name,String detail){
+        if(magnifierEvents>=MAX_EVENTS)return;
+        magnifierEvents++;
+        log.log(name,detail);
+    }
 
     private void event(String name,String detail){
         if(events>=MAX_EVENTS)return;

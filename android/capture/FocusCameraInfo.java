@@ -15,7 +15,11 @@ final class FocusCameraInfo {
     enum Sensor { CONTRAST, PHASE, UNKNOWN }
     static final class Lens {
         final String type,phaseShiftSensor;
-        Lens(String type,String phaseShiftSensor){this.type=type;this.phaseShiftSensor=phaseShiftSensor;}
+        /** The camera answered and knows no lens: none, or one without
+         * contacts (A7R II with an adapted manual lens, 2026-12-20 logs). */
+        final boolean absent;
+        Lens(String type,String phaseShiftSensor){this(type,phaseShiftSensor,false);}
+        private Lens(String type,String phaseShiftSensor,boolean absent){this.type=type;this.phaseShiftSensor=phaseShiftSensor;this.absent=absent;}
         /** Picture Effect+ FocusAreaController: "15Points"/"AF 19 points"
          * are separate phase sensors, "other" is the imager. */
         Sensor sensor(){
@@ -66,7 +70,8 @@ final class FocusCameraInfo {
     Lens lens(){
         try{
             Object info=camera.getClass().getMethod("getLensInfo").invoke(camera);
-            if(info!=null)return new Lens(stringField(info,"LensType"),stringField(info,"PhaseShiftSensor"));
+            if(info==null)return new Lens(null,null,true);
+            return new Lens(stringField(info,"LensType"),stringField(info,"PhaseShiftSensor"));
         }catch(Exception e){log("focus_lens_unavailable",e);}
         catch(LinkageError e){log("focus_lens_unavailable",e);}
         return new Lens(null,null);

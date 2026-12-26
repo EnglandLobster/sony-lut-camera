@@ -29,6 +29,9 @@ public final class ViewfinderControlsTest {
         public void failed(String where,Exception error){failure=where+" "+error;}
         public void gridChanged(CompositionGrid value){grids++;grid=value;}
         public void histogramChanged(boolean enabled){histograms++;histogram=Boolean.valueOf(enabled);}
+        boolean magnifier;int magnified;
+        public boolean magnifierAvailable(){return magnifier;}
+        public void magnify(){check(!controls.panelOpen(),"the list closes first");magnified++;}
     }
 
     private static void modeSelectionAndFn()throws Exception{
@@ -696,6 +699,15 @@ public final class ViewfinderControlsTest {
                 &&Arrays.asList(fv.rowLabels()).equals(Arrays.asList("AF-S","AF-A","AF-C","DMF","MF"))&&fv.selected()==3,"focus mode choice list "+Arrays.asList(fv.rowLabels()));
             fv.press(UiKeyActions.DOWN);fv.press(UiKeyActions.OK);
             check(fctrl.isManual()&&fctrl.supportsManualRing()&&!fctrl.isDmf()&&"manual".equals(fc.values.get("focus-mode")),"MF chosen");
+            check(!Arrays.asList(fv.rowLabels()).contains("对焦放大"),"no magnifier on this body, no row");
+            fh.magnifier=true;fv.press(UiKeyActions.BACK);fv.press(UiKeyActions.DOWN);
+            int magnify=Arrays.asList(fv.rowLabels()).indexOf("对焦放大");
+            check(magnify==fmIdx+1,"MF offers the magnifier for lenses that report no ring");
+            while(fv.selected()<magnify)fv.press(UiKeyActions.DOWN);
+            check(fv.rowValues()[magnify].isEmpty()&&"● 放大取景 · MENU 返回".equals(fv.panelHint()),"magnifier row");
+            fv.press(UiKeyActions.LEFT);check(fh.magnified==0&&fv.panelOpen(),"left does nothing on it");
+            fv.press(UiKeyActions.OK);check(fh.magnified==1&&!fv.panelOpen(),"centre magnifies");
+            fv.press(UiKeyActions.DOWN);while(fv.selected()<fmIdx)fv.press(UiKeyActions.DOWN);
             check(!Arrays.asList(fv.rowLabels()).contains("对焦区域")&&!Arrays.asList(fv.rowLabels()).contains("人脸优先")&&fctrl.target()==null,"MF hides AF rows and target");
             // Memory persistence for DMF.
             fv.press(UiKeyActions.LEFT);
@@ -707,6 +719,18 @@ public final class ViewfinderControlsTest {
             fv.press(UiKeyActions.OK);
             fv.press(UiKeyActions.UP);fv.press(UiKeyActions.UP);fv.press(UiKeyActions.OK);
             check(!fctrl.focusModes().contains("af-a")&&fctrl.isDmf()&&fh.failure!=null,"refused AF-A removed and stayed on DMF");
+            // The row shows the new mode with the key; the camera is written
+            // once the keys pause, so passing MF on the way never moves the lens.
+            fh.hold=true;int modeWrites=fc.modeWrites;
+            while(!fv.rowLabels()[fv.selected()].equals("对焦模式"))fv.press(UiKeyActions.UP);
+            fv.press(UiKeyActions.RIGHT);fv.press(UiKeyActions.RIGHT);
+            check("AF-S".equals(fv.rowValues()[fv.selected()])&&"AF-S".equals(fv.focusModeText())&&fctrl.isDmf()&&fc.modeWrites==modeWrites,"shown first");
+            fv.shutter(true);
+            check("af-s".equals(fctrl.focusMode())&&fc.modeWrites==modeWrites+1&&!fv.panelOpen(),"a press writes the shown mode before the shot");
+            fh.hold=false;
+            // The lens or a dial changes the mode while a list is open.
+            fv.press(UiKeyActions.DOWN);fc.values.put("focus-mode","manual");fctrl.refreshSensor();fv.focusModeMoved();
+            check(!fv.panelOpen()&&"MF".equals(fv.focusModeText()),"stale rows close, the label follows");
             // Close restores camera's native focus-mode and af-mode.
             fctrl.close();fex.close();
             check("auto".equals(fc.values.get("focus-mode"))&&"af-c".equals(fc.values.get("af-mode")),"native focus mode restored: "+fc.values.get("focus-mode")+"/"+fc.values.get("af-mode"));

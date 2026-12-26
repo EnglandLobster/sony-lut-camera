@@ -133,7 +133,9 @@ final class PhotoHud extends View {
     String writing="";
     /** Focus magnification (MF Assist / DMF) HUD state; preformatted off onDraw. */
     boolean focusMagActive;
-    int focusMagRatio,focusMagX,focusMagY;
+    int focusMagX,focusMagY;
+    /** Half the magnified window in Sony's -1000..1000 frame space. */
+    float focusMagHalfWidth,focusMagHalfHeight;
     String focusMagLabel="",focusMagHint="";
     private final float[] focusMagBox=new float[4];
     /** Flexible-spot AF point in Sony's -1000..1000 frame coordinates. */
@@ -485,7 +487,7 @@ final class PhotoHud extends View {
         c.drawRect(ml,mt,mr,mb,p);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.5f);p.setColor(0x90ffffff);
         c.drawRect(ml,mt,mr,mb,p);
-        FocusMagnifier.minimapBox(focusMagX,focusMagY,focusMagRatio,focusMagBox);
+        FocusMagnifier.minimapBox(focusMagX,focusMagY,focusMagHalfWidth,focusMagHalfHeight,focusMagBox);
         float bl=ml+focusMagBox[0]*mw,bt=mt+focusMagBox[1]*mh;
         float br=ml+focusMagBox[2]*mw,bb=mt+focusMagBox[3]*mh;
         p.setStyle(Paint.Style.FILL);p.setColor(0x38e29a3b);

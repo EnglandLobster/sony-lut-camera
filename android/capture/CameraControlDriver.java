@@ -211,16 +211,8 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
             return true;
         }catch(RuntimeException e){android.util.Log.w("LutControls","option_parameters_failed "+patch+" "+e);return false;}
     }
-    /** Tries Sony's write paths in order and keeps the first one whose
-     * readback shows the area (and flexible-spot point) applied.
-     *
-     * The point always travels as the focus-point-x/y keys in Sony's
-     * -1000..1000 frame space. ParametersModifier.setFocusPoint is not used:
-     * on the A6300 it does not take that space (only the centre agrees), so
-     * an off-centre point never applied (2026-11-12). A6300 2026-11-13: the
-     * full-parameter write committed every point and the exit restore; the
-     * empty-parameter keys were mostly refused, and with setFocusAreaMode in
-     * the same write the point jumped to -1000,-1000. */
+    /** focus-mode and af-mode in one write, as Sony's FocusModeController
+     * does; the caller verifies by readback. */
     public void setFocusMode(final String focusMode,final String afMode)throws Exception{
         Map<String,String> patch=new LinkedHashMap<String,String>();
         patch.put("focus-mode",focusMode);
@@ -249,6 +241,16 @@ final class CameraControlDriver implements ManualExposure.Driver,FocusControls.D
             }});
         }
     }
+    /** Tries Sony's write paths in order and keeps the first one whose
+     * readback shows the area (and flexible-spot point) applied.
+     *
+     * The point always travels as the focus-point-x/y keys in Sony's
+     * -1000..1000 frame space. ParametersModifier.setFocusPoint is not used:
+     * on the A6300 it does not take that space (only the centre agrees), so
+     * an off-centre point never applied (2026-11-12). A6300 2026-11-13: the
+     * full-parameter write committed every point and the exit restore; the
+     * empty-parameter keys were mostly refused, and with setFocusAreaMode in
+     * the same write the point jumped to -1000,-1000. */
     public void setFocusArea(final String area,final int x,final int y)throws Exception{
         Map<String,String> before=read();
         final boolean flex=FocusTarget.flexible(area)&&before.get("focus-point-x")!=null&&before.get("focus-point-y")!=null;
