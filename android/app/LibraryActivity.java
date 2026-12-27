@@ -442,9 +442,7 @@ public final class LibraryActivity extends Activity {
         if(text.contains("domain"))return I18n.t("输入范围无效，请检查 DOMAIN 或 LUT_3D_INPUT_RANGE");
         if(text.contains("video range"))return I18n.t("不支持视频范围 LUT，请改用全范围 3D CUBE");
         if(text.contains("cube data row")||text.contains("cube output"))return I18n.t("CUBE 数值格式不正确，请重新导出");
-        // API10 reports "path (No space left on device)", later releases ENOSPC.
-        if(text.contains("ENOSPC")||text.contains("No space left on device"))return I18n.t("存储空间不足，请检查 SD 卡剩余空间");
-        if(text.contains("EROFS")||text.contains("Read-only file system"))return I18n.t("存储卡处于只读状态，请检查写保护开关");
+        StorageFault storage=StorageFault.of(e);if(storage!=null)return storage.line();
         // A missing folder or file on the card ("path (No such file or
         // directory)" on API10, ENOENT later): never show the raw path.
         if(e instanceof FileNotFoundException||text.contains("ENOENT")||text.contains("No such file or directory"))
@@ -816,7 +814,7 @@ public final class LibraryActivity extends Activity {
         final String returnMode=mode;final int returnSelection=selection;
         runTask(I18n.t("正在导出诊断日志"),new Task(){public void run()throws Exception{
             try{diagnosticExport=SupportDiagnostics.exportReport().getName();}
-            catch(IOException error){throw new IOException(I18n.t("无法导出到 SD 卡，请检查写保护和剩余空间后重试。"),error);}
+            catch(IOException error){throw new IOException(I18n.t("无法导出到 SD 卡，请检查写保护和剩余空间后重试。"),StorageFault.at(Environment.getExternalStorageDirectory(),error));}
         }},new Runnable(){public void run(){
             mode=returnMode.equals("options")?"options":"diagnostics";
             selection=returnMode.equals("options")?returnSelection:1;render();

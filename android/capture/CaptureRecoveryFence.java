@@ -39,6 +39,7 @@ final class CaptureRecoveryFence {
             if(!temp.renameTo(file))throw new IOException("cannot persist capture recovery ownership");
             // A new session must not export the previous session's wait state.
             try{snapshot("state=owned; store session started");}catch(IOException ignored){}
+        }catch(IOException e){throw StorageFault.at(file,e);
         }finally{try{if(held!=null)held.release();}finally{lock.close();}}
     }
     synchronized void released()throws IOException{

@@ -22,7 +22,7 @@ for variant in baseline fixed; do
     done
     if [[ "$variant" == fixed ]]; then
         cp android/ui/NegativeThumbnail.java android/platform/Native.java android/platform/SupportDiagnostics.java \
-            android/capture/CaptureRecoveryFence.java android/storage/DiagnosticStore.java \
+            android/capture/CaptureRecoveryFence.java android/storage/StorageFault.java android/ui/I18n.java android/storage/DiagnosticStore.java \
             android/storage/DiagnosticBatch.java android/storage/DiagnosticText.java "$stage/src/"
     fi
     "$java_home/bin/javac" --release 7 -Xlint:-options -encoding UTF-8 -cp "$sdk/platforms/android-36/android.jar" \

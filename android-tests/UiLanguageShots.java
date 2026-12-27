@@ -98,6 +98,13 @@ public final class UiLanguageShots {
         error=CaptureStartupError.from(new RuntimeException("RAW sequence refused multi-shoot-nr=true"));
         h=new PhotoHud(context);h.motion(false);h.pixelAspect=1;h.mode="error";h.name="Kodak Portra400";
         h.detail=error.title;h.progress=error.message();h.footer=I18n.t("MENU 返回 → MENU 设置 → 导出诊断日志");shot(h,width,tag+"-error-mfnr");
+        // Storage: the body is full, and the case that cannot be told apart.
+        String[] faults={"write failed: ENOSPC [/data/data/app/cache]","write failed: ENOSPC","open failed: EROFS [/storage/sdcard0/A]"};
+        for(int i=0;i<faults.length;i++){
+            error=CaptureStartupError.from(new java.io.IOException(faults[i]));
+            h=new PhotoHud(context);h.motion(false);h.pixelAspect=1;h.mode="error";h.name="Kodak Portra400";
+            h.detail=error.title;h.progress=error.message();h.footer=I18n.t("MENU 返回 → MENU 设置 → 导出诊断日志");shot(h,width,tag+"-error-storage"+i);
+        }
         // Review after a shot.
         h=new PhotoHud(context);h.motion(false);h.pixelAspect=1;h.mode="review";h.name="Kodak Portra400";h.tag="";
         h.detail=I18n.f("成片 %s 秒 · 下张可拍 %s 秒","3.912","4.405");h.footer=I18n.t("←→ / 拨轮翻图  ● 对照  ↑ 信息  半按继续");h.hasOriginal=true;h.original=false;

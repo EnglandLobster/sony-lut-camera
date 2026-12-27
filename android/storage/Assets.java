@@ -38,6 +38,7 @@ final class Assets {
                 if(!temp.renameTo(dst))throw new IOException("cannot publish asset: "+name);
                 return dst;
             }finally {if(temp.exists())temp.delete();}
+        }catch(IOException e){throw StorageFault.at(directory,e);
         }finally {zip.close();}
     }
 }

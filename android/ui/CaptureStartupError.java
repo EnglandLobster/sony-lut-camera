@@ -12,6 +12,9 @@ final class CaptureStartupError {
             messages.append(item.getMessage()).append('\n');if(item.getCause()==item)break;
         }
         String text=messages.toString();
+        // A full or read-only storage is a definite cause, whatever step met it.
+        StorageFault storage=StorageFault.of(error);
+        if(storage!=null&&storage.why!=StorageFault.Why.REFUSED)return storage(storage);
         if(text.contains("RAW sequence refused")){
             String reason=text.contains("multi-shoot-nr=true")?I18n.t("相机的「多帧降噪」仍开着，应用自动关闭未成功；LUT 拍摄每次快门只能拍一张。")
                 :I18n.t("相机拒绝了单张拍摄序列。相机当前设置可能让一次快门拍多张，LUT 拍摄只能用单张。");
@@ -53,8 +56,10 @@ final class CaptureStartupError {
             return new CaptureStartupError(I18n.t("相机可用内存不足"),I18n.t("没有足够内存完成拍摄初始化。"),I18n.t("请退出应用后重新打开。\n若再次失败，请把诊断文件发给开发者。"));
         if(text.contains("DCIM directory unavailable"))
             return new CaptureStartupError(I18n.t("无法访问照片目录"),I18n.t("相机照片目录 DCIM 当前不可用。"),I18n.t("请退出应用，在原生相机中检查存储卡状态。\n已有照片请先备份；无需删除 LUT 或照片。"));
-        if(text.contains("ENOSPC")||text.contains("Permission denied")||text.contains("SD folder"))
-            return new CaptureStartupError(I18n.t("无法读写 SD 卡"),I18n.t("拍摄准备所需的文件无法写入 SD 卡。"),I18n.t("请检查存储卡写保护和剩余空间，\n确认存储卡可用后重试。"));
+        if(text.contains("SD folder unavailable"))
+            return new CaptureStartupError(I18n.t("没有读到存储卡"),I18n.t("相机现在没有提供存储卡，可能没插好或还在读卡。"),I18n.t("请重新插好存储卡，等存储灯熄灭后重试。"));
+        if(storage!=null)return storage(storage);
         return new CaptureStartupError(I18n.t("未能开始拍摄"),I18n.t("相机在初始化拍摄时返回了错误。"),I18n.t("请按 MENU 返回 LUT 库。\n若再次失败，请把诊断文件发给开发者。"));
     }
+    private static CaptureStartupError storage(StorageFault fault){return new CaptureStartupError(fault.title(),fault.reason(),fault.action());}
 }

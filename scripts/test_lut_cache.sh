@@ -35,5 +35,5 @@ out/lut-cache-tests/parse out/lut-cache-tests
 # against the text of the cube the native code just compiled.
 java_home="${JAVA_HOME:-$(/usr/libexec/java_home -v 17)}"
 mkdir -p out/lut-cache-tests/classes
-"$java_home/bin/javac" -encoding UTF-8 -d out/lut-cache-tests/classes android/storage/LightroomLook.java android/storage/LightroomPending.java android/storage/LutLibrary.java android/storage/LibraryChangedException.java android/ui/I18n.java android-tests/LightroomLookTest.java
+"$java_home/bin/javac" -encoding UTF-8 -d out/lut-cache-tests/classes android/storage/LightroomLook.java android/storage/LightroomPending.java android/storage/StorageFault.java android/storage/LutLibrary.java android/storage/LibraryChangedException.java android/ui/I18n.java android-tests/LightroomLookTest.java
 "$java_home/bin/java" -cp out/lut-cache-tests/classes io.github.englandlobster.lutcamera.LightroomLookTest --native out/lut-cache-tests/LAST.BIN out/lut-cache-tests/COLOR33.CUB

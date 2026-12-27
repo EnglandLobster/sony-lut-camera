@@ -24,9 +24,18 @@ public final class CaptureStartupErrorTest {
         CaptureStartupError refused=CaptureStartupError.from(new IOException("RAW sequence refused: single exposure capture required; multi-shoot-nr=true long-exposure-nr=false drive-mode=single storage-fmt=jpeg picture-effect=off",new RuntimeException("setShutterSequenceCallbackMode failed")));
         check(refused.title.equals("相机未接受单张拍摄")&&refused.reason.contains("多帧降噪")&&refused.action.contains("多帧降噪"));
         check(CaptureStartupError.from(new IOException("RAW sequence refused: single exposure capture required; multi-shoot-nr=false drive-mode=single")).reason.contains("一次快门拍多张"));
+        // A 2 MB file did not fit the body's small RAM disk: the card is not to blame.
+        CaptureStartupError body=CaptureStartupError.from(new IOException("write failed: ENOSPC (No space left on device) [/data/data/io.github.englandlobster.lutcamera/cache]"));
+        check(body.title.equals("相机机身内部空间不足")&&body.reason.contains("和存储卡无关")&&!body.action.contains("存储卡"));
+        check(CaptureStartupError.from(new RuntimeException("camera memory map",new IOException("/data/data/app/cache/MAP.TMP (No space left on device)"))).title.equals("相机机身内部空间不足"));
+        check(CaptureStartupError.from(new IOException("/mnt/sdcard/SONYLUT/A.DAT (No space left on device)")).title.equals("存储卡满了"));
+        check(CaptureStartupError.from(new IOException("/storage/sdcard0/SONYLUT/A.DAT: open failed: EROFS (Read-only file system)")).title.equals("存储卡被写保护了"));
+        check(CaptureStartupError.from(new IOException("write failed: ENOSPC (No space left on device)")).reason.contains("分不清"));
+        check(CaptureStartupError.from(new IOException("open failed: EACCES (Permission denied)")).reason.contains("分不清"));
+        check(CaptureStartupError.from(new IOException("SD folder unavailable")).title.equals("没有读到存储卡"));
         CaptureStartupError unknown=CaptureStartupError.from(new IOException("unknown vendor failure"));
         check(unknown.title.equals("未能开始拍摄")&&!unknown.message().contains("unknown vendor"));
         check(unknown.action.contains("MENU"));
-        System.out.println("PASS readable startup guidance: nested vendor errors, platform, parameters, surface failures, memory and unknown failures");
+        System.out.println("PASS readable startup guidance: nested vendor errors, platform, parameters, surface failures, memory, body / card / unknown storage and unknown failures");
     }
 }
