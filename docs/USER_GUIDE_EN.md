@@ -177,13 +177,13 @@ DISP changes the information display.
 
 ## Importing your own LUTs
 
-1. Rename each standalone 3D CUBE file to **DOS 8.3**: a 1–8 character name and the extension **`.CUB`**. Uppercase letters and digits are best, for example `FUJI3513.CUB`. The original `.cube` extension has 4 characters; change it to `.CUB` before copying, and do not change the contents. Copy the files directly into `LUTS/` at the root of the SD card (`LUT/` works too, any letter case), not into a subfolder.
+1. Open [lutcamera.com/rename](https://lutcamera.com/en/rename/), add your `.cube` files and download them renamed (it works on a phone and nothing is uploaded). Or rename by hand: up to 8 **uppercase** letters or digits, then **`.CUB`**, for example `FUJI3513.CUB`, without changing the contents. Then copy the files directly into `LUTS/` at the root of the SD card (`LUT/` works too; keep the folder name uppercase), not into a subfolder.
 2. Back in the app's LUT library press MENU → **App Settings** → **Import LUTs** → **Scan LUTS folder**, then import all or a single file.
 3. After importing, select the LUT and shoot. Duplicate contents are recognized, and the source files are not overwritten.
 
 When you **Import all** again, files imported before whose name, size and modification time have not changed show **Already in library** at once without being read again, so adding one new file to `LUTS/` stays fast. If a file's contents changed but its name, size and time happen to be the same, select that file on its own in the scan list and import it.
 
-File name example: `CV-Fuji-3513-V1.cube` → `FUJI3513.CUB`. Only the file name on the camera changes; the LUT is not reduced or compressed.
+When renaming is needed: on cards of 64 GB and up (exFAT) the camera cannot open long names, the `.cube` extension or lowercase names; the scan page lists such files and tells you how to fix them. Cards of 32 GB and below (FAT32) usually need no renaming, and the scan page shows a short form such as `CV-FUJ~1.CUB`. This comes from firmware analysis and has not been tested case by case on a camera, see [the notes on card file names](SD_FILE_NAMES.md) (Chinese). Renaming does not reduce or compress the LUT.
 
 ### The name shown in the library
 
@@ -212,7 +212,7 @@ TITLE "Fuji 3513 Film"
 
 - Put it at the start of the file (within the first 64 lines), beginning with uppercase `TITLE` and the name in straight double quotes; if the file has no TITLE, add this as the first line.
 - Up to 80 characters are shown. Save as **UTF-8** (non-ASCII characters saved as ANSI by Windows Notepad turn into garbage).
-- Do not change any other line; the colors are not affected. The file name must still follow 8.3.
+- Do not change any other line; the colors are not affected. Rename the file as described above.
 - For the app the edited file is new content: importing it adds a new entry and the old one stays in the library; remove it as described in [Deleting a LUT](#deleting-a-lut).
 
 **Names after importing:** the name is fixed at import time; renaming the file on the SD card later does not change it. To change the name, edit the TITLE and import again. Photo records keep the LUT name used when the photo was taken, so later imports do not affect review. Built-in LUT names are fixed.
@@ -343,7 +343,7 @@ If the installer reports a signature conflict, check that the new APK comes from
 | macOS says the developer cannot be verified | After confirming the official source, follow Apple's Privacy & Security steps above; damaged / incompatible messages are a separate problem. |
 | Installed, but the app is not there | Unplug USB first, then open the camera's application list; if it is still missing, check that the PMCA log really finished the install. |
 | The first launch is slow | It is adding the preinstalled LUTs to the SD card. Wait for the list; if an error appears, note the text and check the card's free space and that it is writable. |
-| The import page does not find my LUT | Check it is directly in `LUTS/` at the SD root and named in DOS 8.3: at most 8 characters and the `.CUB` extension, such as `FUJI3513.CUB`; not an unextracted ZIP or a subfolder. The library name comes from the TITLE and may differ from the file name. |
+| The import page does not find my LUT | Check it is directly in `LUTS/` (uppercase) at the SD root and named with at most 8 uppercase letters or digits and `.CUB`, such as `FUJI3513.CUB`; [lutcamera.com/rename](https://lutcamera.com/en/rename/) does it for you; not an unextracted ZIP or a subfolder. The library name comes from the TITLE and may differ from the file name. |
 | The screen says "Turn HDR off first" | Press MENU, leave the app, turn off Auto HDR / HDR Painting in the camera menu and enter again. |
 | No EXTRA FINE | No need to force it. The app picks the highest JPEG quality the firmware supports, and the live view bar shows the quality actually used. |
 | After formatting or swapping the card, opening the app reports "Action not completed" and "CHOICE.TMP (No such file or directory)" | Fixed from 0.12.1-beta.2: when the app notices the card was formatted or changed, it reopens the LUT library, recreates `SONYLUT` and restores the built-in LUTs. Formatting also clears favorites, Recent and your imported LUTs, which need importing again; putting the original card back keeps everything. On older versions, pull the battery and reopen. |

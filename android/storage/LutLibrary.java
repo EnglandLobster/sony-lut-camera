@@ -236,30 +236,62 @@ final class LutLibrary {
         if(clean.length()==0)return "未命名 LUT";
         return clean.length()>80?clean.substring(0,80):clean;
     }
-    static boolean cubeFile(File f){String n=f.getName().toLowerCase(Locale.US);return f.isFile()&&(n.endsWith(".cube")||n.endsWith(".cub"));}
-    static List<File> scanImports(File sd)throws IOException{
-        File root=sd.getCanonicalFile();ensureDirectory(new File(root,"LUTS"));
+    /** What one scan of the card found. closed: .cube / .cub names the card
+     * lists but Sony's file system will not open; folder: a LUTS or LUT folder
+     * it will not open, as written on the card (null: none). On an exFAT card
+     * FuFsys lists the written name and then opens only uppercase 8.3 names;
+     * on FAT32 it lists the 8.3 alias, which opens (docs/SD_FILE_NAMES.md). */
+    static final class CardScan {
+        final List<File> files;final List<String> closed;final String folder;
+        CardScan(List<File> files,List<String> closed,String folder){this.files=files;this.closed=closed;this.folder=folder;}
+    }
+    /** "._name" is the companion file macOS writes next to a copied file. */
+    private static boolean cubeName(String name){String n=name.toLowerCase(Locale.US);return !n.startsWith("._")&&(n.endsWith(".cube")||n.endsWith(".cub"));}
+    static boolean cubeFile(File f){return cubeName(f.getName())&&f.isFile();}
+    private static boolean reachable(File f){return f.isFile()||f.isDirectory();}
+    private static boolean lutFolder(File f){return f.getName().equalsIgnoreCase("LUTS")||f.getName().equalsIgnoreCase("LUT");}
+    private static final Comparator<File> BY_NAME=new Comparator<File>(){public int compare(File a,File b){return a.getName().compareToIgnoreCase(b.getName());}};
+    static List<File> scanImports(File sd)throws IOException{return scanCard(sd).files;}
+    static CardScan scanCard(File sd)throws IOException{
+        File root=sd.getCanonicalFile(),luts=new File(root,"LUTS");String refused=null;
+        if(!luts.isDirectory()){
+            // "Luts" on an exFAT card can be neither opened nor created again as LUTS.
+            File[] before=root.listFiles();
+            if(before!=null)for(File f:before)if(lutFolder(f)&&!reachable(f))refused=f.getName();
+            if(refused==null)ensureDirectory(luts);
+        }
         File[] folders=root.listFiles();if(folders==null)throw new IOException(I18n.t("无法读取 SD 卡 LUT 文件夹"));
-        Set<String> seen=new HashSet<String>();List<File> found=new ArrayList<File>();
-        for(File folder:folders)if(folder.getName().equalsIgnoreCase("LUTS")||folder.getName().equalsIgnoreCase("LUT")){
+        Set<String> seen=new HashSet<String>();List<File> found=new ArrayList<File>();List<String> closed=new ArrayList<String>();
+        for(File folder:folders)if(lutFolder(folder)){
+            if(!reachable(folder)){refused=folder.getName();continue;}
             File real=folder.getCanonicalFile();
             if(!root.equals(real.getParentFile())||!real.isDirectory()||!seen.add(real.getPath()))continue;
-            found.addAll(scan(real));
+            found.addAll(scan(real,closed));
         }
-        Collections.sort(found,new Comparator<File>(){public int compare(File a,File b){return a.getName().compareToIgnoreCase(b.getName());}});
-        return found;
+        Collections.sort(found,BY_NAME);Collections.sort(closed,String.CASE_INSENSITIVE_ORDER);
+        return new CardScan(found,closed,refused);
     }
-    static List<File> scan(File folder)throws IOException {
+    static List<File> scan(File folder)throws IOException {return scan(folder,new ArrayList<String>());}
+    private static List<File> scan(File folder,List<String> closed)throws IOException {
         ensureDirectory(folder);File[] files=folder.listFiles();
         // Sony FuFsys returns null for a valid, empty directory. A useful note
         // makes enumeration unambiguous; genuine IO errors still fail below.
         if(files==null){directoryNote(folder,"README.TXT","LUT Camera: copy 3D .cube / .cub files into this directory.\nSource files are preserved on import.\n");files=folder.listFiles();}
         if(files==null)throw new IOException(I18n.t("无法读取 SD 卡 LUTS 文件夹"));
-        List<File> result=new ArrayList<File>();File base=folder.getCanonicalFile();
-        for(File file:files)if(cubeFile(file)&&base.equals(file.getCanonicalFile().getParentFile()))result.add(file);
-        Collections.sort(result,new Comparator<File>(){public int compare(File a,File b){return a.getName().compareToIgnoreCase(b.getName());}});
+        List<File> result=new ArrayList<File>();List<String> refused=new ArrayList<String>();File base=folder.getCanonicalFile();
+        for(File file:files){
+            String name=file.getName();if(!cubeName(name))continue;
+            if(!reachable(file)||name.indexOf('#')>=0&&!opens(file)){refused.add(name);continue;}
+            if(file.isFile()&&base.equals(file.getCanonicalFile().getParentFile()))result.add(file);
+        }
+        // A card pulled during the scan refuses every name: that is not a naming problem.
+        if(!refused.isEmpty()&&!folder.isDirectory())throw new IOException(I18n.t("无法读取 SD 卡 LUTS 文件夹"));
+        closed.addAll(refused);Collections.sort(result,BY_NAME);
         return result;
     }
+    /** FuFsys lists every non-ASCII character as '#'; such a name can pass
+     * the existence check and still not open. */
+    private static boolean opens(File file){try{new FileInputStream(file).close();return true;}catch(IOException e){return false;}}
     synchronized Imported importFile(File input,String displayName,String source,Verifier verifier)throws Exception {
         verify();
         if(!input.isFile()||input.length()==0||input.length()>MAX_BYTES)throw new IOException(I18n.t("文件为空或超过 64 MB"));
