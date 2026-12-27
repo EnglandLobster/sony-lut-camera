@@ -1,3 +1,23 @@
+# v0.12.4-beta.3 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.3/SonyLutCamera-v0.12.4-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.3) · [安装教程](USER_GUIDE.md) · [English guide](USER_GUIDE_EN.md)
+
+版本代码 166。最新正式版为 v0.12.3。沿用原应用包名和签名。
+
+- **拍完更快能拍下一张**：照片交给相机后就回到取景，不用再等相机的“自动检视”走完，相机菜单里的设置不变。A7R II 实测，从按快门到能拍下一张，极速模式（极速抓拍＋极速调色）约 5.3 秒降到 4.4 秒，标准模式约 6.6 秒降到 6.1 秒；两次拍摄的条件不完全一样，仅供参考。
+- **对焦模式和对焦放大**：在 ↓ 拍摄设置里切换 AF-S／AF-A／AF-C／DMF／MF（按机身支持的显示）。MF 时转对焦环，或 DMF 半按时转对焦环，画面自动放大；纯手动镜头在拍摄设置里选「对焦放大」。
+- **「极速调色」画质更好**：平坦处的细点纹更轻。不适合这种算法的 LUT 会自动改用无损调色。
+- **应用设置不容易丢**：保存方式、照片规格等设置在存储卡上多存一份。有的相机重启后会变回旧设置，现在打开应用就自动恢复。更新后改过一次设置才会开始备份。
+- **LUT 导入不了会告诉你原因**：文件名相机打不开时，扫描页会列出来并教你怎么改，也可以用 [lutcamera.com/rename](https://lutcamera.com/rename/) 自动改名。
+- **存储出错时说得更准**：分清是相机机身内部空间不足、存储卡满了，还是卡被写保护；分不清时会直接说明，不再一律怪存储卡。
+- 默认画质的成片不变。可直接覆盖 v0.12.3 和 v0.12.4-beta.2，保留已有 LUT 和照片。
+
+对焦模式和对焦放大来自 latteye 的 PR #27。机主在 A7R II 上用过这一版的主要改动，没有发现问题；文件名提示和存储错误文字是之后加入的。最终包通过主机测试和 API 10 模拟器测试，没有装到真机上。
+
+## 历史发行记录
+
+较早的版本只保留说明，不再提供下载，请用最新的正式版或测试版。
+
 # v0.12.4-beta.2 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.2/SonyLutCamera-v0.12.4-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.2) · [安装教程](USER_GUIDE.md) · [English guide](USER_GUIDE_EN.md)
@@ -12,11 +32,9 @@
 
 提速、极速调色和极速抓拍来自 latteye 的 PR #26。同一份应用代码的测试包（test3，代码 158）在机主的 A7R II 上实拍 11 张，全部正常保存。最终包通过主机测试和 API 10 模拟器测试，没有装到真机上。
 
-## 历史发行记录
-
 # v0.12.4-beta.1 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.1/SonyLutCamera-v0.12.4-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [安装教程](USER_GUIDE.md) · [English guide](USER_GUIDE_EN.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.1) · [安装教程](USER_GUIDE.md) · [English guide](USER_GUIDE_EN.md)
 
 版本代码 156。最新正式版为 v0.12.3。沿用原应用包名和签名。
 
@@ -45,7 +63,7 @@
 
 # v0.12.3-beta.11 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.11/SonyLutCamera-v0.12.3-beta.11.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.11) · [安装教程](USER_GUIDE.md)
 
 版本代码 154。最新正式版为 v0.12.2。
 
@@ -55,7 +73,7 @@
 
 # v0.12.3-beta.10 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.10/SonyLutCamera-v0.12.3-beta.10.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.10) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.10) · [安装教程](USER_GUIDE.md)
 
 版本代码 153。最新正式版为 v0.12.2。
 
@@ -63,7 +81,7 @@
 
 # v0.12.3-beta.9 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.9/SonyLutCamera-v0.12.3-beta.9.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.9) · [安装教程](USER_GUIDE.md)
 
 版本代码 152。最新正式版为 v0.12.2。
 
@@ -83,7 +101,7 @@ A6000（固件 3.21，PF 2.4）实测在 beta.8 等待写卡期间仍发生缩�
 
 # v0.12.3-beta.7 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.7/SonyLutCamera-v0.12.3-beta.7.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.7) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.7) · [安装教程](USER_GUIDE.md)
 
 code150。最新正式版为 v0.12.2。
 
@@ -96,7 +114,7 @@ code150。最新正式版为 v0.12.2。
 
 # v0.12.3-beta.6 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.6/SonyLutCamera-v0.12.3-beta.6.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.6) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.6) · [安装教程](USER_GUIDE.md)
 
 code149。最新正式版为 v0.12.2。
 
@@ -109,7 +127,7 @@ code149。最新正式版为 v0.12.2。
 
 # v0.12.3-beta.5 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.5/SonyLutCamera-v0.12.3-beta.5.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.5) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.5) · [安装教程](USER_GUIDE.md)
 
 code148。最新正式版为 v0.12.2。
 
@@ -120,7 +138,7 @@ code148。最新正式版为 v0.12.2。
 
 # v0.12.3-beta.4 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.4/SonyLutCamera-v0.12.3-beta.4.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.4) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.4) · [安装教程](USER_GUIDE.md)
 
 code147。最新正式版为 v0.12.2。
 
@@ -132,7 +150,7 @@ code147。最新正式版为 v0.12.2。
 
 # v0.12.3-beta.3 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.3/SonyLutCamera-v0.12.3-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.3) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.3) · [安装教程](USER_GUIDE.md)
 
 code146，沿用 v0.12.2 的应用包名和签名，可直接覆盖安装。最新正式版为 v0.12.2。
 
@@ -149,7 +167,7 @@ API 10 ARMv7 模拟器加载 beta.2、beta.3 签名 APK 各自的生产库，使
 
 # v0.12.3-beta.2 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.2/SonyLutCamera-v0.12.3-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.2) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.2) · [安装教程](USER_GUIDE.md)
 
 code145，沿用 v0.12.2 的应用包名和签名，可直接覆盖安装。最新正式版为 v0.12.2。
 
@@ -164,7 +182,7 @@ code145，沿用 v0.12.2 的应用包名和签名，可直接覆盖安装。最�
 
 # v0.12.3-beta.1 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3-beta.1/SonyLutCamera-v0.12.3-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.1) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3-beta.1) · [安装教程](USER_GUIDE.md)
 
 code144，基于 v0.12.2，沿用原应用包名和签名，可覆盖安装。最新正式版为 v0.12.2。
 
@@ -177,7 +195,7 @@ code144，基于 v0.12.2，沿用原应用包名和签名，可覆盖安装。�
 
 # v0.12.2 正式版
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.2/SonyLutCamera-v0.12.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.2) · [安装教程](USER_GUIDE.md)
 
 code143，基于 v0.12.1-beta.3。沿用原应用包名和签名，可覆盖 v0.12.0 和 v0.12.1 各测试版。
 
@@ -194,7 +212,7 @@ A6300（ILCE-6300）已覆盖安装并确认版本号。本次真机验收到安
 
 # v0.12.1-beta.3 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.3/SonyLutCamera-v0.12.1-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.3) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.3) · [安装教程](USER_GUIDE.md)
 
 code139，预发行测试包。正式版仍为 v0.12.0，使用相同的应用包名和签名。
 
@@ -207,7 +225,7 @@ Issue #9 已在本版修复代码路径，等待 NEX 机主回传真机验证。
 
 # v0.12.1-beta.2 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.2/SonyLutCamera-v0.12.1-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.2) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.2) · [安装教程](USER_GUIDE.md)
 
 code138，公开预发行测试包。在 [v0.12.1-beta.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.1) 上加入电动变焦机身支持和相册放大（来自 cheicro 的 PR #16，按全部 27 款支持机型分层），并修复格式化存储卡或换卡后报错。签名和包名与 0.12.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.12.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -247,7 +265,7 @@ code138，公开预发行测试包。在 [v0.12.1-beta.1](https://github.com/Eng
 
 # v0.12.1-beta.1 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.1-beta.1/SonyLutCamera-v0.12.1-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.1) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.1-beta.1) · [安装教程](USER_GUIDE.md)
 
 code137，公开预发行测试包，在 v0.12.0 上加入一批新功能：全新的 LUT 库首页、分组与收藏、白平衡偏移、直方图、测光与 ISO AUTO 设置、更快的按键响应和 LUT 导入、界面动效，安装包也小了约 0.85 MB。签名和包名与 0.12.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.12.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -293,7 +311,7 @@ code137，公开预发行测试包，在 v0.12.0 上加入一批新功能：全�
 
 # v0.12.0
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.0/SonyLutCamera-v0.12.0.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.0) · [安装教程](USER_GUIDE.md)
 
 code136，正式版，包含 v0.11.2-beta.1 至 beta.3 的全部修复，另加删除键一键退出。签名和包名与 0.11.1 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。
 
@@ -327,7 +345,7 @@ code136，正式版，包含 v0.11.2-beta.1 至 beta.3 的全部修复，另加�
 
 # v0.11.2-beta.3 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.2-beta.3/SonyLutCamera-v0.11.2-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.3) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.3) · [安装教程](USER_GUIDE.md)
 
 code135，公开预发行测试包。beta.2 加一处修复：拍摄失败后相机卡死、只能拔电池。签名和包名与 0.11.1 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.11.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -374,7 +392,7 @@ code135，公开预发行测试包。beta.2 加一处修复：拍摄失败后相
 
 # v0.11.2-beta.2 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.2-beta.2/SonyLutCamera-v0.11.2-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.2) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.2) · [安装教程](USER_GUIDE.md)
 
 code134，公开预发行测试包。beta.1 改一处：认不出照片时的等待从 10 秒缩短到 4 秒。签名和包名与 0.11.1 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.11.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -417,7 +435,7 @@ beta.1 里，应用认不出一张照片时要等 10 秒才交给相机。「＋
 
 # v0.11.2-beta.1 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.2-beta.1/SonyLutCamera-v0.11.2-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.1) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.2-beta.1) · [安装教程](USER_GUIDE.md)
 
 code133，公开预发行测试包，在 v0.11.1 基础上加两项修复和一项改进。签名和包名与 0.11.1 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.11.1](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -463,7 +481,7 @@ A7、A7R、A6000 等机型没有「保存完成」通知，应用靠推算新照
 
 # v0.11.1
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.1/SonyLutCamera-v0.11.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1) · [安装教程](USER_GUIDE.md)
 
 code132，正式版，代码与 v0.11.1-beta.5 相同。签名和包名与 0.11.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。
 
@@ -502,7 +520,7 @@ code132，正式版，代码与 v0.11.1-beta.5 相同。签名和包名与 0.11.
 
 # v0.11.1-beta.5 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.1-beta.5/SonyLutCamera-v0.11.1-beta.5.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.5) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.5) · [安装教程](USER_GUIDE.md)
 
 code131，公开预发行测试包。beta.4 加一项修复：全画幅机身的 APS-C 画幅。签名和包名与 0.11.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.11.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -536,7 +554,7 @@ A7、A7 II、A7R 等全画幅机身，在菜单里打开 APS-C 画幅，或装�
 
 # v0.11.1-beta.4 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.1-beta.4/SonyLutCamera-v0.11.1-beta.4.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.4) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.4) · [安装教程](USER_GUIDE.md)
 
 code130，公开预发行测试包。beta.3 加三项修复，都来自用户反馈。签名和包名与 0.11.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.11.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -581,7 +599,7 @@ A7R 关机再开机后会回到关机前的拍摄页，拍摄页正常退回 LUT
 
 # v0.11.1-beta.3 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.1-beta.3/SonyLutCamera-v0.11.1-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.3) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.3) · [安装教程](USER_GUIDE.md)
 
 code129，公开预发行测试包。beta.2 加一项修复。签名和包名与 0.11.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.11.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -616,7 +634,7 @@ RX1R II 用户反馈：拍摄页按 MENU 要过约 8 秒才有反应。日志里
 
 # v0.11.1-beta.2 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.1-beta.2/SonyLutCamera-v0.11.1-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.2) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.2) · [安装教程](USER_GUIDE.md)
 
 code128，公开预发行测试包。签名和包名与 0.11.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.11.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -660,7 +678,7 @@ code128，公开预发行测试包。签名和包名与 0.11.0 相同，可以�
 
 # v0.11.1-beta.1 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.1-beta.1/SonyLutCamera-v0.11.1-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.1) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.1-beta.1) · [安装教程](USER_GUIDE.md)
 
 code127，公开预发行测试包。签名和包名与 0.11.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.11.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -696,7 +714,7 @@ code127，公开预发行测试包。签名和包名与 0.11.0 相同，可以�
 
 # v0.11.0
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.11.0/SonyLutCamera-v0.11.0.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.0) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.11.0) · [安装教程](USER_GUIDE.md)
 
 code126，正式版。签名和包名与 0.10.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。
 
@@ -729,7 +747,7 @@ code126，正式版。签名和包名与 0.10.0 相同，可以直接覆盖安�
 
 # v0.10.1-beta.4 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.10.1-beta.4/SonyLutCamera-v0.10.1-beta.4.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.1-beta.4) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.1-beta.4) · [安装教程](USER_GUIDE.md)
 
 code125，公开预发行测试包。签名和包名与 0.10.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.10.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -765,7 +783,7 @@ beta.3 的快门修复、beta.2 的待机修复和 beta.1 的成片提速保留�
 
 # v0.10.1-beta.3 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.10.1-beta.3/SonyLutCamera-v0.10.1-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.1-beta.3) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.1-beta.3) · [安装教程](USER_GUIDE.md)
 
 code124，公开预发行测试包。签名和包名与 0.10.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.10.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -795,7 +813,7 @@ beta.2 的所有修复（待机后设置被还原、待机唤醒后进不了拍�
 
 # v0.10.1-beta.2 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.10.1-beta.2/SonyLutCamera-v0.10.1-beta.2.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.1-beta.2) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.1-beta.2) · [安装教程](USER_GUIDE.md)
 
 code123，公开预发行测试包。签名和包名与 0.10.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。想退回时重新安装 [v0.10.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -843,7 +861,7 @@ beta.1 的成片提速（保存后核对文件头尾、LUT 与原片同时进行
 
 # v0.10.1-beta.1 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.10.1-beta.1/SonyLutCamera-v0.10.1-beta.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.1-beta.1) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.1-beta.1) · [安装教程](USER_GUIDE.md)
 
 code122，公开预发行测试包。签名和包名与 0.10.0 相同，可以直接覆盖安装，导入的 LUT 和照片都保留；想退回时重新安装 [v0.10.0](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.0)；如果相机不让旧版本覆盖新版本，先在相机的「应用程序管理」里删除本版再装，SD 卡上的 LUT 和照片不受影响。
 
@@ -880,7 +898,7 @@ A6300 以外的机型，从按快门到成片存完此前要 10 多秒。用户�
 
 # v0.10.0
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.10.0/SonyLutCamera-v0.10.0.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.0) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.10.0) · [安装教程](USER_GUIDE.md)
 
 code121。签名和包名与 0.9.1 相同，可以直接覆盖安装，导入的 LUT 和照片都保留。从 0.9.0-beta.9 及更早版本升级，仍需先删除旧版，见[升级步骤](USER_GUIDE.md#覆盖更新)。
 
@@ -910,7 +928,7 @@ code121。签名和包名与 0.9.1 相同，可以直接覆盖安装，导入的
 
 # v0.9.1
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.9.1/SonyLutCamera-v0.9.1.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.1) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.1) · [安装教程](USER_GUIDE.md)
 
 code120。签名不变，但**应用包名改为 `io.github.englandlobster.lutcamera`，不能覆盖旧版**：请先在相机的「应用程序管理」→「管理和移除」中删除旧版 LUT Camera，再安装本版。导入的 LUT、照片和 SD 卡上的记录都会保留。[升级步骤](USER_GUIDE.md#覆盖更新)
 
@@ -938,13 +956,13 @@ code120。签名不变，但**应用包名改为 `io.github.englandlobster.lutca
 
 # v0.9.0-beta.9 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.9.0-beta.9/SonyLutCamera-v0.9.0-beta.9.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.9) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.9) · [安装教程](USER_GUIDE.md)
 
 code119，公开预发行测试包。沿用原签名，可覆盖安装，保留 LUT 和照片。
 
 ## 修复
 
-- **A6000 在机内删除最新照片后，回到应用拍第一张仍停在“正在核验照片保存”**（[PR #7](https://github.com/EnglandLobster/sony-lut-camera/pull/7)）：照片其实已经写到卡上。luwei15 在 ILCE-6000 / 3.21 上定位到，回放里删掉最新的一批照片后，索引最新一条仍指向已删除的编号（例如 724），卡上只到 712，相机写出的是 723。beta.8 只推算 724 和 712 的后一号，等不到这张。本版在索引最新一条找不到文件时，把它的前一号也加入候选。“保存前不存在、只能恰好出现一个、JPEG 完整且尺寸正确”的规则不变。
+- **A6000 在机内删除最新照片后，回到应用拍第一张仍停在“正在核验照片保存”**（PR #7）：照片其实已经写到卡上。luwei15 在 ILCE-6000 / 3.21 上定位到，回放里删掉最新的一批照片后，索引最新一条仍指向已删除的编号（例如 724），卡上只到 712，相机写出的是 723。beta.8 只推算 724 和 712 的后一号，等不到这张。本版在索引最新一条找不到文件时，把它的前一号也加入候选。“保存前不存在、只能恰好出现一个、JPEG 完整且尺寸正确”的规则不变。
 - A6300 / 2.01 的回调确认路径与 rc.9 相同。
 
 修复由 luwei15 用 A6000 真机定位并提交，合并时补充了诊断格式、成对保存与前一号已存在的测试。
@@ -962,14 +980,14 @@ code119，公开预发行测试包。沿用原签名，可覆盖安装，保留 
 
 # v0.9.0-beta.8 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.9.0-beta.8/SonyLutCamera-v0.9.0-beta.8.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.8) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.8) · [安装教程](USER_GUIDE.md)
 
 code118，公开预发行测试包。沿用原签名，可覆盖安装，保留 LUT 和照片。
 
 ## 修复
 
-- **A6000 等旧协议机型仍停在“正在核验照片保存”**（[PR #6](https://github.com/EnglandLobster/sony-lut-camera/pull/6)）：rc.10 只从保存前索引最新一条往后推算。luwei15 在 ILCE-6000 / 3.21 上定位到，这条记录可能指向卡上不存在的文件：索引是 693，卡上只到 691，相机写出 692，推算永远等不到。本版同时按基准和所在文件夹实际最大编号推算，覆盖索引指向不存在的文件、相机按连续计数器编号、索引落后于卡上文件等情况。“保存前不存在、只能恰好出现一个、JPEG 完整且尺寸正确”的规则不变。
-- **拍摄后第一次导出诊断日志失败**（[#3](https://github.com/EnglandLobster/sony-lut-camera/issues/3)、[PR #5](https://github.com/EnglandLobster/sony-lut-camera/pull/5)）：拍摄进程还占着当前日志文件，导出报“无法导出到 SD 卡”。本版对被占用的日志整次导出最多等待 2 秒，仍被占用则跳过该文件、照常导出其余日志，并在 `SUMMARY.TXT` 最后一行 `skipped_busy=` 写明跳过了哪些文件。权限等其他错误仍按失败处理，保留上一份报告。
+- **A6000 等旧协议机型仍停在“正在核验照片保存”**（PR #6）：rc.10 只从保存前索引最新一条往后推算。luwei15 在 ILCE-6000 / 3.21 上定位到，这条记录可能指向卡上不存在的文件：索引是 693，卡上只到 691，相机写出 692，推算永远等不到。本版同时按基准和所在文件夹实际最大编号推算，覆盖索引指向不存在的文件、相机按连续计数器编号、索引落后于卡上文件等情况。“保存前不存在、只能恰好出现一个、JPEG 完整且尺寸正确”的规则不变。
+- **拍摄后第一次导出诊断日志失败**（#3、PR #5）：拍摄进程还占着当前日志文件，导出报“无法导出到 SD 卡”。本版对被占用的日志整次导出最多等待 2 秒，仍被占用则跳过该文件、照常导出其余日志，并在 `SUMMARY.TXT` 最后一行 `skipped_busy=` 写明跳过了哪些文件。权限等其他错误仍按失败处理，保留上一份报告。
 - **文档**：相机 SD 上的 LUT 文件名按 DOS 8.3 命名、扩展名用 `.CUB`，例如 `FUJI3513.CUB`。
 - A6300 / 2.01 的回调确认路径与 rc.9 相同。
 
@@ -989,7 +1007,7 @@ code118，公开预发行测试包。沿用原签名，可覆盖安装，保留 
 
 # v0.9.0-beta.7-rc.10 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.9.0-beta.7-rc.10/SonyLutCamera-v0.9.0-beta.7-rc.10.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.7-rc.10) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.7-rc.10) · [安装教程](USER_GUIDE.md)
 
 code117，公开预发行测试包。沿用原签名，可覆盖安装，保留 LUT 和照片。
 
@@ -1012,7 +1030,7 @@ code117，公开预发行测试包。沿用原签名，可覆盖安装，保留 
 
 # v0.9.0-beta.7-rc.9 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.9.0-beta.7-rc.9/SonyLutCamera-v0.9.0-beta.7-rc.9.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.7-rc.9) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.7-rc.9) · [安装教程](USER_GUIDE.md)
 
 code116，公开预发行测试包。沿用原签名，可覆盖安装，保留 LUT 和照片。
 
@@ -1027,7 +1045,7 @@ A6300 / 固件 2.01 使用同实现的 `0.9.0-beta.7-rc.8-fast-save`（code116�
 
 # v0.9.0-beta.7-rc.8 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.9.0-beta.7-rc.8/SonyLutCamera-v0.9.0-beta.7-rc.8.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.7-rc.8) · [安装教程](USER_GUIDE.md)
+[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.7-rc.8) · [安装教程](USER_GUIDE.md)
 
 code115，公开预发行测试包。沿用原签名，可覆盖安装，保留 LUT 与照片。
 
@@ -1054,7 +1072,7 @@ code115，公开预发行测试包。沿用原签名，可覆盖安装，保留 
 
 # v0.9.0-beta.7-rc.7 测试包
 
-[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.9.0-beta.7-rc.7/SonyLutCamera-v0.9.0-beta.7-rc.7.apk) · [发行页与源码/校验文件](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.7-rc.7) · [安装教程](USER_GUIDE.md)
+[发行页与源码/校验文件](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.9.0-beta.7-rc.7) · [安装教程](USER_GUIDE.md)
 
 code113，公开预发行测试包。沿用原签名，直接覆盖安装，无需清空 LUT 库。建议出现“正在核验照片保存”长期等待的用户升级本版。
 

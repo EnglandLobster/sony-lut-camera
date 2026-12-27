@@ -16,7 +16,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 
 **[Website: lutcamera.com](https://lutcamera.com/en/)** · **[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide](docs/USER_GUIDE_EN.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-Beta [v0.12.4-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.2) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.2/SonyLutCamera-v0.12.4-beta.2.apk). LUT grading is faster and the next shot is ready sooner; new optional Fast grading and Quick capture (both Off by default); the input range written in LUTs exported from DaVinci Resolve is supported.
+Beta [v0.12.4-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.3) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.3/SonyLutCamera-v0.12.4-beta.3.apk). The next shot is ready sooner; new focus mode switching and focus magnifier; better quality in Fast grading; clear reasons when a LUT cannot be imported or storage is full.
 
 <img src="docs/images/lut-library-en.png" alt="The LUT library home screen of LUT Camera in English" width="640">
 
@@ -113,7 +113,7 @@ The app starts in Simplified Chinese. In the LUT library press **MENU**: the fir
 > [!IMPORTANT]
 > **The easy way: open [lutcamera.com/rename](https://lutcamera.com/en/rename/), add your `.cube` files and download them with names the camera can open.** It works on a phone, nothing is uploaded, the color data stays the same, and the original name still shows in the camera.
 > You can also rename by hand: up to 8 **uppercase** letters or digits, then `.CUB`, for example `CV-Fuji-3513-V1.cube` → `FUJI3513.CUB`.
-> Cards of 64 GB and up (exFAT) need this. Cards of 32 GB and below (FAT32) usually import without renaming. This comes from analyzing the camera firmware and is still waiting for a test of each case on a camera; see [the notes](docs/SD_FILE_NAMES.md) (Chinese).
+> Cards of 64 GB and up (exFAT) need this. Cards of 32 GB and below (FAT32) usually import without renaming. For the reasons, see [the notes](docs/SD_FILE_NAMES.md) (Chinese).
 
 1. Put the renamed files directly in the `LUTS/` folder at the root of the SD card (`LUT/` works too; keep the folder name uppercase), not in a subfolder.
 2. In the LUT library press MENU → App Settings → Import LUTs, scan, then import all or a single file. LUTs whose names the camera cannot open are listed there, with how to fix them.
@@ -139,6 +139,16 @@ If something goes wrong, choose **MENU → Export Diagnostics** in the app. The 
 The log contains no photos or LUT contents and is never uploaded automatically. See the [diagnostics notes](docs/DIAGNOSTICS.md) (Chinese).
 
 ## What's new
+
+**v0.12.4-beta.3** (pre-release)
+
+- **Ready for the next shot sooner**: live view returns once the photo is handed to the camera, without waiting for the camera's Auto Review to finish. Your camera menu setting is not changed. Measured on an A7R II from pressing the shutter to being ready again: about 5.3 s down to 4.4 s with Quick capture and Fast grading on, and about 6.6 s down to 6.1 s in the standard mode. The two sessions were not shot under exactly the same conditions, so take this as a guide.
+- **Focus mode and focus magnifier**: switch between AF-S / AF-A / AF-C / DMF / MF in ↓ Settings (the modes your camera supports). Turn the focus ring in MF, or during a half-press in DMF, and the view magnifies. With a fully manual lens, choose Focus Magnifier in the same list.
+- **Better quality in Fast grading**: the fine dot pattern in flat areas is fainter. LUTs that do not suit this method use lossless grading automatically.
+- **Settings are harder to lose**: Save Mode, Image Size & Quality and other app settings are also kept on the memory card. Some cameras go back to old settings after a restart; the app now restores yours when it opens. The copy starts after you change a setting once in this version.
+- **Know why a LUT does not import**: when the camera cannot open a file name, the scan page lists the file and shows how to rename it. [lutcamera.com/rename](https://lutcamera.com/en/rename/) can do it for you.
+- **Clearer storage messages**: the app tells you whether the camera body is full, the memory card is full or the card is write-protected, and says so when it cannot tell, instead of always blaming the card.
+- Photos at the default quality are unchanged. Installs over v0.12.3 and v0.12.4-beta.2, keeping your LUTs and photos.
 
 **v0.12.4-beta.2** (pre-release)
 
@@ -285,12 +295,12 @@ The log contains no photos or LUT contents and is never uploaded automatically. 
 
 **v0.9.0-beta.9** (pre-release)
 
-- Fixed older models such as the A6000 stopping at "Checking the saved photo" on the first shot after deleting the newest photo in the camera's playback ([#7](https://github.com/EnglandLobster/sony-lut-camera/pull/7)).
+- Fixed older models such as the A6000 stopping at "Checking the saved photo" on the first shot after deleting the newest photo in the camera's playback (#7).
 
 **v0.9.0-beta.8**
 
-- Fixed older models such as the A6000 stopping at "Checking the saved photo" when the photo index and the files on the card disagree ([#6](https://github.com/EnglandLobster/sony-lut-camera/pull/6)).
-- Fixed exporting diagnostics right after a shot always failing the first time ([#3](https://github.com/EnglandLobster/sony-lut-camera/issues/3)).
+- Fixed older models such as the A6000 stopping at "Checking the saved photo" when the photo index and the files on the card disagree (#6).
+- Fixed exporting diagnostics right after a shot always failing the first time (#3).
 - Documented that LUT file names must follow DOS 8.3.
 
 Older versions are in the [CHANGELOG](CHANGELOG.md) and the [release records](docs/RELEASE.md) (Chinese).
@@ -325,6 +335,6 @@ Interface text: the Chinese text in the code is the key, and `android/ui/I18n.ja
 
 The original code is released under [GPL-3.0](LICENSE); the preinstalled LUTs, font, photos and external configuration follow the [asset licenses](ASSET_LICENSES.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-Thanks to [OpenMemories](https://github.com/ma1co/OpenMemories-Framework), [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) and [libjpeg-turbo](https://libjpeg-turbo.org/). Thanks to latteye for fixing the API10 develop animation crash ([#2](https://github.com/EnglandLobster/sony-lut-camera/pull/2)), and to luwei15 for tracking down and fixing the save check and log export on a real A6000 ([#5](https://github.com/EnglandLobster/sony-lut-camera/pull/5), [#6](https://github.com/EnglandLobster/sony-lut-camera/pull/6)).
+Thanks to [OpenMemories](https://github.com/ma1co/OpenMemories-Framework), [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) and [libjpeg-turbo](https://libjpeg-turbo.org/). Thanks to latteye for fixing the API10 develop animation crash ([#2](https://github.com/EnglandLobster/sony-lut-camera/pull/2)), and to luwei15 for tracking down and fixing the save check and log export on a real A6000 (#5, #6).
 
 This is a third-party app and is not affiliated with Sony.

@@ -16,7 +16,7 @@
 
 **[官网 lutcamera.com](https://lutcamera.com/)** · **[⬇ 下载 v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.4-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.2) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.2/SonyLutCamera-v0.12.4-beta.2.apk)。套 LUT 更快，拍完更快能拍下一张；新增可选的「极速调色」和「极速抓拍」（默认关闭）；支持 DaVinci Resolve 导出的 LUT 里写明的输入范围。
+测试版 [v0.12.4-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.3) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.3/SonyLutCamera-v0.12.4-beta.3.apk)。拍完更快能拍下一张；新增对焦模式切换和对焦放大；「极速调色」画质更好；LUT 导入不了、存储空间不足时会说清原因。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -113,7 +113,7 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 > [!IMPORTANT]
 > **最省事的办法：打开 [lutcamera.com/rename](https://lutcamera.com/rename/)，把 `.cube` 放进去，下载改好名的文件。** 手机也能用，文件不上传，颜色数据不变，原来的名字照样显示在相机里。
 > 自己改名也行：最多 8 个**大写**字母或数字，结尾 `.CUB`，例如 `CV-Fuji-3513-V1.cube` → `FUJI3513.CUB`。
-> 64 GB 及以上的卡（exFAT）需要这样改；32 GB 及以下的卡（FAT32）一般不改也能导入。这是分析相机固件得出的，还在等真机逐项测试，见 [说明](docs/SD_FILE_NAMES.md)。
+> 64 GB 及以上的卡（exFAT）需要这样改；32 GB 及以下的卡（FAT32）一般不改也能导入。依据见 [说明](docs/SD_FILE_NAMES.md)。
 
 1. 把改好名的文件直接放进 SD 卡根目录的 `LUTS/` 文件夹（`LUT/` 也可以，文件夹名用大写），不要放在子文件夹里。
 2. 在 LUT 库按 MENU → 应用设置 → 导入 LUT，扫描后选择全部导入或单个导入。有名字相机打不开的 LUT，扫描页会列出来并告诉你怎么改。
@@ -139,6 +139,16 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.4-beta.3**（预发行测试版）
+
+- **拍完更快能拍下一张**：照片交给相机后就回到取景，不用再等相机的“自动检视”走完，相机菜单里的设置不变。A7R II 实测，从按快门到能拍下一张，极速模式（极速抓拍＋极速调色）约 5.3 秒降到 4.4 秒，标准模式约 6.6 秒降到 6.1 秒；两次拍摄的条件不完全一样，仅供参考。
+- **对焦模式和对焦放大**：在 ↓ 拍摄设置里切换 AF-S／AF-A／AF-C／DMF／MF（按机身支持的显示）。MF 时转对焦环，或 DMF 半按时转对焦环，画面自动放大；纯手动镜头在拍摄设置里选「对焦放大」。
+- **「极速调色」画质更好**：平坦处的细点纹更轻。不适合这种算法的 LUT 会自动改用无损调色。
+- **应用设置不容易丢**：保存方式、照片规格等设置在存储卡上多存一份。有的相机重启后会变回旧设置，现在打开应用就自动恢复。更新后改过一次设置才会开始备份。
+- **LUT 导入不了会告诉你原因**：文件名相机打不开时，扫描页会列出来并教你怎么改，也可以用 [lutcamera.com/rename](https://lutcamera.com/rename/) 自动改名。
+- **存储出错时说得更准**：分清是相机机身内部空间不足、存储卡满了，还是卡被写保护；分不清时会直接说明，不再一律怪存储卡。
+- 默认画质的成片不变。可直接覆盖 v0.12.3 和 v0.12.4-beta.2，保留已有 LUT 和照片。
 
 **v0.12.4-beta.2**（预发行测试版）
 
@@ -285,12 +295,12 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 
 **v0.9.0-beta.9**（预发行测试版）
 
-- 修复 A6000 等旧机型在相机回放里删掉最新照片后，回到应用拍第一张仍停在“正在核验照片保存”的问题（[#7](https://github.com/EnglandLobster/sony-lut-camera/pull/7)）。
+- 修复 A6000 等旧机型在相机回放里删掉最新照片后，回到应用拍第一张仍停在“正在核验照片保存”的问题（#7）。
 
 **v0.9.0-beta.8**
 
-- 修复 A6000 等旧机型在照片索引与卡上文件不一致时，仍停在“正在核验照片保存”的问题（[#6](https://github.com/EnglandLobster/sony-lut-camera/pull/6)）。
-- 修复拍完立刻导出诊断日志时，第一次总是失败的问题（[#3](https://github.com/EnglandLobster/sony-lut-camera/issues/3)）。
+- 修复 A6000 等旧机型在照片索引与卡上文件不一致时，仍停在“正在核验照片保存”的问题（#6）。
+- 修复拍完立刻导出诊断日志时，第一次总是失败的问题（#3）。
 - 补充 LUT 文件名必须符合 DOS 8.3 的说明。
 
 历史版本见 [CHANGELOG](CHANGELOG.md) 和[发行记录](docs/RELEASE.md)。
@@ -325,6 +335,6 @@ bash scripts/build_android.sh --release
 
 本项目原始代码以 [GPL-3.0](LICENSE) 发布；预装 LUT、字体、照片和外部配置分别遵循[资源许可说明](ASSET_LICENSES.md)与[第三方清单](THIRD_PARTY_NOTICES.md)。
 
-感谢 [OpenMemories](https://github.com/ma1co/OpenMemories-Framework)、[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 和 [libjpeg-turbo](https://libjpeg-turbo.org/)。感谢 latteye 修复 API10 显影动画崩溃（[#2](https://github.com/EnglandLobster/sony-lut-camera/pull/2)），以及 luwei15 用 A6000 真机定位并修复保存确认与日志导出问题（[#5](https://github.com/EnglandLobster/sony-lut-camera/pull/5)、[#6](https://github.com/EnglandLobster/sony-lut-camera/pull/6)）。
+感谢 [OpenMemories](https://github.com/ma1co/OpenMemories-Framework)、[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 和 [libjpeg-turbo](https://libjpeg-turbo.org/)。感谢 latteye 修复 API10 显影动画崩溃（[#2](https://github.com/EnglandLobster/sony-lut-camera/pull/2)），以及 luwei15 用 A6000 真机定位并修复保存确认与日志导出问题（#5、#6）。
 
 本项目是第三方应用，与 Sony 无关。

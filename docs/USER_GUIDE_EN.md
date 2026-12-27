@@ -2,12 +2,12 @@
 
 [简体中文](USER_GUIDE.md) | **English**
 
-**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3** and the beta **v0.12.4-beta.2**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
+**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3** and the beta **v0.12.4-beta.3**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
 
 > **[Download LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
 > The [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) also has the source archive, build info and SHA-256 checksums. Install the `.apk`; `Source code.zip` is source code, not an installer. To build it yourself, see [Build](BUILD.md).
 
-Beta [v0.12.4-beta.2](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.2) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.2/SonyLutCamera-v0.12.4-beta.2.apk). LUT grading is faster and the next shot is ready sooner; new optional Fast grading and Quick capture (both Off by default); the input range written in LUTs exported from DaVinci Resolve is supported.
+Beta [v0.12.4-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.3) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.3/SonyLutCamera-v0.12.4-beta.3.apk). The next shot is ready sooner; new focus mode switching and focus magnifier; better quality in Fast grading; clear reasons when a LUT cannot be imported or storage is full.
 
 **Overview: get the APK and the installer → set the camera to MTP → connect it to the computer → install the local APK → open LUT Camera on the camera.**
 
@@ -183,7 +183,7 @@ DISP changes the information display.
 
 When you **Import all** again, files imported before whose name, size and modification time have not changed show **Already in library** at once without being read again, so adding one new file to `LUTS/` stays fast. If a file's contents changed but its name, size and time happen to be the same, select that file on its own in the scan list and import it.
 
-When renaming is needed: on cards of 64 GB and up (exFAT) the camera cannot open long names, the `.cube` extension or lowercase names; the scan page lists such files and tells you how to fix them. Cards of 32 GB and below (FAT32) usually need no renaming, and the scan page shows a short form such as `CV-FUJ~1.CUB`. This comes from firmware analysis and has not been tested case by case on a camera, see [the notes on card file names](SD_FILE_NAMES.md) (Chinese). Renaming does not reduce or compress the LUT.
+When renaming is needed: on cards of 64 GB and up (exFAT) the camera cannot open long names, the `.cube` extension or lowercase names; the scan page lists such files and tells you how to fix them. Cards of 32 GB and below (FAT32) usually need no renaming, and the scan page shows a short form such as `CV-FUJ~1.CUB`. For the reasons, see [the notes on card file names](SD_FILE_NAMES.md) (Chinese). Renaming does not reduce or compress the LUT.
 
 ### The name shown in the library
 
@@ -229,7 +229,7 @@ The left column of the LUT library holds the groups: All, Recent, ★ Favorites,
 - Right or the center button returns to the LUT list; choose a LUT with Up / Down and press the center button to shoot.
 - In the LUT list, Right opens this LUT's options (right column): Favorite / Unfavorite, and delete for LUTs you imported. Up / Down choose, the center button runs it, Left or MENU goes back to the list.
 - MENU holds the app settings: Language / 语言, Import LUTs, Gallery, Save Mode, Image Size & Quality, Base Look, Fast grading, Quick capture, Animations, Export Diagnostics, How to Use, Exit App. PLAY also opens the gallery directly.
-- **Fast grading**: **Off** by default, using exact bit-identical per-pixel lossless grading. In MENU → **App Settings** → **Fast grading**, pressing the center button switches it **On** to use a smaller color table: the LUT is applied faster with a slight loss of color detail. Neutral grays keep a neutral color, but their brightness can be off by a few levels, and a fine dot pattern can be seen in flat areas when zoomed in. The choice is remembered and can be switched back to **Off** at any time.
+- **Fast grading**: **Off** by default, using exact bit-identical per-pixel lossless grading. In MENU → **App Settings** → **Fast grading**, pressing the center button switches it **On** to use a smaller color table: the LUT is applied faster with a slight loss of color detail. Neutral grays keep a neutral color, but their brightness can be off by a few levels, and a faint dot pattern may be seen in flat areas when zoomed in. LUTs that do not suit this method use lossless grading automatically. The choice is remembered and can be switched back to **Off** at any time.
 - **Quick capture**: **Off** by default (standard developing animation and post-shot review). Switching it **On** in MENU → **App Settings** → **Quick capture** (for single-JPEG or +RAW save modes) skips developing animation, review sampling, and full-screen review to stay on the live viewfinder with a top-right status dot: **red** = capturing/grading, **yellow** = saving/rearming, **green** = live view is back, ready for the next shot (with the camera's Auto Review on, a half press ends the review early). Press PLAY any time to inspect saved photos in the gallery; the choice is remembered and can be switched back to **Off** at any time.
 - **Animations**: moving the selection, opening LUT options and changing pages use a short slide and fade (about 0.15 s), as do the ISO, white balance and shooting settings lists, the white balance shift grid and the Original / LUT photo switch in review. Animations never slow the buttons: repeated presses and the center button to start shooting do not wait for them, and a half or full shutter press ends them at once. If they feel slow or you do not like them, MENU → **App Settings** → **Animations** → center button switches them **Off** and every screen changes instantly; the choice is remembered for live view and the gallery too. When the camera cannot keep up, live view turns animations off for that session without changing the setting.
 - On touch-screen bodies (A5100, NEX-5R / 5T): tap a group to switch, tap again to return to the list; tap a LUT once to select it and again to start shooting; tap the photo or info card on the right to open the LUT's options.
@@ -273,6 +273,16 @@ If an error appears, note the text on screen, the app version, camera model, fir
 When [reporting a problem](https://github.com/EnglandLobster/sony-lut-camera/issues), do not attach Wi-Fi passwords, LUTs you have no permission to share, or private photos; text and a redacted log are a good start.
 
 ## What's new
+
+**v0.12.4-beta.3** (pre-release)
+
+- **Ready for the next shot sooner**: live view returns once the photo is handed to the camera, without waiting for the camera's Auto Review to finish. Your camera menu setting is not changed. Measured on an A7R II from pressing the shutter to being ready again: about 5.3 s down to 4.4 s with Quick capture and Fast grading on, and about 6.6 s down to 6.1 s in the standard mode. The two sessions were not shot under exactly the same conditions, so take this as a guide.
+- **Focus mode and focus magnifier**: switch between AF-S / AF-A / AF-C / DMF / MF in ↓ Settings (the modes your camera supports). Turn the focus ring in MF, or during a half-press in DMF, and the view magnifies. With a fully manual lens, choose Focus Magnifier in the same list.
+- **Better quality in Fast grading**: the fine dot pattern in flat areas is fainter. LUTs that do not suit this method use lossless grading automatically.
+- **Settings are harder to lose**: Save Mode, Image Size & Quality and other app settings are also kept on the memory card. Some cameras go back to old settings after a restart; the app now restores yours when it opens. The copy starts after you change a setting once in this version.
+- **Know why a LUT does not import**: when the camera cannot open a file name, the scan page lists the file and shows how to rename it. [lutcamera.com/rename](https://lutcamera.com/en/rename/) can do it for you.
+- **Clearer storage messages**: the app tells you whether the camera body is full, the memory card is full or the card is write-protected, and says so when it cannot tell, instead of always blaming the card.
+- Photos at the default quality are unchanged. Installs over v0.12.3 and v0.12.4-beta.2, keeping your LUTs and photos.
 
 **v0.12.4-beta.2** (pre-release)
 
