@@ -53,6 +53,7 @@ public final class ReceiptDispatchReplay {
     void failure(String stage,Throwable e){throw new AssertionError(stage+": "+e);}
     Throwable cause(Throwable e){return e;}
     void showStoreRecovery(){}
+    void lateReceipt(String directory,String file){throw new AssertionError("no store was handed off");}
     void verifyStored(String directory,String file,long at){throw new AssertionError("unexpected fallback");}
     void pollStore(long token,long shot){
         try{CaptureStoreCompletion.Receipt r=storeCompletion.poll(token,41000);if(r!=null)receipt=r;}

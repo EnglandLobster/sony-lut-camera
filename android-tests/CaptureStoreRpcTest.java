@@ -65,9 +65,45 @@ public final class CaptureStoreRpcTest {
             owner.snapshot("rpc_active=true disk_confirmed=true");check(CaptureRecoveryFence.snapshot(base).contains("rpc_active=true"),"private snapshot readable without SD");
             owner.released();check(!other.blocked(),"confirmed cleanup permits fresh entry");owner.acquire();
             CaptureRecoveryFence reboot=new CaptureRecoveryFence(base,next,"after-reboot");check(!reboot.blocked(),"new kernel boot resets AV scope");reboot.acquire();owner.released();check(reboot.blocked(),"old owner cannot erase newer boot fence");reboot.released();
-            write(new File(base,"CAPTURE.PENDING"),new byte[]{1,2});refused=false;try{other.blocked();}catch(IOException e){refused=true;}check(refused,"damaged record fails closed");
+            write(new File(base,"CAPTURE.PENDING"),new byte[]{1,2});check(other.blocked()&&other.blocked(),"damaged record is held");check(!reboot.blocked(),"but not beyond the next boot");
+            ownerProcess(base,boot);
             System.out.println("PASS capture ownership fence: timeout, process death/reentry, owner-only cleanup, reboot, stale owner, corrupt record, private diagnostics");
         }finally{remove(base);}
+    }
+    private static void stat(File proc,String process,String name,String state,int start)throws IOException{
+        File dir=new File(proc,process);dir.mkdirs();StringBuilder line=new StringBuilder((process.equals("self")?"77":process)+" ("+name+") "+state);
+        for(int field=4;field<=21;field++)line.append(" 0");
+        write(new File(dir,"stat"),(line+" "+start+" 0 0\n").getBytes("UTF-8"));
+    }
+    /** Switching the camera off is often a suspend with the same boot id, so a
+     * record whose process has ended must not wait for a new one. */
+    private static void ownerProcess(File base,String boot)throws Exception{
+        File proc=new File(base,"proc"),dir=new File(base,"owner");check(dir.mkdirs(),"owner dir");
+        stat(proc,"self","library",  "S",50);stat(proc,"501","camera (cap) x","S",9000);
+        String name=CaptureRecoveryFence.owner(proc,"501");check(name.endsWith("-p501-9000")&&name.length()<=80,"owner names its process: "+name);
+        CaptureRecoveryFence owner=new CaptureRecoveryFence(dir,boot,name,proc);owner.acquire();owner.snapshot("stage=native_store");
+        final long grace=CaptureRecoveryFence.OWNER_GONE_MS;
+        CaptureRecoveryFence library=new CaptureRecoveryFence(dir,boot,"library",proc);
+        check(library.blocked(0)&&library.blocked(grace*100),"a running owner holds as long as it runs");
+        check(library.describe().contains("owner_process=running")&&library.describe().contains("stage=native_store"),library.describe());
+        remove(new File(proc,"501"));
+        long at=grace*200;check(library.blocked(at)&&library.blocked(at+grace-1),"the camera gets time to finish the photo it has");
+        check(library.cleared().length()==0,"nothing dropped yet");
+        library=new CaptureRecoveryFence(dir,boot,"library-2",proc); // a new look every 3 s
+        check(!library.blocked(at+grace)&&library.cleared().contains("stage=native_store"),"ended owner's record dropped with its last wait state");
+        check(!library.blocked(at+grace)&&CaptureRecoveryFence.snapshot(dir).contains("owner process ended"),"stays clear");
+        // Process id used again by something else.
+        stat(proc,"501","camera","S",9000);owner.acquire();stat(proc,"501","other","S",9100);
+        check(library.blocked(at*2)&&!library.blocked(at*2+grace),"a reused process id is not the owner");
+        // A record of an earlier version names no process: as before.
+        new CaptureRecoveryFence(dir,boot,"11111111-2222-3333-4444-555555555555",proc).acquire();
+        check(library.blocked(at*3)&&library.blocked(at*9),"record without a process waits for its owner or a new boot");
+        new File(dir,"CAPTURE.PENDING").delete();
+        // Unreadable process states prove nothing.
+        stat(proc,"501","camera","S",9000);owner.acquire();remove(proc);
+        check(library.blocked(at*10)&&library.blocked(at*20),"no /proc, no conclusion");
+        check(CaptureRecoveryFence.local(dir)!=null,"real /proc readable");
+        System.out.println("PASS fence of an ended capture process is dropped after "+grace+" ms, in the same boot");
     }
     private static void remove(File file){File[] children=file.listFiles();if(children!=null)for(File child:children)remove(child);file.delete();}
 }

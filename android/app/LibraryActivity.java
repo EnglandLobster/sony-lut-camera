@@ -649,8 +649,25 @@ public final class LibraryActivity extends Activity {
         photos=catalog.list();}},new Runnable(){public void run(){render();}});}
     private void openGallery(String pairId){openGallery(pairId,0);}
     private boolean showingCaptureRecovery;
+    /** The last session's process ended without closing the camera. */
+    private boolean recoveryOwnerEnded;
+    private String recoveryLogged="";
     private boolean captureRecoveryBlocked(){
-        try{return CaptureRecoveryFence.local(getFilesDir()).blocked();}
+        try{
+            CaptureRecoveryFence fence=CaptureRecoveryFence.local(getFilesDir());
+            boolean blocked=fence.blocked();
+            if(fence.cleared().length()>0){
+                recoveryOwnerEnded=true;
+                String last=fence.cleared().replace('\n',' ');
+                SupportDiagnostics.event("capture_fence_cleared","owner_process=ended last={"+(last.length()>600?last.substring(0,600):last)+"}");
+            }else if(blocked){
+                // One line per change, not one per 3 s look.
+                String state=fence.describe();int at=state.indexOf(" last=");
+                String key=at<0?state:state.substring(0,at);
+                if(!key.equals(recoveryLogged)){recoveryLogged=key;SupportDiagnostics.event("capture_fence_held",state);}
+            }else recoveryLogged="";
+            return blocked;
+        }
         catch(Exception error){android.util.Log.w("LutLibrary","capture_recovery_record_unavailable",error);return true;}
     }
     private boolean requireReleasedCapture(){
@@ -887,7 +904,8 @@ public final class LibraryActivity extends Activity {
     private final Runnable recoveryRefresh=new Runnable(){public void run(){
         if(destroyed)return;
         if(captureRecoveryBlocked()){ui.postDelayed(this,3000);return;}
-        if(showingCaptureRecovery){showingCaptureRecovery=false;showNotice(I18n.t("保存会话已结束"),I18n.t("已完成核验和清理，可重新进入拍摄。"));}
+        if(showingCaptureRecovery){showingCaptureRecovery=false;showNotice(I18n.t("保存会话已结束"),
+            recoveryOwnerEnded?I18n.t("可重新进入拍摄。上次拍摄中途结束，最后一张请在回放中确认。"):I18n.t("已完成核验和清理，可重新进入拍摄。"));recoveryOwnerEnded=false;}
         SonyAppPolicy.register(LibraryActivity.this);
         if(page!=null&&!displayStarted)try{page.startDisplayTracking();displayStarted=true;}catch(Exception error){android.util.Log.w("LutLibrary","display_resume_after_recovery",error);}
     }};

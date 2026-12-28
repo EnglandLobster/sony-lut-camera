@@ -5,9 +5,9 @@ import java.io.IOException;
 
 /** One store transaction, completed once by a named receipt, a new indexed JPEG,
  * or (legacy bodies only) the exact predicted DCF JPEG that was absent before the store.
- * A deadline changes the UI, never transfers an unconfirmed buffer's ownership.
- * Legacy bodies may instead hand a returned store off to the camera unconfirmed
- * ({@link #handOff}); the caller decides when its source buffer is no longer ours. */
+ * A store call that has not returned keeps its buffer however long it takes.
+ * One that has returned is handed off to the camera unconfirmed when nothing
+ * identifies its file in time ({@link #handOff}), on every body. */
 final class CaptureStoreCompletion {
     interface Registration {
         void begin()throws Exception;
@@ -32,6 +32,15 @@ final class CaptureStoreCompletion {
      * return was written under another name, and waiting longer does not find it.
      * A found file still being written keeps the 25 s limit. */
     static final long HANDOFF_MS=4000,HANDOFF_LIMIT_MS=25000;
+    /** The same for bodies with Sony's named receipt, which had no limit until
+     * v0.12.4-beta.3: a receipt that never came held the next store, the exit and
+     * the library (CaptureRecoveryFence) until the battery came out. The receipt
+     * can stay away: ILCE-5100 3.10 and ILCE-7RM2 build it from eleven or more
+     * stored values and send nothing when one is not valid
+     * (libScalarDaemon CameraEventStoreImageCompleteCb), and it says nothing
+     * about a failed write. In 133 field receipts the latest came 2.7 s after
+     * the call returned, so a slow card has more than three times that. */
+    static final long NAMED_HANDOFF_MS=10000;
     static final class ConfirmedInvalid extends IOException {
         final File file;
         final CaptureGeometry geometry;
@@ -52,13 +61,18 @@ final class CaptureStoreCompletion {
     private CaptureGeometry confirmedGeometry;
     private File confirmedFile;private boolean confirmedRecovered,confirmedPredicted,confirmedValid;
     private boolean recoveryAvailable,continuationAllowed,continuation;
-    /** Legacy only: first poll after storeImage returned, or -1. */
+    /** First poll after storeImage returned, or -1. */
     private long returnedAt=-1;
-    /** Legacy only: cleared for the session by the first hand-off. A handed-off
+    /** When storeImage returned, or -1: not returned, or not told. */
+    private long rpcReturnedAt=-1;
+    /** Cleared for the session by the first hand-off. A handed-off
      * photo's index record can appear during a later store's wait and would be
      * taken for that store's file; prediction excludes it (it existed before). */
     private boolean indexRecovery=true;
     private int handOffs;
+    /** Named receipts only. Stores handed off whose receipt has not come yet, and
+     * whether one was taken for them during the current store's wait. */
+    private int receiptsOwed;private boolean owedReceiptTaken;
     private volatile String stage="idle";
     private volatile String lastError="";
     private volatile long indexNanos,fileNanos;
@@ -66,7 +80,7 @@ final class CaptureStoreCompletion {
     String stage(){return stage;}
     String diagnostics(){return "confirmation_stage="+stage+" index_polls="+indexQueries+" index_poll_ms="+(indexNanos/1000000)
         +" file_checks="+fileChecks+" file_ms="+(fileNanos/1000000)+" complete_by="+files.completeBy()+" prediction="+files.prediction()+" last_error="+lastError
-        +(namedProtocol?"":" hand_offs="+handOffs+" index_recovery="+indexRecovery);}
+        +(namedProtocol&&handOffs==0?"":" hand_offs="+handOffs+" index_recovery="+indexRecovery)+(receiptsOwed==0?"":" receipts_owed="+receiptsOwed);}
     void readFailed(Throwable error){
         StringBuilder causes=new StringBuilder();Throwable item=error;
         for(int n=0;item!=null&&n<5;n++){
@@ -89,7 +103,7 @@ final class CaptureStoreCompletion {
             if(finishDeclaredPair&&!continuationAllowed)throw new IllegalStateException("no confirmed original to finish");
             if(stopRequested&&!finishDeclaredPair)throw new IllegalStateException("capture stop requested; no new capture allowed");
             continuation=finishDeclaredPair;continuationAllowed=false;
-            token=++generation;pending=true;started=now;notified=false;rpcActive=false;rpcComplete=false;confirmed=false;confirmedFile=null;returnedAt=-1;
+            token=++generation;pending=true;started=now;notified=false;rpcActive=false;rpcComplete=false;confirmed=false;confirmedFile=null;returnedAt=-1;rpcReturnedAt=-1;owedReceiptTaken=false;
         }
         try{
             stage="index_snapshot";lastError="";indexNanos=0;fileNanos=0;indexQueries=0;fileChecks=0;files.resetCandidate();recoveryAvailable=true;
@@ -110,7 +124,8 @@ final class CaptureStoreCompletion {
         catch(Exception error){cancel();throw error;}
     }
     synchronized void rpcStarted(long token){if(!active(token))throw new IllegalStateException("inactive store");rpcActive=true;stage="native_store";}
-    synchronized void rpcReturned(long token){if(token==generation&&rpcActive){rpcActive=false;rpcComplete=true;}}
+    synchronized void rpcReturned(long token){rpcReturned(token,-1);}
+    synchronized void rpcReturned(long token,long now){if(token==generation&&rpcActive){rpcActive=false;rpcComplete=true;rpcReturnedAt=now;}}
     synchronized boolean rpcActive(){return rpcActive;}
     synchronized boolean confirmed(){return confirmed;}
     synchronized long token(){return generation;}
@@ -119,25 +134,43 @@ final class CaptureStoreCompletion {
     synchronized boolean active(long token){return pending&&token==generation;}
     synchronized boolean overdue(long token,long now){return active(token)&&now-started>=NOTICE_MS;}
     synchronized void cancel(){if(rpcActive)throw new IllegalStateException("native store still owns its arguments");pending=false;continuationAllowed=false;++generation;}
-    /** Legacy bodies only: once storeImage has returned, a store that nothing
-     * has identified within HANDOFF_MS is left to the camera, which writes it as
-     * it does any shot. A candidate file still being written (await_file, or a
-     * read refused while it is open) gets up to HANDOFF_LIMIT_MS. Returns true
-     * when this call ended the store.
+    /** Once storeImage has returned, a store that nothing has identified within
+     * HANDOFF_MS (NAMED_HANDOFF_MS while a named receipt is awaited) is left to the
+     * camera, which writes it as it does any shot. A file already found but still
+     * being written (await_file, or a read refused while it is open) gets up to
+     * HANDOFF_LIMIT_MS. Returns true when this call ended the store.
      * The original of a pair may be handed off too; its declared second record
      * may then begin, and the caller grades the retained buffer. That is at
      * least HANDOFF_MS after the call returned: the A6300 2.01 encoder no longer
      * reads the source once storeImage returns, and legacy bodies finish the file
      * 1.5-2.0 s after the return (NAS A7R 用户, ILCE-7R 3.20). */
     synchronized boolean handOff(long token,long now){
-        if(namedProtocol||!active(token)||rpcActive||!rpcComplete||confirmed||returnedAt<0)return false;
+        if(!returned(token)||returnedAt<0)return false;
         long age=now-returnedAt;
-        boolean writing=stage.equals("await_file")||stage.equals("file_error");
-        if(age<HANDOFF_MS||(writing&&age<HANDOFF_LIMIT_MS))return false;
+        boolean writing=notified||stage.equals("await_file")||stage.equals("file_error");
+        if(age<(namedProtocol?NAMED_HANDOFF_MS:HANDOFF_MS)||(writing&&age<HANDOFF_LIMIT_MS))return false;
+        endHandedOff();return true;
+    }
+    /** For the UI watchdog: the same NOTICE_MS after the return, whatever the
+     * confirmation thread is doing, since a read of a failing card may not return. */
+    synchronized boolean handOffOverdue(long token,long now){
+        if(!returned(token)||rpcReturnedAt<0||now-rpcReturnedAt<NOTICE_MS)return false;
+        endHandedOff();return true;
+    }
+    private boolean returned(long token){return active(token)&&!rpcActive&&rpcComplete&&!confirmed;}
+    private void endHandedOff(){
         pending=false;continuationAllowed=!continuation;++generation;handOffs++;indexRecovery=false;
+        // A receipt taken for an earlier hand-off during this wait may as well
+        // have been this store's; then none is outstanding.
+        if(namedProtocol&&!notified&&!owedReceiptTaken)receiptsOwed++;
         stage="handed_off";
         if(registration instanceof DcfBase)((DcfBase)registration).handedOff();
-        return true;
+    }
+    /** Named receipts come in store order. True when this one belongs to a store
+     * already handed off, so that it never confirms the store now waiting. */
+    synchronized boolean owedReceipt(){
+        if(receiptsOwed==0)return false;
+        receiptsOwed--;owedReceiptTaken=true;return true;
     }
     void notified(long token,String directory,String name)throws Exception{
         if(!active(token)||files.knownStore(directory,name))return;
@@ -161,9 +194,9 @@ final class CaptureStoreCompletion {
             stage="notified_file";begin=System.nanoTime();fileChecks++;
             try{ready=files.pollNotified(now);}finally{fileNanos+=System.nanoTime()-begin;}
         }else{
-            if(namedProtocol&&(age<RECOVERY_DELAY_MS||!recoveryAvailable)){stage="await_notification";return null;}
+            if(namedProtocol&&(age<RECOVERY_DELAY_MS||!recoveryAvailable||!indexRecovery)){stage="await_notification";return null;}
             PhotoIndex.Entry entry=null;
-            if(namedProtocol||indexRecovery){
+            if(indexRecovery){
                 stage="index_query";begin=System.nanoTime();indexQueries++;
                 try{entry=registration.saved();}finally{indexNanos+=System.nanoTime()-begin;}
             }

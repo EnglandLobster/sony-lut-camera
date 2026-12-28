@@ -297,16 +297,93 @@ public final class LegacyDcfPredictionTest {
             System.out.println("PASS legacy pair hand-off: the original's hand-off opens the declared graded record, the graded one closes the pair");
         }finally{s.close();}
     }
-    /** Bodies with Sony's named receipt never hand off. */
-    private static void namedNeverHandsOff(File root)throws Exception{
+    private static final long NAMED=CaptureStoreCompletion.NAMED_HANDOFF_MS;
+    /** ILCE-5100 and the other bodies with a named receipt: one that never comes
+     * held the session until a cold boot (v0.12.4-beta.3 and before). */
+    private static void namedReceiptLost(File root)throws Exception{
         final Session s=new Session(root,true);
         try{
             s.photo("100MSDCF","DSC00010.JPG");s.db.publish(10,100,10);
             long token=s.completion.begin(0);
-            s.store(token,100,writes(new Write(){public void run(){}}));
+            s.store(token,100,writes(new Write(){public void run()throws Exception{s.photo("100MSDCF","DSC00011.JPG");}}));
+            check(!s.completion.handOff(token,150),"no hand-off before the first poll after the return");
             check(s.completion.poll(token,200)==null,"no receipt yet");
-            check(!s.completion.handOff(token,200+LIMIT*10)&&s.completion.pending(),"named protocol keeps waiting for its receipt");
-            System.out.println("PASS named-receipt stores are never handed off");
+            check(!s.completion.handOff(token,200+HANDOFF),"a named receipt gets longer than a prediction");
+            check(!s.completion.handOff(token,200+NAMED-1)&&s.completion.pending(),"no hand-off before NAMED_HANDOFF_MS");
+            check(s.completion.handOff(token,200+NAMED)&&!s.completion.pending(),"handed off at NAMED_HANDOFF_MS");
+            check(s.completion.diagnostics().contains("hand_offs=1 index_recovery=false receipts_owed=1"),"named hand-off diagnostics: "+s.completion.diagnostics());
+            // Its receipt comes during the next store's wait: not that store's file.
+            long next=s.completion.begin(20000);
+            s.store(next,20100,writes(new Write(){public void run()throws Exception{s.photo("100MSDCF","DSC00012.JPG");}}));
+            check(s.completion.owedReceipt(),"the first receipt belongs to the handed-off store");
+            check(s.completion.poll(next,20400)==null&&s.completion.pending(),"the next store still waits for its own");
+            check(!s.completion.owedReceipt(),"the second receipt is the waiting store's");
+            s.completion.notified(next,"DCIM/100MSDCF/","DSC00012.JPG");
+            CaptureStoreCompletion.Receipt r=s.await(next,20600);
+            check(!r.recovered&&r.file.getName().equals("DSC00012.JPG"),"confirmed by its own receipt: "+r.file);
+            System.out.println("PASS a lost named receipt ends in a hand-off after NAMED_HANDOFF_MS; a late one never confirms another photo");
+        }finally{s.close();}
+    }
+    /** The receipt really was lost (failed write): the following photo's receipt is
+     * taken for it once, and the shot after that is back to normal. */
+    private static void namedReceiptNeverCame(File root)throws Exception{
+        final Session s=new Session(root,true);
+        try{
+            long at=0;
+            for(int shot=0;shot<2;shot++,at+=20000){
+                long token=s.completion.begin(at);s.store(token,at+100,writes(new Write(){public void run(){}}));
+                if(shot==1)check(s.completion.owedReceipt(),"taken for the lost one");
+                check(s.completion.poll(token,at+200)==null&&s.completion.handOff(token,at+200+NAMED),"handed off");
+            }
+            check(!s.completion.owedReceipt(),"no debt carried on");
+            long token=s.completion.begin(at);
+            s.store(token,at+100,writes(new Write(){public void run()throws Exception{s.photo("100MSDCF","DSC00013.JPG");}}));
+            check(!s.completion.owedReceipt(),"receipts match their stores again");
+            s.completion.notified(token,"DCIM/100MSDCF/","DSC00013.JPG");
+            check(s.await(token,at+200).file.getName().equals("DSC00013.JPG"),"confirmed normally");
+            System.out.println("PASS one lost named receipt costs at most one more hand-off");
+        }finally{s.close();}
+    }
+    /** A receipt whose file never becomes complete or readable (failing card). */
+    private static void namedFileIncomplete(File root)throws Exception{
+        final Session s=new Session(root,true);
+        try{
+            long token=s.completion.begin(0);
+            s.store(token,100,writes(new Write(){public void run()throws Exception{s.photo("100MSDCF","DSC00011.JPG",6000,4000,false);}}));
+            s.completion.notified(token,"DCIM/100MSDCF/","DSC00011.JPG");
+            long at=200;for(int n=0;n<12;n++,at+=1100)check(s.completion.poll(token,at)==null,"incomplete file not confirmed");
+            check(!s.completion.handOff(token,200+LIMIT-1),"a named file gets the writing limit");
+            check(s.completion.handOff(token,200+LIMIT),"and no longer");
+            check(!s.completion.owedReceipt(),"its receipt has come");
+            System.out.println("PASS a named photo that never becomes complete is handed off at HANDOFF_LIMIT_MS");
+        }finally{s.close();}
+    }
+    /** The watchdog's own limit works without the confirmation thread, but never
+     * while storeImage has not returned. */
+    private static void watchdogHandOff(File root,boolean named)throws Exception{
+        final Session s=new Session(root,named);
+        try{
+            s.photo("100MSDCF","DSC00010.JPG");s.db.publish(10,100,10);
+            long token=s.completion.begin(0);s.completion.rpcStarted(token);
+            check(!s.completion.handOffOverdue(token,10000000)&&!s.completion.handOff(token,10000000)&&s.completion.pending(),"a call that has not returned keeps its buffer");
+            s.completion.rpcReturned(token,40000);
+            check(!s.completion.handOffOverdue(token,40000+CaptureStoreCompletion.NOTICE_MS-1),"measured from the return");
+            check(s.completion.handOffOverdue(token,40000+CaptureStoreCompletion.NOTICE_MS)&&!s.completion.pending(),"no poll ever ran");
+            check(s.completion.poll(token,80000)==null,"a late poll changes nothing");
+            System.out.println("PASS watchdog hand-off named="+named);
+        }finally{s.close();}
+    }
+    private static void namedPair(File root)throws Exception{
+        final Session s=new Session(root,true);
+        try{
+            long original=s.completion.begin(0);s.store(original,100,writes(new Write(){public void run(){}}));
+            check(s.completion.poll(original,200)==null&&s.completion.handOff(original,200+NAMED),"original handed off");
+            long graded=s.completion.beginFinalStore(20000);
+            s.store(graded,20100,writes(new Write(){public void run()throws Exception{s.photo("100MSDCF","DSC00012.JPG");}}));
+            check(s.completion.owedReceipt(),"the original's late receipt");
+            s.completion.notified(graded,"DCIM/100MSDCF/","DSC00012.JPG");
+            check(s.await(graded,20200).file.getName().equals("DSC00012.JPG"),"graded confirmed by its own receipt");
+            System.out.println("PASS named pair: a lost original receipt still completes the declared second record");
         }finally{s.close();}
     }
     /** ILCE-7R 3.20 heads its index with the number it writes next. After a
@@ -449,7 +526,11 @@ public final class LegacyDcfPredictionTest {
             newFolderHead(new File(root,"new-date-folder"),"10261126","10361127");
             handOffUnidentified(new File(root,"hand-off"));
             handOffWhileWriting(new File(root,"hand-off-writing"));
-            namedNeverHandsOff(new File(root,"hand-off-named"));
+            namedReceiptLost(new File(root,"named-lost"));
+            namedReceiptNeverCame(new File(root,"named-never"));
+            namedFileIncomplete(new File(root,"named-incomplete"));
+            namedPair(new File(root,"named-pair"));
+            for(boolean named:new boolean[]{false,true})watchdogHandOff(new File(root,"watchdog-"+named),named);
             pairHandOff(new File(root,"hand-off-pair"));
             handOffThenHead(new File(root,"hand-off-head"));
             beforeExists(new File(root,"before-exists"));

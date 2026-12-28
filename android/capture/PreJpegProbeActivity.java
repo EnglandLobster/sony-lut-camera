@@ -201,7 +201,15 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private volatile String storeCallStage="idle";
     private final Runnable storeWatchdog=new Runnable(){public void run(){
         if(closed||storeCompletion==null||!storeCompletion.pending())return;
-        if(storeCompletion.overdue(storeCompletion.token(),SystemClock.elapsedRealtime())){
+        long token=storeCompletion.token();
+        if(storeCompletion.overdue(token,SystemClock.elapsedRealtime())){
+            // The confirmation thread normally ends the wait itself; it cannot
+            // while a read of the card does not return.
+            if(productUi()&&(queuedStores||paired())&&storeCompletion.handOffOverdue(token,SystemClock.elapsedRealtime())){
+                event("store_wait_ended","by=watchdog observer_last_ms="+storeObserverAt);
+                if(queuedStores)queuedHandedOff(token);else pairHandedOff(token,gate.shot());
+                return;
+            }
             recoverySnapshot("watchdog");showStoreRecovery();
         }
         ui.postDelayed(this,5000);
@@ -288,7 +296,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
      * product UI never sets it. "legacy": ignore Sony's named receipt, so a
      * receipt body confirms like a legacy one, and +原片 grades only after the
      * original is confirmed or handed off, as on legacy bodies. "unidentified": also no index
-     * entry and no prediction, so every queued store is handed off. */
+     * entry and no prediction, so every queued store is handed off.
+     * "no_receipt": the named protocol, but its receipts and index entries never
+     * arrive, so every store ends by the named hand-off. */
     private String storeTest;
     private boolean failAfterDevelop;
     /** Stores issued against this shot's declared records (RECORD_COUNT). */
@@ -305,6 +315,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     }
     /** The released shot whose store is unconfirmed or whose record is unwritten. */
     private volatile QueuedShot queued;
+    /** The last shot whose storeImage returned: the camera has the photo. */
+    private volatile long queuedHandedOver=-1;
     private final Object storeTurn=new Object();
     private boolean exitAfterWrites;
     /** Trash key (PR #12): leave the app, not just this screen. Same safe path
@@ -547,7 +559,17 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // A missing/invalid receipt is not permission to release a source that
         // the encoder may still hold. Keep read-only confirmation alive.
         if(storeCompletion!=null&&storeCompletion.pending()){
-            event("store_recovery_error",where+" "+cause(e));showStoreRecovery();return;
+            event("store_recovery_error",where+" "+cause(e));showStoreRecovery();
+            // Raised once the store has ended, if the shot is still where it
+            // stopped. Dropped until v0.12.4-beta.3, which left a shot "in
+            // progress" that never ended: no next shot and no way out by MENU.
+            final long shot=gate.shot();final PreJpegGate.State state=gate.state();
+            if(queuedStores&&!where.startsWith("store_")&&state!=PreJpegGate.State.READY)ui.post(new Runnable(){public void run(){
+                if(deferredFailure!=null&&deferredShot==shot)return;
+                deferredFailure=where;deferredError=e;deferredShot=shot;deferredState=state;
+                if(!storeCompletion.pending())storeSettled();
+            }});
+            return;
         }
         final CaptureStartupError friendly=CaptureStartupError.from(e);
         if(productUi())SupportDiagnostics.failure(where,e);
@@ -579,7 +601,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     private String[] shotOutcome(){
         if(failureRecordsStored>0)return failureRecordsGraded?new String[]{I18n.t("照片已存到卡上"),I18n.t("照片已存到卡上。")}
             :new String[]{I18n.t("这张已存为未调色的照片"),I18n.t("这张没能完成调色，已存为未调色的照片。")};
-        if(gradedFile!=null||gradedHandedOff)return new String[]{I18n.t("照片已存到卡上"),I18n.t("照片已存到卡上。")};
+        if(gradedFile!=null||gradedHandedOff||queuedHandedOver==gate.shot())return new String[]{I18n.t("照片已存到卡上"),I18n.t("照片已存到卡上。")};
         if(originalFile!=null||originalHandedOff)return new String[]{I18n.t("原片已保存"),I18n.t("原片已保存，成片没有保存。")};
         return new String[]{I18n.t("请返回 LUT 库重新进入拍摄"),I18n.t("这张照片可能没有保存，请在回放中确认。")};
     }
@@ -627,7 +649,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // Device test: fail every shot after develop, where an APS-C geometry
         // mismatch failed (NAS 298007, 俯瞰风景), to observe the exit that follows.
         failAfterDevelop="fail_after_develop".equals(storeTest);
-        if(!"legacy".equals(storeTest)&&!"unidentified".equals(storeTest))storeTest=null;
+        if(!"legacy".equals(storeTest)&&!"unidentified".equals(storeTest)&&!"no_receipt".equals(storeTest))storeTest=null;
         if(saveRaw&&(!lutSession()||saveOriginal)){
             status=new TextView(this);status.setText(I18n.t("RAW 只能和成片一起保存，不能同时保存原片 JPEG。"));setContentView(status);return;
         }
@@ -1246,6 +1268,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                         +" shot_of_file="+shot+" from_press_ms="+(at-pressed));
                     try{if(photoFiles.knownStore(directory,file)){event("duplicate_store_ignored","file="+file);return;}}
                     catch(IOException e){failure("store_path",e);return;}
+                    if(storeCompletion!=null&&storeCompletion.owedReceipt()){lateReceipt(directory,file);return;}
                     if(storeCompletion!=null){
                         try{storeCompletion.notified(token,directory,file);pollStore(token,shot);}
                         catch(Exception error){event("store_receipt_rejected",cause(error).toString());showStoreRecovery();}
@@ -1254,11 +1277,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
             public void failed(Throwable error){if(!closed&&cameraEx==owner&&!failureRecords)failure("store_notification",error);}
         });
-        final boolean namedReceipt=storeEvents.hasNamedReceipt()&&storeTest==null;
+        final boolean namedReceipt=storeEvents.hasNamedReceipt()&&(storeTest==null||"no_receipt".equals(storeTest));
         if(!initOnly&&develops()){
             storeIndex=new CaptureStoreIndex(this,sd);
             CaptureStoreCompletion.Registration registration=storeIndex;
-            if("unidentified".equals(storeTest))registration=new CaptureStoreCompletion.Registration(){
+            if("unidentified".equals(storeTest)||"no_receipt".equals(storeTest))registration=new CaptureStoreCompletion.Registration(){
                 public void begin()throws Exception{storeIndex.begin();}
                 public PhotoIndex.Entry saved(){return null;}
                 public void accepted(File file)throws Exception{storeIndex.accepted(file);}
@@ -1267,7 +1290,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             event("store_validation","jpeg_header_and_tail");
         }
         queuedStores=productUi()&&develops()&&lutSession()&&!paired()&&storeCompletion!=null;
-        event("store_queue","enabled="+queuedStores+(queuedStores&&!namedReceipt?" hand_off_ms="+CaptureStoreCompletion.HANDOFF_MS+" limit_ms="+CaptureStoreCompletion.HANDOFF_LIMIT_MS:""));
+        event("store_queue","enabled="+queuedStores+(storeCompletion!=null?" hand_off_ms="+(namedReceipt?CaptureStoreCompletion.NAMED_HANDOFF_MS:CaptureStoreCompletion.HANDOFF_MS)+" limit_ms="+CaptureStoreCompletion.HANDOFF_LIMIT_MS:""));
         event("store_protocol",(namedReceipt?"named_store_complete_with_index_recovery":"index_and_complete_file; overlap_original=false")+(storeTest==null?"":" store_test="+storeTest+" receipt_available="+storeEvents.hasNamedReceipt()));
     }
     private void storeToCamera(Class<?> type,Object image,boolean releaseSource,CaptureGeometry inputGeometry)throws Exception{
@@ -1304,7 +1327,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         finally{
             storeCallStage="store_returned";storeRpcActive=false;
             if(storeCompletion!=null){
-                storeCompletion.rpcReturned(token);
+                storeCompletion.rpcReturned(token,SystemClock.elapsedRealtime());
                 scheduleStorePoll(token,shot,200);
                 if(recoveryNoticeShown){recoveryNoticeShown=false;showStoreRecovery();}
             }
@@ -1688,6 +1711,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             // the second store. Never issue concurrent stores on this sequence.
             if(paired()&&overlapThisShot&&!stopAfterStore)applyRetainedLut("store_return_before_file_confirmation");
         }catch(Throwable e){
+            // The declared record cannot be stored over an unconfirmed one: let
+            // the previous photo end first (bounded, see handOff).
+            if(queuedStores&&!imageTransferred)try{awaitPreviousStore();}catch(Exception previous){event("failure_records_wait",cause(previous).toString());}
             Object recoveryImage=originalImage==null?image:originalImage;
             if(!imageTransferred&&completeDeclaredRecords(recoveryImage,"process")){
                 if(recoveryImage==originalImage)originalImage=null;
@@ -1720,7 +1746,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
     /** Work thread, after storeImage returned: show the result and allow the
      * next shot while Sony writes the card. */
     private void releaseQueued(final QueuedShot q,boolean filterOutput){
-        long at=SystemClock.elapsedRealtime();
+        long at=SystemClock.elapsedRealtime();queuedHandedOver=q.shot;
         event("store_accepted","call_ms="+(at-storeAt)+" queued=true token="+q.token+" from_press_ms="+(at-pressAt)+" written="+(q.file!=null)+" filter_output="+filterOutput);
         // Buffers are already released/transferred on this work thread; clear
         // workerActive before posting so UI can overlap rearm with first draw.
@@ -1770,31 +1796,62 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         ui.post(new Runnable(){public void run(){
             writingChanged();recordQueued(q,false);
             if(!active||destroyed){close();return;}
-            // The slow-save page of quick capture ends with the save it was about.
-            if(quickCaptureActive()&&gate.state()==PreJpegGate.State.READY)quickCaptureLive();
+            storeSettled();
             if(stopAfterStore||exitAfterWrites)finishAfterWrites();
             maybeOpenGallery();
         }});
     }
-    /** Confirmation thread, legacy bodies: nothing identified the queued
-     * store's file in time. The camera writes it as it writes any shot; the
-     * app keeps no history record for it and stops waiting. */
+    /** Confirmation thread (or the UI watchdog, when that thread does not come
+     * back): nothing identified the queued store's file in time. The camera
+     * writes it as it writes any shot; the app stops waiting. Only a named
+     * receipt that still comes gives it a history record. */
     private void queuedHandedOff(long token){
         final QueuedShot q=queued;
         String detail="token="+token+" "+storeCompletion.diagnostics();
-        if(q==null||q.file!=null){event("store_handed_off","unmatched "+detail);return;}
+        if(q==null||q.file!=null){
+            // storeImage itself failed: the shot already left the queue.
+            event("store_handed_off","unmatched "+detail);
+            ui.post(new Runnable(){public void run(){if(!active||destroyed)close();else storeSettled();}});return;
+        }
+        if(storeEvents!=null&&storeEvents.hasNamedReceipt()&&storeTest==null)synchronized(awaitingReceipt){awaitingReceipt.add(q);}
         synchronized(storeTurn){q.handedOff=true;storeTurn.notifyAll();}
         event("store_handed_off","shot_of_file="+q.shot+" current_shot="+gate.shot()+" "+detail);
         ui.post(new Runnable(){public void run(){
             writingChanged();recordQueued(q,false);
             if(!active||destroyed){close();return;}
-            // The slow-save page of quick capture ends with the save it was about.
-            if(quickCaptureActive()&&gate.state()==PreJpegGate.State.READY)quickCaptureLive();
+            storeSettled();
             if(stopAfterStore||exitAfterWrites)finishAfterWrites();
             maybeOpenGallery();
         }});
     }
-    /** Confirmation thread, legacy +原片: nothing identified this store's file
+    /** Handed-off shots whose named receipt may still come, oldest first. */
+    private final java.util.LinkedList<QueuedShot> awaitingReceipt=new java.util.LinkedList<QueuedShot>();
+    /** Confirmation thread, named receipts: the camera finished a photo this
+     * session had stopped waiting for. It gets its history record after all. */
+    private void lateReceipt(String directory,String name){
+        final QueuedShot q;synchronized(awaitingReceipt){q=awaitingReceipt.isEmpty()?null:awaitingReceipt.removeFirst();}
+        final File file;
+        try{file=photoFiles.named(directory,name);photoFiles.accepted(file);if(storeIndex!=null)storeIndex.accepted(file);}
+        catch(Exception error){event("late_receipt_rejected",cause(error).toString());return;}
+        event("late_receipt","file="+file+" shot_of_file="+(q==null?"none":String.valueOf(q.shot)));
+        if(q!=null)ui.post(new Runnable(){public void run(){
+            if(!closed&&q.lut!=null)writeReceipt(null,file,q.lut,q.base,Math.max(0,q.display),Math.max(0,q.ready));
+        }});
+    }
+    /** UI thread: the pending store ended, confirmed or handed off. The page about
+     * the slow save goes, and a failure that had to wait for the store is raised. */
+    private void storeSettled(){
+        boolean notice=recoveryNoticeShown;recoveryNoticeShown=false;
+        String where=deferredFailure;Throwable error=deferredError;deferredFailure=null;deferredError=null;
+        if(where!=null&&!closed&&gate.shot()==deferredShot&&gate.state()==deferredState){failure(where,error);return;}
+        if(gate.state()!=PreJpegGate.State.READY||stopAfterStore||exitAfterWrites||finishOnRelease!=null)return;
+        // The slow-save page of quick capture ends with the save it was about.
+        if(quickCaptureActive())quickCaptureLive();
+        else if(notice&&productHud!=null&&productHud.mode.equals("error")){if(reviewing)showViewfinder();else productLive();}
+    }
+    /** A failure while a store was still pending, with the shot and state it left. */
+    private String deferredFailure;private Throwable deferredError;private long deferredShot;private PreJpegGate.State deferredState;
+    /** Confirmation thread, +原片: nothing identified this store's file
      * in time. The pair goes on as if confirmed, without that file: a handed-off
      * original still gets its graded store, a handed-off graded file no record. */
     private void pairHandedOff(long token,final long shot){
@@ -2786,7 +2843,9 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(closed&&finishOnRelease!=null&&!destroyed&&(pendingReceipts==0||cleanupFailed)){
             Runnable completed=finishOnRelease;finishOnRelease=null;completed.run();
         }
-        if(productUi()&&destroyed&&closed&&!cleanupFailed&&pendingReceipts==0){
+        // After a failed release too: this process can do nothing more about it, and
+        // its end lets the library go on (CaptureRecoveryFence).
+        if(productUi()&&destroyed&&closed&&pendingReceipts==0){
             if(thread!=null)thread.quit();
             SupportDiagnostics.close();
             android.os.Process.killProcess(android.os.Process.myPid());
@@ -2884,7 +2943,11 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // Never unlock a still-live DirectShutter during cleanup.
         if(stopped)try{sequenceType.getMethod("setReleaseLock",boolean.class).invoke(sequence,false);unlocked=true;}
         catch(Exception error){event("shutter_handback_error","unlock "+cause(error));}
-        if(!unlocked)cleanupFailed=true;
+        // A stop Sony did not acknowledge within the limit keeps the release lock
+        // but is no reason to refuse the next session: the two releases below
+        // still run, and 18 of 18 field sessions that followed one in the same
+        // boot opened the camera again and 8 took a photo (ILCE-7, 7M2, 7SM2, NEX-6). From
+        // v0.12.3-beta.5 to v0.12.4-beta.3 it locked the library until a cold boot.
         event("shutter_handback","direct_shutter_was_running="+(shutterStopStarted>=0)+" stopped="+stopped
             +" release_unlocked="+unlocked+" wait_ms="+(shutterStopStarted<0?0:shutterStopEnded-shutterStopStarted)
             +" unlock_ms="+(SystemClock.elapsedRealtime()-unlockAt));

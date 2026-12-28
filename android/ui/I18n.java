@@ -370,6 +370,7 @@ final class I18n {
         "相机未能正常完成拍摄会话。\n\n请先设为 P 模式、关闭 HDR，再重新进入。\n若仍发生，请按 MENU → 导出诊断日志。","The camera did not finish the shooting session normally.\n\nSet P mode and turn HDR off, then enter again.\nIf it still happens, MENU → Export Diagnostics.",
         "保存会话已结束","Save session finished",
         "已完成核验和清理，可重新进入拍摄。","Checks and cleanup are done; you can shoot again.",
+        "可重新进入拍摄。上次拍摄中途结束，最后一张请在回放中确认。","You can shoot again. The last session ended early; check its last photo in playback.",
         "屏幕初始化失败","Screen setup failed",
         // CaptureBaseLook
         "跟随相机","Camera",

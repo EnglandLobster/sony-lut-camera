@@ -265,6 +265,8 @@ final class PhotoFiles {
     synchronized boolean knownStore(String directory,String name) throws IOException {
         return known.contains(storedFile(directory,name).getPath());
     }
+    /** The file a named receipt means. */
+    File named(String directory,String name)throws IOException{return storedFile(directory,name);}
     private File storedFile(String directory,String name) throws IOException {
         if(directory==null||name==null||!directory.matches("DCIM/[0-9]{3}[A-Z0-9_]{5}/?")
                 ||!name.matches("[A-Z0-9_]{1,8}(\\"+format.suffix+")?"))throw new IOException("invalid Sony store notification path for "+format);
