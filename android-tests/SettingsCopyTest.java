@@ -216,7 +216,7 @@ public final class SettingsCopyTest {
         File file=new File("android/app/LibraryActivity.java");if(!file.isFile())return; // on the emulator
         String s=new String(bytes(file),"UTF-8");
         int saves=0;for(int i=s.indexOf("settingChanged();");i>=0;i=s.indexOf("settingChanged();",i+1))saves++;
-        require(saves==6,"every app setting is copied after it was saved: "+saves);
+        require(saves==7,"every app setting is copied after it was saved: "+saves);
         int open=s.indexOf("openSettingsCopy();"),decide=s.indexOf("UiLanguage.decide(");
         require(open>decide&&open<s.indexOf("library=new LutLibrary("),"restored before the first page");
     }

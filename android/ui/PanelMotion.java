@@ -40,11 +40,17 @@ final class PanelMotion {
     /** Review switch 原片 | LUT 成片, in PhotoHud's 480-high layout. */
     static final float TOGGLE_X=24,TOGGLE_Y=78,TOGGLE_WIDTH=184,TOGGLE_HEIGHT=35;
 
-    static int windowStart(int selected,int count){return UiList.windowStart(selected,count,Math.min(Math.max(count,1),VISIBLE_ROWS),LEAD_ROWS);}
+    /** 字体大小：大 shows one taller row less. */
+    static int visibleRows(){return UiText.large()?VISIBLE_ROWS-1:VISIBLE_ROWS;}
+    static int windowStart(int selected,int count){return UiList.windowStart(selected,count,Math.min(Math.max(count,1),visibleRows()),LEAD_ROWS);}
 
     /** Card geometry in PhotoHud's 480-high layout; one instance is reused. */
     static final class Layout {
         static final float WIDTH=300,MARGIN=20,TOP=74,ROW_PITCH=38,ROW_HEIGHT=34,ROW_INSET=8,ROWS_TOP=44,HEAD=50,HINT=30,PAD=8,GRID_TOP=64,CELL=12;
+        /** The rows of this 字体大小; the constants above are 标准. */
+        static float rowPitch(){return UiText.pick(ROW_PITCH,46);}
+        static float rowHeight(){return UiText.pick(ROW_HEIGHT,42);}
+        private static float hint(boolean shown){return shown?UiText.pick(HINT,36):PAD;}
         /** The card. */
         float left,top,right,bottom;
         /** List: first row's top and the bottom of the rows' viewport. */
@@ -52,32 +58,33 @@ final class PanelMotion {
         /** Shift grid: cell size and the grid's box. */
         float cell,gridLeft,gridTop,gridRight,gridBottom;
         boolean grid;
+        private static float width(float pageWidth){return Math.min(UiText.pick(WIDTH,400),pageWidth-2*MARGIN);}
         private void card(float pageWidth,float height){
-            float width=Math.min(WIDTH,pageWidth-2*MARGIN);
-            left=pageWidth-width-MARGIN;top=TOP;right=left+width;bottom=top+height;
+            float width=width(pageWidth);
+            left=pageWidth-width-MARGIN;top=UiText.pick(TOP,64);right=left+width;bottom=top+height;
         }
         /** A list of count rows (up to VISIBLE_ROWS shown), with or without a hint line. */
         Layout list(float pageWidth,int count,boolean hint){
-            visible=Math.max(0,Math.min(count,VISIBLE_ROWS));grid=false;
-            card(pageWidth,HEAD+visible*ROW_PITCH+(hint?HINT:PAD));
-            rowsTop=top+ROWS_TOP;rowsBottom=rowsTop+visible*ROW_PITCH;
+            visible=Math.max(0,Math.min(count,visibleRows()));grid=false;
+            card(pageWidth,UiText.pick(HEAD,56)+visible*rowPitch()+hint(hint));
+            rowsTop=top+UiText.pick(ROWS_TOP,50);rowsBottom=rowsTop+visible*rowPitch();
             return this;
         }
         void kelvin(float pageWidth){
             list(pageWidth,0,false);
-            card(pageWidth,170);
+            card(pageWidth,UiText.pick(170,202));
         }
         /** The white balance shift grid of columns by rows cells. */
         Layout grid(float pageWidth,int columns,int rows,boolean hint){
-            float width=Math.min(WIDTH,pageWidth-2*MARGIN);
+            float width=width(pageWidth),head=UiText.pick(GRID_TOP,74);
             cell=Math.min(CELL,Math.min((width-80)/Math.max(1,columns),180f/Math.max(1,rows)));
             float gw=cell*Math.max(1,columns),gh=cell*Math.max(1,rows);
-            card(pageWidth,GRID_TOP+gh+30+26+(hint?HINT:PAD));
-            gridLeft=left+(width-gw)/2;gridTop=top+GRID_TOP;gridRight=gridLeft+gw;gridBottom=gridTop+gh;
+            card(pageWidth,head+gh+UiText.pick(30+26,64)+hint(hint));
+            gridLeft=left+(width-gw)/2;gridTop=top+head;gridRight=gridLeft+gw;gridBottom=gridTop+gh;
             visible=0;grid=true;rowsTop=rowsBottom=0;
             return this;
         }
-        float rowTop(int position){return rowsTop+position*ROW_PITCH;}
+        float rowTop(int position){return rowsTop+position*rowPitch();}
         float cellX(int column){return gridLeft+(column+.5f)*cell;}
         float cellY(int row){return gridTop+(row+.5f)*cell;}
         boolean same(Layout o){return left==o.left&&top==o.top&&right==o.right&&bottom==o.bottom&&rowsTop==o.rowsTop&&visible==o.visible
@@ -118,12 +125,12 @@ final class PanelMotion {
      * the highlighted row and windowFirst the first visible row. */
     void list(Layout l,String listKey,int selected,int windowFirst,int rows,long now){
         boolean entering=!open,fresh=entering||!listShown||listKey==null||!listKey.equals(key)||rows!=count||!l.same(shown);
-        target.set(l.left+Layout.ROW_INSET,l.rowTop(selected-windowFirst),l.right-l.left-2*Layout.ROW_INSET,Layout.ROW_HEIGHT,RADIUS,255);
+        target.set(l.left+Layout.ROW_INSET,l.rowTop(selected-windowFirst),l.right-l.left-2*Layout.ROW_INSET,Layout.rowHeight(),RADIUS,255);
         if(fresh||rows==0)focus.snap(target);else focus.to(target,now,ms(MOVE_MS),UiMotion.SPRING);
         if(fresh||!animating())scroll.snap(0);
         else if(windowFirst!=first){
             scroll.update(now);
-            float limit=3*Layout.ROW_PITCH,from=scroll.value()+(windowFirst-first)*Layout.ROW_PITCH;
+            float limit=3*Layout.rowPitch(),from=scroll.value()+(windowFirst-first)*Layout.rowPitch();
             scroll.snap(Math.max(-limit,Math.min(limit,from)));scroll.to(0,now,SCROLL_MS,UiMotion.EASE_OUT);
         }
         if(entering)enter(now);

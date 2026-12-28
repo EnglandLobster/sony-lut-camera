@@ -101,7 +101,11 @@ public final class LiveViewReturnTest {
         String cancel=part(s,"private void cancelShutter(","private void arm(");
         check(cancel.contains("liveView.canceled()")&&cancel.contains("checkLiveView(false)"),"a refused press keeps its own hint");
         check(!s.contains("AutoPictureReview")&&!s.contains("PictureReviewTime"),"the menu's picture review time is neither read nor changed");
-        check(part(s,"private void queuedConfirmed(","private void queuedHandedOff(").contains("quickCaptureLive()"),"a confirmed slow save takes its page down");
+        check(part(s,"private void queuedConfirmed(","private void queuedHandedOff(").contains("storeSettled()")&&part(s,"private void queuedHandedOff(","private void lateReceipt(").contains("storeSettled()")
+            &&part(s,"private void storeSettled(","private void pairHandedOff(").contains("quickCaptureLive()"),"a settled slow save takes its page down");
+        // A shutter stop acknowledged late must not lock the library until a cold boot.
+        check(!part(s,"private void handBackShutter(","private boolean release(").contains("cleanupFailed=true"),"a late stop acknowledgement is not a failed release");
+        check(part(s,"private void failure(","private String[] shotOutcome(").contains("deferredFailure=where"),"a failure during a pending save is raised afterwards");
     }
     private static String part(String s,String from,String to){
         int a=s.indexOf(from),b=s.indexOf(to,a);check(a>=0&&b>a,"source marker "+from);return s.substring(a,b);

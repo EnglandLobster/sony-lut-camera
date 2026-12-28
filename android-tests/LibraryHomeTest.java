@@ -35,7 +35,7 @@ public final class LibraryHomeTest {
         afterImportAndCapture();
         touch();
         actions();
-        settings();
+        settings();wrapsAround();largeText();
         emptyLibrary();
         layout();
         System.out.println("PASS_LIBRARY_HOME");
@@ -75,13 +75,13 @@ public final class LibraryHomeTest {
         home.open(categories(LIBRARY,list(MINEB.id),list(GRNEG.id)),GRNEG.id);
         require(home.groups().equals(list("全部","常用","收藏","胶片","仿机型","自定义")),"groups: "+home.groups());
         home.key(LEFT);
-        require(home.key(UP)==LibraryHome.NONE&&home.group().equals("全部"),"↑ at the top stays (no wrap)");
+        require(home.key(UP,true)==LibraryHome.NONE&&home.group().equals("全部"),"held ↑ at the top stays");
         require(home.key(DOWN)==LibraryHome.MOVED&&home.group().equals("常用")&&home.highlighted()==GRNEG,"常用 has the current LUT");
         require(home.key(DOWN)==LibraryHome.MOVED&&home.group().equals("收藏")&&home.highlighted()==MINEB&&home.index()==0,"收藏 without current → row 0");
         require(home.key(DOWN)==LibraryHome.MOVED&&home.group().equals("胶片")&&home.shown().size()==3&&home.index()==0,"胶片 → first");
         require(home.key(DOWN)==LibraryHome.MOVED&&home.group().equals("仿机型")&&home.highlighted()==GRNEG&&home.index()==0,"仿机型 prefers current");
         require(home.key(DOWN)==LibraryHome.MOVED&&home.group().equals("自定义")&&home.highlighted()==MINEA,"自定义");
-        require(home.key(DOWN)==LibraryHome.NONE&&home.group().equals("自定义"),"↓ at the bottom stays");
+        require(home.key(DOWN,true)==LibraryHome.NONE&&home.group().equals("自定义"),"held ↓ at the bottom stays");
         require(home.pane()==LibraryHome.Pane.CATEGORIES,"category moves keep sidebar focus");
         require(home.count("胶片")==3&&home.count("仿机型")==2&&home.count("全部")==8&&home.groupIndex()==5,"counts for the sidebar");
         // Back to the list: ↓ moves the LUT inside the chosen group.
@@ -94,9 +94,9 @@ public final class LibraryHomeTest {
     /** ↑↓ on the list move across pages of six; ends clamp. */
     private static void listMovement(){
         LibraryHome home=opened(C200.id);
-        require(home.key(UP)==LibraryHome.NONE&&home.index()==0,"↑ at first row stays");
+        require(home.key(UP,true)==LibraryHome.NONE&&home.index()==0,"held ↑ at first row stays");
         for(int i=1;i<8;i++)require(home.key(DOWN)==LibraryHome.MOVED&&home.index()==i,"↓ row "+i);
-        require(home.key(DOWN)==LibraryHome.NONE&&home.highlighted()==MINEC,"↓ at the last row stays");
+        require(home.key(DOWN,true)==LibraryHome.NONE&&home.highlighted()==MINEC,"held ↓ at the last row stays");
         // Six-row window: two rows of context above, full at the end.
         require(LibraryHome.listStart(0,8)==0&&LibraryHome.listStart(2,8)==0&&LibraryHome.listStart(3,8)==1&&LibraryHome.listStart(7,8)==2,"window over eight");
         require(LibraryHome.listStart(6,7)==1,"seven-LUT group opened on its last LUT shows six rows");
@@ -215,7 +215,7 @@ public final class LibraryHomeTest {
         // Imported LUT: 删除 appears as the second row.
         home.key(DOWN);home.key(DOWN);require(home.highlighted()==MINEA,"Mine A");
         home.key(RIGHT);require(home.actions().equals(Arrays.asList(LibraryHome.FAVORITE,LibraryHome.DELETE)),"imported: 收藏, 删除");
-        home.key(DOWN);home.key(DOWN);require(home.action()==1&&home.key(OK)==LibraryHome.DELETE,"● on 删除");
+        home.key(DOWN);home.key(DOWN,true);require(home.action()==1&&home.key(OK)==LibraryHome.DELETE,"● on 删除");
         // Favourite from the actions: stays on the LUT and in the actions; 收藏 count follows.
         home.update(categories(LIBRARY,list(GRNEG.id,MINEA.id),new ArrayList<String>()),GRNEG.id,MINEA.id);
         require(home.pane()==LibraryHome.Pane.ACTIONS&&home.highlighted()==MINEA&&home.favorite(MINEA.id)&&home.count("收藏")==2&&home.action()==1,"favourite keeps the actions open");
@@ -251,10 +251,46 @@ public final class LibraryHomeTest {
 
     /** MENU: app settings only, in the documented order. */
     private static void settings(){
-        require(Arrays.asList(LibraryHome.SETTINGS).equals(list("语言","导入 LUT","应用内相册","保存方式","照片规格","拍摄底色","极速调色","极速抓拍","界面动效","导出诊断日志","使用说明","退出应用")),"settings order");
+        require(Arrays.asList(LibraryHome.SETTINGS).equals(list("语言","字体大小","导入 LUT","应用内相册","保存方式","照片规格","拍摄底色","极速调色","极速抓拍","界面动效","导出诊断日志","使用说明","退出应用")),"settings order");
         for(String item:LibraryHome.SETTINGS)for(String perLut:new String[]{"收藏","取景","删除"})require(!item.contains(perLut),"no per-LUT item in MENU: "+item);
     }
 
+    /** ↑ on the first row goes to the last one and back, in every pane; a held
+     * key and the dials stop at the ends. */
+    private static void wrapsAround(){
+        LutCategories c=categories(LIBRARY,new ArrayList<String>(),new ArrayList<String>());
+        LibraryHome home=new LibraryHome(c);home.open(c,null);int last=home.shown().size()-1;
+        require(last>1&&home.index()==0,"list open on the first LUT");
+        require(home.key(UP)==LibraryHome.MOVED&&home.index()==last,"↑ on the first LUT → last");
+        require(home.key(DOWN)==LibraryHome.MOVED&&home.index()==0,"↓ on the last LUT → first");
+        require(home.key(UP,true)==LibraryHome.NONE&&home.index()==0,"held ↑ stops at the top");
+        require(home.dial(-1)==LibraryHome.NONE&&home.index()==0,"dial stops at the top");
+        home.key(UP);
+        require(home.key(DOWN,true)==LibraryHome.NONE&&home.dial(1)==LibraryHome.NONE&&home.index()==last,"held ↓ and dial stop at the end");
+        home.key(DOWN);home.key(LEFT);int groups=home.groups().size();
+        require(home.pane()==LibraryHome.Pane.CATEGORIES&&home.key(UP)==LibraryHome.MOVED&&home.groupIndex()==groups-1,"categories wrap too");
+        require(home.key(DOWN,true)==LibraryHome.NONE,"held key stops in the sidebar");
+        require(home.key(DOWN)==LibraryHome.MOVED&&home.groupIndex()==0,"and back to 全部");
+        // One action only (a built-in LUT): nowhere to go.
+        home.key(RIGHT);home.fixed(Arrays.asList(home.highlighted().id));home.key(RIGHT);
+        require(home.pane()==LibraryHome.Pane.ACTIONS&&home.key(UP)==LibraryHome.NONE&&home.key(DOWN)==LibraryHome.NONE,"a single action does not move");
+    }
+    /** 字体大小：大: fewer, taller rows that fill the same band; 标准 unchanged. */
+    private static void largeText(){
+        try{
+            for(int width:new int[]{640,720}){
+                UiText.use(UiText.STANDARD);LibraryHome.Layout s=new LibraryHome.Layout(width);
+                UiText.use(UiText.LARGE);LibraryHome.Layout l=new LibraryHome.Layout(width);
+                require(!s.large&&s.rowHeight==60&&s.listRows==6&&s.categoryRows==8&&l.large&&l.listRows==5&&l.categoryRows==6,"rows per page");
+                require(l.cardBottom==s.cardBottom&&l.rowTop(l.listRows-1)+l.rowHeight==l.cardBottom&&l.categoryTop(l.categoryRows-1)+l.categoryHeight==l.cardBottom,"both columns end at "+s.cardBottom);
+                require(l.previewRight==s.previewRight&&l.previewRight-l.previewX>=190&&l.compactBottom-LibraryHome.Layout.CONTENT_TOP>=130,"the photo keeps its place: "+(l.previewRight-l.previewX)+"x"+(l.compactBottom-48));
+                require(l.actionTop(1)+l.actionHeight==l.cardBottom&&l.cardTop+79<l.cardBottom,"actions and card fit");
+                require(l.listRowAt(l.listX+5,l.rowTop(4)+70)==4&&l.listRowAt(l.listX+5,l.cardBottom+2)==-1&&l.categoryRowAt(l.leftX+5,l.categoryTop(5)+3)==5&&l.actionRowAt(l.previewX+5,l.actionTop(1)+4)==1,"touch rows");
+                require(LibraryHome.listStart(9,10)==5&&LibraryHome.listStart(0,10)==0,"five-row window");
+            }
+        }finally{UiText.use(null);}
+        require(!UiText.large()&&LibraryHome.listStart(9,10)==4,"标准 again");
+    }
     private static void emptyLibrary(){
         LutCategories none=categories(new ArrayList<LutLibrary.Entry>(),new ArrayList<String>(),new ArrayList<String>());
         LibraryHome home=new LibraryHome(none);home.open(none,null);

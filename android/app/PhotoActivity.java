@@ -10,6 +10,7 @@ public final class PhotoActivity extends PreJpegProbeActivity {
     @Override public void onCreate(Bundle state){
         // The library's language at launch (it may have changed after this process started).
         String language=getIntent().getStringExtra(I18n.EXTRA);if(language!=null)I18n.use(language);
+        String size=getIntent().getStringExtra(UiText.EXTRA);if(size!=null)UiText.use(size);
         getIntent().putExtra("phase","lut").putExtra("init_only",false).putExtra("init_stage","configured")
             .putExtra("map_revision","reference01").putExtra("fresh_session",true).putExtra("normalize_zoom",true)
             .putExtra("continuous",true).putExtra("verify_payloads",false).putExtra("overlap_original",true)

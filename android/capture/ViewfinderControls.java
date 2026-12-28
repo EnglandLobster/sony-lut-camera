@@ -313,12 +313,15 @@ final class ViewfinderControls {
                     moveShift(horizontal?steps:0,horizontal?0:steps);
                     return;
                 }
-                default:move(steps);
+                default:wrap=false;move(steps);
             }
         }catch(Exception e){host.failed("rotate_"+input,e);host.changed();}
     }
     /** @return true when consumed */
-    boolean press(int action){
+    boolean press(int action){return press(action,false);}
+    /** repeat: the key is held down; a list then stops at its ends. */
+    boolean press(int action,boolean repeat){
+        wrap=!repeat;
         if(action==UiKeyActions.FN&&panelOpen())return false;
         if(!sameOptionKey(action))settle();
         try{
@@ -387,9 +390,12 @@ final class ViewfinderControls {
             default:return 0;
         }
     }
+    /** A new key press runs on from the last row to the first and back; held
+     * keys and dials stop at the ends. */
+    private boolean wrap;
     private void move(int steps){
         int count=size();if(count==0)return;
-        int next=Math.max(0,Math.min(count-1,selected+steps));
+        int next=UiList.step(selected,steps,count,wrap);
         if(next!=selected){
             selected=next;
             if(panel==Panel.ISO||panel==Panel.WB)pend(Pending.PREVIEW,panel);

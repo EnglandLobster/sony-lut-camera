@@ -49,7 +49,7 @@ public final class LibraryActivity extends Activity {
     @Override public void onCreate(Bundle state){super.onCreate(state);createdAt=SystemClock.elapsedRealtime();LightroomLook.temporary=".TL~";
         if(state!=null){capturePending=state.getBoolean("capture_pending");captureAway=state.getBoolean("capture_away");}
         try{UiFont.get(this);fontMs=SystemClock.elapsedRealtime()-createdAt;}catch(RuntimeException e){android.util.Log.e("LutLibrary","font_failed",e);android.widget.TextView error=new android.widget.TextView(this);error.setText("Font could not load. Please update LUT Camera.\nMENU: Exit");setContentView(error);return;}
-        page=new CameraPage(this);setContentView(page);
+        UiText.use(textSize());page=new CameraPage(this);setContentView(page);
         dropFilterOnlyFormat("home");
         page.motion(motionEnabled());
         // Test switch: am start … --ez motion_probe true logs onDraw allocations per animation.
@@ -92,7 +92,7 @@ public final class LibraryActivity extends Activity {
         }},new Runnable(){public void run(){openRetried=false;
             finishLightroom();
             // Restored settings (openSettingsCopy) count from the first page on.
-            page.motion(motionEnabled());
+            page.motion(motionEnabled());UiText.use(textSize());
             if(language.ask){pickLanguage();return;}
             libraryOpened();}});
     }
@@ -388,6 +388,21 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.event("ui_language","value="+next);
         render();
     }
+    /** 字体大小 (应用设置): 标准 by default. */
+    private String textSize(){return textSize(this);}
+    static String textSize(android.content.Context c){return c.getSharedPreferences(UiText.OPTIONS,0).getString(UiText.OPTION,UiText.STANDARD);}
+    private void cycleTextSize(){
+        String next=UiText.next();
+        if(!getSharedPreferences(UiText.OPTIONS,0).edit().putString(UiText.OPTION,next).commit()){showNotice(I18n.t("设置未保存"),I18n.t("请检查后重试。"));return;}
+        UiText.use(next);SupportDiagnostics.event("ui_text_size","value="+next);settingChanged();
+        page.finishMotion();render();
+    }
+    /** System dialogs keep their own small print otherwise. */
+    private static void readable(android.app.AlertDialog dialog){
+        android.view.View message=dialog.findViewById(android.R.id.message);
+        if(UiText.large()&&message instanceof android.widget.TextView)
+            ((android.widget.TextView)message).setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,((android.widget.TextView)message).getTextSize()*1.25f);
+    }
     /** 界面动效 (应用设置): on by default; off draws every change at once. */
     private boolean motionEnabled(){return getSharedPreferences(UiMotion.OPTIONS,0).getBoolean(UiMotion.OPTION_ENABLED,true);}
     private void toggleMotion(){
@@ -500,6 +515,7 @@ public final class LibraryActivity extends Activity {
             for(String item:LibraryHome.SETTINGS){
                 String title=I18n.t(item);
                 if(item.equals(LibraryHome.LANGUAGE))rows.add(new CameraPage.Row(I18n.settingTitle(),I18n.settingDetail(),I18n.settingValue()));
+                else if(item.equals(LibraryHome.TEXT_SIZE))rows.add(new CameraPage.Row(title,I18n.t("LUT 库、设置和拍摄画面一起变"),UiText.large()?I18n.t("大"):I18n.t("标准")));
                 else if(item.equals("导入 LUT"))rows.add(new CameraPage.Row(title,I18n.t("从 SD 卡 LUTS 文件夹加入色彩"),I18n.t("打开")));
                 else if(item.equals("应用内相册"))rows.add(new CameraPage.Row(title,I18n.t("本应用拍摄的照片 · 也可按 PLAY 键"),I18n.t("打开")));
                 else if(item.equals("保存方式"))rows.add(new CameraPage.Row(title,saveOriginal()?I18n.t("另存一张未调色的 JPEG 原片"):saveRaw()?I18n.t("另存 RAW（同编号 ARW），附 Lightroom 用的 XMP"):I18n.t("只存 LUT 成片，出片最快、最省空间"),saveModeBadge(saveMode())));
@@ -711,6 +727,8 @@ public final class LibraryActivity extends Activity {
                     .putExtra(PhotoFormat.QUALITY,format.quality)
                     // 界面动效 for the capture process: it never reads the preference file.
                     .putExtra(UiMotion.EXTRA_ENABLED,motionEnabled())
+                    // 字体大小 for the capture process, like 界面动效.
+                    .putExtra(UiText.EXTRA,UiText.value())
                     // 极速调色 for the capture process, like 界面动效.
                     .putExtra(GradingMode.EXTRA_FAST,fastGradingEnabled())
                     // 极速抓拍 for the capture process, like 界面动效.
@@ -781,15 +799,15 @@ public final class LibraryActivity extends Activity {
             mode="library";render();requestPreview();
             String detail=data.getStringExtra("startup_failure");
             if(data.getBooleanExtra("startup_diagnostic",false))detail+=I18n.t("\n\n返回后：MENU → 导出诊断日志");
-            new android.app.AlertDialog.Builder(this).setTitle(data.getStringExtra("startup_title"))
-                .setMessage(detail).setPositiveButton(I18n.t("返回 LUT 库"),null).show();return;
+            readable(new android.app.AlertDialog.Builder(this).setTitle(data.getStringExtra("startup_title"))
+                .setMessage(detail).setPositiveButton(I18n.t("返回 LUT 库"),null).show());return;
         }
         if(request==CAPTURE_REQUEST&&data!=null&&data.hasExtra("shot_failure")){
             android.util.Log.w("LutLibrary","capture_shot_failure_notice");
             mode="library";render();requestPreview();
-            new android.app.AlertDialog.Builder(this).setTitle(I18n.t("拍摄未完成"))
+            readable(new android.app.AlertDialog.Builder(this).setTitle(I18n.t("拍摄未完成"))
                 .setMessage(data.getStringExtra("shot_failure")+I18n.t("\n\n可以重新进入拍摄。\n若反复出现，请按 MENU → 导出诊断日志。"))
-                .setPositiveButton(I18n.t("返回 LUT 库"),null).show();return;
+                .setPositiveButton(I18n.t("返回 LUT 库"),null).show());return;
         }
         if(request==CAPTURE_REQUEST&&result==RESULT_CANCELED){showInterruptedCapture();return;}
         if(result!=RESULT_OK||data==null)return;
@@ -819,6 +837,7 @@ public final class LibraryActivity extends Activity {
             else if(row.equals("界面动效")){toggleMotion();return;}
             else if(row.equals("导出诊断日志")){exportDiagnostics();return;}
             else if(row.equals(LibraryHome.LANGUAGE)){cycleLanguage();return;}
+            else if(row.equals(LibraryHome.TEXT_SIZE)){cycleTextSize();return;}
             render();
         }else if(mode.equals("photo_format")||mode.equals("photo_format_choice")){formatAction();
         }else if(mode.equals("delete_confirm")){if(selection==1)deleteLut();else libraryPage();
@@ -870,7 +889,9 @@ public final class LibraryActivity extends Activity {
         else if(mode.equals("photo_format")){mode="options";optionsFocus=PHOTO_FORMAT;render();}
         else if(mode.equals("rename")){mode="files";selection=1+imports.size();render();}
         else if(mode.equals("notice")){if(previous.equals("loading"))exitToCamera();else action();}else if(mode.equals("help")){mode="options";optionsFocus="使用说明";render();}else libraryPage();}
-    private void moveSelection(int delta){if(page.rows.isEmpty())return;selection=UiList.move(selection,delta,page.rows.size());render();}
+    /** wrap: a new press of ↑ / ↓ runs on from the last row to the first and back.
+     * Not where the other end deletes something. */
+    private void moveSelection(int delta,boolean wrap){if(page.rows.isEmpty())return;selection=UiList.step(selection,delta,page.rows.size(),wrap&&!mode.equals("delete_confirm"));render();}
     @Override public boolean dispatchKeyEvent(KeyEvent e){if(UiKeys.modeDial(e))return true; // Sony owns the PASM dial; never let it close the app.
         if(UiKeys.exit(e)){if(!exiting&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){SupportDiagnostics.event("exit_key","screen=library key="+e.getKeyCode()+" scan="+e.getScanCode());exitToCamera();}return true;}
         if(exiting)return true;int key=UiKeys.key(e),dial=UiKeys.dial(e);if(key==UiKeys.NONE&&dial==0)return super.dispatchKeyEvent(e);if(e.getAction()!=KeyEvent.ACTION_DOWN)return true;if(page==null){if(key==UiKeys.BACK)exitToCamera();return true;}
@@ -881,11 +902,11 @@ public final class LibraryActivity extends Activity {
             // Home screen (Scheme C): ←/→ move between the category sidebar
             // and the LUT list; ↑↓ and the dials move inside the focused pane.
             if(dial!=0)homeResult(home.dial(dial));
-            else if(key==UiKeys.UP||key==UiKeys.DOWN)homeResult(home.key(key));
+            else if(key==UiKeys.UP||key==UiKeys.DOWN)homeResult(home.key(key,e.getRepeatCount()>0));
             else if(e.getRepeatCount()==0){if(key==UiKeys.BACK)onBackPressed();else homeResult(home.key(key));}
         }
-        else if(dial!=0)moveSelection(dial);
-        else if(key==UiKeys.UP||key==UiKeys.DOWN)moveSelection(key==UiKeys.UP?-1:1);
+        else if(dial!=0)moveSelection(dial,false);
+        else if(key==UiKeys.UP||key==UiKeys.DOWN)moveSelection(key==UiKeys.UP?-1:1,e.getRepeatCount()==0);
         else if(e.getRepeatCount()==0){if(key==UiKeys.BACK)onBackPressed();else if(key==UiKeys.OK)action();
             else if(key==UiKeys.RIGHT&&mode.equals("files"))scan();}
         return true;
@@ -894,9 +915,9 @@ public final class LibraryActivity extends Activity {
         SupportDiagnostics.event("capture_interrupted","capture returned without a normal result");
         android.util.Log.w("LutLibrary","capture_interrupted_notice");
         if(page!=null&&!busy){mode="library";render();requestPreview();}
-        new android.app.AlertDialog.Builder(this).setTitle(I18n.t("拍摄会话意外结束"))
+        readable(new android.app.AlertDialog.Builder(this).setTitle(I18n.t("拍摄会话意外结束"))
             .setMessage(I18n.t("相机未能正常完成拍摄会话。\n\n请先设为 P 模式、关闭 HDR，再重新进入。\n若仍发生，请按 MENU → 导出诊断日志。"))
-            .setPositiveButton(I18n.t("返回 LUT 库"),null).show();
+            .setPositiveButton(I18n.t("返回 LUT 库"),null).show());
     }
     @Override protected void onSaveInstanceState(Bundle state){
         state.putBoolean("capture_pending",capturePending);state.putBoolean("capture_away",captureAway);super.onSaveInstanceState(state);

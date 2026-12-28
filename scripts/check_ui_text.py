@@ -24,7 +24,7 @@ WRAPS = ('I18n.t(', 'I18n.f(', 'I18n.pick(')
 # Ids: kept in Chinese in code (compared, stored or class-level constants)
 # and drawn through I18n.t(...) where they are shown. They need an entry.
 IDS = {
-    'android/ui/LibraryHome.java': ['语言', '导入 LUT', '应用内相册', '保存方式', '照片规格', '拍摄底色', '极速调色', '极速抓拍', '界面动效', '导出诊断日志', '使用说明', '退出应用'],
+    'android/ui/LibraryHome.java': ['语言', '字体大小', '导入 LUT', '应用内相册', '保存方式', '照片规格', '拍摄底色', '极速调色', '极速抓拍', '界面动效', '导出诊断日志', '使用说明', '退出应用'],
     'android/app/LibraryActivity.java': ['照片规格', '画幅比例', '照片像素', 'JPEG 画质', '等待导入', '导入 LUT', '应用内相册', '保存方式', '拍摄底色',
                                          '极速调色', '极速抓拍', '界面动效', '导出诊断日志', '使用说明', '退出应用', '测试连接', '自定义 LUT'],
     'android/storage/LutCategories.java': ['全部', '常用', '收藏', '自定义', '预装'],

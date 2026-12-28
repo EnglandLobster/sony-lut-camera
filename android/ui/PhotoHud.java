@@ -234,7 +234,8 @@ final class PhotoHud extends View {
             if((deferred||imageDirty||fullFramePending)&&processingVisible())requestDevelopFrame();
         }
     }
-    private static final int PROGRESS_RIGHT=28,PROGRESS_Y=409,PROGRESS_SIZE=17;
+    private static final int PROGRESS_RIGHT=28,PROGRESS_Y=409;
+    private static float progressSize(){return UiText.size(17);}
     /** The elapsed time's own box in view pixels, set by gradingProgress. */
     final Rect progressDirty=new Rect();
     /** The elapsed time during LUT grading: redraws its own box, neither the
@@ -242,10 +243,10 @@ final class PhotoHud extends View {
     void gradingProgress(String value){
         if(!lutGrading||!mode.equals("processing")||value.equals(progress)||getHeight()==0)return;
         float scale=getHeight()/480f,sx=scale/pixelAspect,w=getWidth()/sx;
-        p.setTextSize(PROGRESS_SIZE);
+        p.setTextSize(progressSize());
         float width=Math.max(p.measureText(progress),p.measureText(value));
         progress=value;
-        progressDirty.set((int)Math.floor((w-PROGRESS_RIGHT-width-3)*sx),(int)Math.floor((PROGRESS_Y-PROGRESS_SIZE-3)*scale),
+        progressDirty.set((int)Math.floor((w-PROGRESS_RIGHT-width-3)*sx),(int)Math.floor((PROGRESS_Y-progressSize()-3)*scale),
             (int)Math.ceil((w-PROGRESS_RIGHT+3)*sx),(int)Math.ceil((PROGRESS_Y+7)*scale));
         invalidate(progressDirty);
     }
@@ -308,11 +309,14 @@ final class PhotoHud extends View {
     @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);fullFramePending=true;finishMotion();update();}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);fullFramePending=true;update();}
     @Override protected void onDetachedFromWindow(){attached=false;endDeveloping();finishMotion();frames.removeCallbacks(report);removeCallbacks(clearLiveHint);removeCallbacks(zoomExpired);super.onDetachedFromWindow();}
-    private void chip(Canvas c,String value,float x,float y,float maxWidth,int size,boolean alignRight){
+    /** The hint row's top: the chip ends above the exposure readouts. */
+    private static float hintTop(){return UiText.pick(390,378);}
+    private void chip(Canvas c,String value,float x,float y,float maxWidth,float standard,boolean alignRight){
+        float size=fits.size(p,value,maxWidth-20,standard);
         String label=fit(value,maxWidth-20,size);float width=p.measureText(label)+20;
         float left=alignRight?x-width:x;
-        p.setColor(0x900d1114);c.drawRoundRect(box(left,y,left+width,y+32),5,5,p);
-        text(c,label,left+10,y+22,size,CameraPage.TEXT);
+        p.setColor(0x900d1114);c.drawRoundRect(box(left,y,left+width,y+at(32,38)),5,5,p);
+        text(c,label,left+10,y+at(22,27),size,CameraPage.TEXT);
     }
     // Readout texts are rebuilt only when their numbers change, not per frame.
     private int batteryShown=-2,shutterNumeratorShown=-1,shutterDenominatorShown=-1,apertureShown=-1,autoIsoShown=-1;
@@ -332,7 +336,7 @@ final class PhotoHud extends View {
         if(readout.battery>0)c.drawRect(x+3,y+3,x+3+18*readout.battery/100f,y+10,p);
         if(readout.battery!=batteryShown){batteryShown=readout.battery;batteryText=readout.battery<0?"--%":readout.battery+"%";}
         String label=batteryText;
-        text(c,label,x+35,y+13,17,color);
+        text(c,label,x+35,y+at(13,14),size(17),color);
         if(readout.charging)text(c,"+",x-12,y+13,16,CameraPage.ACCENT);
     }
     /** Drawing inside the list card: one fill pass per text (the card is
@@ -340,7 +344,7 @@ final class PhotoHud extends View {
      * the entering card. */
     private boolean card;private int cardAlpha=255;
     private int faded(int color){return UiDraw.alpha(color,cardAlpha);}
-    private void label(Canvas c,String value,float x,float y,int size,int color,Paint.Align align){
+    private void label(Canvas c,String value,float x,float y,float size,int color,Paint.Align align){
         p.setTextAlign(align);p.setTextSize(size);
         if(card){p.setStyle(Paint.Style.FILL);p.setColor(faded(color));c.drawText(value,x,y,p);return;}
         if(mode.equals("live")){
@@ -349,9 +353,19 @@ final class PhotoHud extends View {
         }
         p.setColor(color);c.drawText(value,x,y,p);
     }
-    private void text(Canvas c,String value,float x,float y,int size,int color){label(c,value,x,y,size,color,Paint.Align.LEFT);}
-    private void right(Canvas c,String value,float x,float y,int size,int color){label(c,value,x,y,size,color,Paint.Align.RIGHT);}
-    private void center(Canvas c,String value,float x,float y,int size,int color){label(c,value,x,y,size,color,Paint.Align.CENTER);}
+    // Sizes and lines below are those of 字体大小 标准; size() and at() give 大.
+    private void text(Canvas c,String value,float x,float y,float size,int color){label(c,value,x,y,size,color,Paint.Align.LEFT);}
+    private void right(Canvas c,String value,float x,float y,float size,int color){label(c,value,x,y,size,color,Paint.Align.RIGHT);}
+    private void center(Canvas c,String value,float x,float y,float size,int color){label(c,value,x,y,size,color,Paint.Align.CENTER);}
+    private static float size(float standard){return UiText.size(standard);}
+    private static float at(float standard,float big){return UiText.pick(standard,big);}
+    /** One text cut to a width, at the size 字体大小 gives it (UiDraw.Fit.size). */
+    private void line(Canvas c,String value,float x,float y,float width,float standard,int color,Paint.Align align){
+        float size=fits.size(p,value,width,standard);label(c,fit(value,width,size),x,y,size,color,align);
+    }
+    private void text(Canvas c,String value,float x,float y,float width,float standard,int color){line(c,value,x,y,width,standard,color,Paint.Align.LEFT);}
+    private void right(Canvas c,String value,float x,float y,float width,float standard,int color){line(c,value,x,y,width,standard,color,Paint.Align.RIGHT);}
+    private void center(Canvas c,String value,float x,float y,float width,float standard,int color){line(c,value,x,y,width,standard,color,Paint.Align.CENTER);}
     /** One segment per step, equal widths: which step, not how much time. */
     private void loadingBar(Canvas c,float w){
         float gap=6,width=(w-56-gap*(loadingSteps-1))/loadingSteps;
@@ -363,7 +377,7 @@ final class PhotoHud extends View {
     }
     private final UiDraw.Fit fits=new UiDraw.Fit();
     /** Shortened once and reused while the text stays (UiDraw.Fit). */
-    private String fit(String s,float width,int size){return fits.fit(p,s,width,size);}
+    private String fit(String s,float width,float size){return fits.fit(p,s,width,size);}
     private void developing(Canvas c,float w){
         float center=w/2,fw=ViewfinderGeometry.fitWidth(Math.min(450,w-96),300,developedAspect);
         float fh=fw/developedAspect,left=center-fw/2,top=77+(300-fh)/2;
@@ -378,16 +392,16 @@ final class PhotoHud extends View {
             developMaxNs=Math.max(developMaxNs,System.nanoTime()-wall);developFrames++;
         }
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(0xff3c3b36);c.drawRect(frame,p);p.setStyle(Paint.Style.FILL);
-        center(c,fit(detail,w-96,18),center,409,18,CameraPage.TEXT);
+        center(c,detail,center,409,w-at(96,220),18,CameraPage.TEXT);
         int active=processingStage.ordinal();float track=Math.min(330,w-128),start=center-track/2,step=track/3,y=434;
         p.setStrokeWidth(1);p.setColor(CameraPage.LINE);c.drawLine(start,y,start+track,y,p);
         if(active>0){p.setColor(CameraPage.ACCENT);c.drawLine(start,y,start+step*active,y,p);}
         for(int i=0;i<4;i++){
             float x=start+step*i;boolean passed=i<=active;
             p.setColor(passed?CameraPage.ACCENT:CameraPage.LINE);c.drawCircle(x,y,i==active?4:2.5f,p);
-            center(c,I18n.t(PROCESSING_LABELS[i]),x,460,13,passed?CameraPage.TEXT:CameraPage.MUTED);
+            center(c,I18n.t(PROCESSING_LABELS[i]),x,at(460,462),size(13),passed?CameraPage.TEXT:CameraPage.MUTED);
         }
-        right(c,progress,w-PROGRESS_RIGHT,PROGRESS_Y,PROGRESS_SIZE,CameraPage.ACCENT);
+        right(c,progress,w-PROGRESS_RIGHT,PROGRESS_Y,progressSize(),CameraPage.ACCENT);
     }
     private final RectF imageBox=new RectF(),videoBox=new RectF();
     private RectF imageFrame(float w){
@@ -495,8 +509,8 @@ final class PhotoHud extends View {
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2f);p.setColor(CameraPage.ACCENT);
         c.drawRect(bl,bt,br,bb,p);
         p.setStyle(Paint.Style.FILL);
-        if(focusMagLabel.length()>0)right(c,focusMagLabel,mr,mt-8f,18,CameraPage.ACCENT);
-        if(liveInfoVisible&&focusMagHint.length()>0)chip(c,focusMagHint,12,390,ml-24,15,false);
+        if(focusMagLabel.length()>0)right(c,focusMagLabel,mr,mt-8f,size(18),CameraPage.ACCENT);
+        if(liveInfoVisible&&focusMagHint.length()>0)chip(c,focusMagHint,12,hintTop(),ml-24,15,false);
     }
     /** Sony-style confirmation: green frames where the camera focused and a
      * green dot at the lower left; a miss says so in the same place. */
@@ -521,7 +535,8 @@ final class PhotoHud extends View {
             p.setColor(0xc0000000);c.drawCircle(26,428,11,p);
             p.setColor(GREEN);c.drawCircle(26,428,9,p);
         }else if(focusState==FOCUS_FAILED){
-            chip(c,I18n.t("对焦失败"),12,412,112,16,false);
+            // 大: above the hint row, which would cover it.
+            chip(c,I18n.t("对焦失败"),12,at(412,liveHint.length()>0||liveInfoVisible&&liveShortcut.length()>0?hintTop()-42:402),at(112,170),16,false);
         }
     }
     /** Lower left, clear of the hint chip (y 390) and focus marks (y 412+). */
@@ -542,8 +557,8 @@ final class PhotoHud extends View {
         // The box the bar can ever cover: the label (up to "1200mm" at 20 px)
         // above, W below.
         float sx=scale/pixelAspect;
-        zoomDirty.set((int)Math.floor((x-48)*sx)-2,(int)Math.floor((top-42)*scale)-2,
-            Math.min(getWidth(),(int)Math.ceil((x+48)*sx)+2),(int)Math.ceil((bottom+22)*scale)+2);
+        zoomDirty.set((int)Math.floor((x-48)*sx)-2,(int)Math.floor((top-at(42,52))*scale)-2,
+            Math.min(getWidth(),(int)Math.ceil((x+48)*sx)+2),(int)Math.ceil((bottom+at(22,28))*scale)+2);
         if(!zoom.visible(now))return;
         p.setStyle(Paint.Style.FILL);p.setColor(0x70000000);
         c.drawRect(x-3,top-3,x+3,bottom+3,p);
@@ -557,9 +572,9 @@ final class PhotoHud extends View {
         c.drawLine(x,top,x,bottom,p);
         p.setStyle(Paint.Style.FILL);
         String label=zoom.label();
-        if(label.length()>0)center(c,label,x,top-20,20,CameraPage.TEXT);
-        center(c,"T",x,top-5,13,CameraPage.MUTED);
-        center(c,"W",x,bottom+16,13,CameraPage.MUTED);
+        if(label.length()>0)center(c,label,x,top-at(20,24),size(20),CameraPage.TEXT);
+        center(c,"T",x,top-5,size(13),CameraPage.MUTED);
+        center(c,"W",x,bottom+at(16,20),size(13),CameraPage.MUTED);
     }
     /** Playback zoom: one arrow per screen edge that still hides photo. */
     private final Path arrowPath=new Path();
@@ -584,21 +599,29 @@ final class PhotoHud extends View {
     }
     // The card's texts, cut to its width once per content, not per frame.
     private String[] rowsPrepared,valuesPrepared,rowText=new String[0],valueText=new String[0],valueFocusText=new String[0];
+    private float[] rowSize=new float[0],valueSize=new float[0];private float titleSize,hintSize;private boolean largePrepared;
     private String titlePrepared,hintPrepared,titleText="",hintText="",positionText="",shiftText="";
     private float widthPrepared=-1;private int positionAt=-1,positionOf=-1,shiftAb=Integer.MIN_VALUE,shiftGm=Integer.MIN_VALUE;
     private void preparePanel(float pw){
-        if(panelRows==rowsPrepared&&panelValues==valuesPrepared&&panelTitle==titlePrepared&&panelHint==hintPrepared&&pw==widthPrepared)return;
-        rowsPrepared=panelRows;valuesPrepared=panelValues;titlePrepared=panelTitle;hintPrepared=panelHint;widthPrepared=pw;
+        if(panelRows==rowsPrepared&&panelValues==valuesPrepared&&panelTitle==titlePrepared&&panelHint==hintPrepared&&pw==widthPrepared&&largePrepared==UiText.large())return;
+        rowsPrepared=panelRows;valuesPrepared=panelValues;titlePrepared=panelTitle;hintPrepared=panelHint;widthPrepared=pw;largePrepared=UiText.large();
         int n=panelRows==null?0:panelRows.length;
-        if(rowText.length!=n){rowText=new String[n];valueText=new String[n];valueFocusText=new String[n];}
+        if(rowText.length!=n){rowText=new String[n];valueText=new String[n];valueFocusText=new String[n];rowSize=new float[n];valueSize=new float[n];}
         for(int i=0;i<n;i++){
             String value=panelValues==null?"":panelValues[i];
-            rowText[i]=fit(panelRows[i],value.length()>0?pw*0.45f:pw-48,18);
-            valueText[i]=value.length()>0?fit(value,pw*0.5f,17):"";
-            valueFocusText[i]=value.length()>0?fit("← "+value+" →",pw*0.5f,17):"";
+            float room=value.length()>0?pw*0.45f:pw-48;valueText[i]=valueFocusText[i]="";
+            if(value.length()>0){
+                // One size for the value with and without its arrows: moving the highlight never resizes it.
+                String arrows="← "+value+" →";float size=valueSize[i]=fits.size(p,arrows,pw*0.5f,17);
+                valueText[i]=fit(value,pw*0.5f,size);valueFocusText[i]=fit(arrows,pw*0.5f,size);
+                // A short value leaves the rest of the row to its name.
+                room=Math.max(room,pw-38-14-p.measureText(valueFocusText[i]));
+            }
+            rowSize[i]=fits.size(p,panelRows[i],room,18);rowText[i]=fit(panelRows[i],room,rowSize[i]);
         }
-        titleText=fit(panelTitle==null?"":panelTitle,pw-32,17);
-        hintText=panelHint.length()>0?fit(panelHint,pw-32,14):"";
+        String title=panelTitle==null?"":panelTitle;float titleRoom=pw-(largePrepared?32+70:32);
+        titleSize=fits.size(p,title,titleRoom,17);titleText=fit(title,titleRoom,titleSize);
+        hintSize=fits.size(p,panelHint,pw-32,14);hintText=panelHint.length()>0?fit(panelHint,pw-32,hintSize):"";
     }
     /** "3 / 12", as on the home screen. */
     private String position(int at,int of){if(at!=positionAt||of!=positionOf){positionAt=at;positionOf=of;positionText=(at+1)+" / "+of;}return positionText;}
@@ -616,23 +639,23 @@ final class PhotoHud extends View {
         c.save();if(shift!=0)c.translate(shift,0);
         card=true;cardAlpha=motion.enterAlpha();
         cardBox(c,l);
-        text(c,titleText,l.left+16,l.top+30,17,CameraPage.ACCENT);
-        if(rows>visible)right(c,position(panelSelected,rows),l.right-16,l.top+30,14,CameraPage.MUTED);
+        text(c,titleText,l.left+16,l.top+at(30,34),titleSize,CameraPage.ACCENT);
+        if(rows>visible)right(c,position(panelSelected,rows),l.right-16,l.top+at(30,34),size(14),CameraPage.MUTED);
         // Highlight and rows stay inside the rows' viewport while they slide.
         c.save();c.clipRect(l.left+2,l.rowsTop-2,l.right-2,l.rowsBottom);
         UiMotion.MorphRect f=motion.focus.current;
         if(rows>0)UiDraw.focus(c,p,box,f.x,f.y,f.width,f.height,f.radius,255,cardAlpha);
-        float offset=motion.scroll();int extra=offset==0?0:(int)Math.ceil(Math.abs(offset)/PanelMotion.Layout.ROW_PITCH);
+        float offset=motion.scroll();int extra=offset==0?0:(int)Math.ceil(Math.abs(offset)/PanelMotion.Layout.rowPitch());
         int from=Math.max(0,first-extra),to=Math.min(rows,first+visible+extra);
         for(int i=from;i<to;i++){
-            float y=l.rowTop(i-first)+offset;if(y>=l.rowsBottom||y+PanelMotion.Layout.ROW_PITCH<=l.rowsTop-2)continue;
+            float y=l.rowTop(i-first)+offset;if(y>=l.rowsBottom||y+PanelMotion.Layout.rowPitch()<=l.rowsTop-2)continue;
             boolean focus=i==panelSelected;
-            text(c,rowText[i],l.left+20,y+25,18,focus?CameraPage.TEXT:CameraPage.MUTED);
+            text(c,rowText[i],l.left+20,y+at(25,30),rowSize[i],focus?CameraPage.TEXT:CameraPage.MUTED);
             String value=focus?valueFocusText[i]:valueText[i];
-            if(value.length()>0)right(c,value,l.right-18,y+25,17,focus?CameraPage.ACCENT:CameraPage.MUTED);
+            if(value.length()>0)right(c,value,l.right-18,y+at(25,30),valueSize[i],focus?CameraPage.ACCENT:CameraPage.MUTED);
         }
         c.restore();
-        if(hintText.length()>0)text(c,hintText,l.left+16,l.bottom-12,14,CameraPage.MUTED);
+        if(hintText.length()>0)text(c,hintText,l.left+16,l.bottom-at(12,13),hintSize,CameraPage.MUTED);
         card=false;cardAlpha=255;c.restore();
     }
     /** Sony's A-B / G-M grid: G at the top, M at the bottom, B left, A right. */
@@ -643,7 +666,7 @@ final class PhotoHud extends View {
         c.save();if(shift!=0)c.translate(shift,0);
         card=true;cardAlpha=motion.enterAlpha();
         cardBox(c,l);
-        text(c,titleText,l.left+16,l.top+30,17,CameraPage.ACCENT);
+        text(c,titleText,l.left+16,l.top+at(30,34),titleSize,CameraPage.ACCENT);
         RectF g=shiftBox;
         if(abGradient==null||g.left!=gx||g.top!=gy||g.right!=gx+gw||g.bottom!=gy+gh){
             // Built once per geometry, not on every key's redraw.
@@ -666,11 +689,11 @@ final class PhotoHud extends View {
         float mx=motion.cursorX(),my=motion.cursorY();
         p.setStyle(Paint.Style.FILL);p.setColor(faded(0xe0000000));c.drawCircle(mx,my,cell*.55f+2,p);
         p.setColor(faded(CameraPage.ACCENT));c.drawCircle(mx,my,cell*.55f,p);
-        center(c,"G",gx+gw/2,gy-6,15,CameraPage.TEXT);center(c,"M",gx+gw/2,gy+gh+17,15,CameraPage.TEXT);
-        right(c,"B",gx-8,gy+gh/2+6,15,CameraPage.TEXT);text(c,"A",gx+gw+8,gy+gh/2+6,15,CameraPage.TEXT);
+        center(c,"G",gx+gw/2,gy-6,size(15),CameraPage.TEXT);center(c,"M",gx+gw/2,gy+gh+at(17,21),size(15),CameraPage.TEXT);
+        right(c,"B",gx-8,gy+gh/2+6,size(15),CameraPage.TEXT);text(c,"A",gx+gw+8,gy+gh/2+6,size(15),CameraPage.TEXT);
         if(ab!=shiftAb||gm!=shiftGm){shiftAb=ab;shiftGm=gm;shiftText=new WhiteBalanceShift.Value(ab,gm).readout();}
-        center(c,shiftText,(l.left+l.right)/2,gy+gh+46,17,CameraPage.TEXT);
-        if(hintText.length()>0)text(c,hintText,l.left+16,l.bottom-12,14,CameraPage.MUTED);
+        center(c,shiftText,(l.left+l.right)/2,gy+gh+at(46,52),size(17),CameraPage.TEXT);
+        if(hintText.length()>0)text(c,hintText,l.left+16,l.bottom-at(12,13),hintSize,CameraPage.MUTED);
         card=false;cardAlpha=255;c.restore();
     }
     private void kelvinPanel(Canvas c){
@@ -678,18 +701,18 @@ final class PhotoHud extends View {
         c.save();c.translate(motion.enterShift(),0);
         card=true;cardAlpha=motion.enterAlpha();
         cardBox(c,l);
-        text(c,I18n.t("色温"),l.left+16,l.top+30,17,CameraPage.TEXT);
-        center(c,kelvinPanelText.length()>0?kelvinPanelText:"--",(l.left+l.right)/2,l.top+69,29,CameraPage.ACCENT);
-        float left=l.left+18,right=l.right-18,y=l.top+91;
+        text(c,I18n.t("色温"),l.left+16,l.top+at(30,34),size(17),CameraPage.TEXT);
+        center(c,kelvinPanelText.length()>0?kelvinPanelText:"--",(l.left+l.right)/2,l.top+at(69,78),size(29),CameraPage.ACCENT);
+        float left=l.left+18,right=l.right-18,y=l.top+at(91,102);
         p.setColor(faded(CameraPage.LINE));c.drawRect(left,y-1,right,y+1,p);
         if(kelvinValue>0){
             float fraction=(kelvinValue-kelvinRange.min)/(float)(kelvinRange.max-kelvinRange.min);
             p.setColor(faded(CameraPage.ACCENT));c.drawCircle(left+(right-left)*fraction,y,4,p);
         }
-        text(c,kelvinRange.minLabel,left,y+21,14,CameraPage.MUTED);
-        right(c,kelvinRange.maxLabel,right,y+21,14,CameraPage.MUTED);
-        text(c,panelHint,l.left+16,l.bottom-35,14,CameraPage.MUTED);
-        text(c,I18n.t("● 确认 · MENU 取消"),l.left+16,l.bottom-13,14,CameraPage.MUTED);
+        text(c,kelvinRange.minLabel,left,y+at(21,25),size(14),CameraPage.MUTED);
+        right(c,kelvinRange.maxLabel,right,y+at(21,25),size(14),CameraPage.MUTED);
+        text(c,panelHint,l.left+16,l.bottom-at(35,40),at(100000,l.right-l.left-32),14,CameraPage.MUTED);
+        text(c,I18n.t("● 确认 · MENU 取消"),l.left+16,l.bottom-at(13,14),at(100000,l.right-l.left-32),14,CameraPage.MUTED);
         card=false;cardAlpha=255;c.restore();
     }
     /** Review: 原片 | LUT 成片, an amber block under the one on screen. */
@@ -699,15 +722,34 @@ final class PhotoHud extends View {
         p.setStyle(Paint.Style.FILL);p.setColor(0xe0181e22);c.drawRoundRect(box(x,y,x+bw,y+bh),PanelMotion.RADIUS,PanelMotion.RADIUS,p);
         p.setColor(CameraPage.ACCENT);c.drawRoundRect(box(block,y,block+bw/2,y+bh),PanelMotion.RADIUS,PanelMotion.RADIUS,p);
         // Dark on the amber block, muted beside it; the colours follow the block.
-        center(c,I18n.t("原片"),x+bw/4,y+24,16,UiMotion.color(CameraPage.BG,CameraPage.MUTED,at));
-        center(c,I18n.t("LUT 成片"),x+bw*3/4,y+24,16,UiMotion.color(CameraPage.MUTED,CameraPage.BG,at));
+        center(c,I18n.t("原片"),x+bw/4,y+at(24,25),at(100000,bw/2-8),16,UiMotion.color(CameraPage.BG,CameraPage.MUTED,at));
+        center(c,I18n.t("LUT 成片"),x+bw*3/4,y+at(24,25),at(100000,bw/2-8),16,UiMotion.color(CameraPage.MUTED,CameraPage.BG,at));
+    }
+    private static boolean letter(char c){return c>='A'&&c<='Z'||c>='a'&&c<='z'||c>='0'&&c<='9';}
+    /** The lines of an error page's text, up to six in 标准; draws them unless
+     * c is null, and returns how many there are. */
+    private int paragraphs(Canvas c,float width,float size,float top,float space){
+        p.setTextSize(size);int line=0,most=UiText.large()?20:6;
+        for(String paragraph:progress.split("\n",-1)){
+            if(paragraph.length()==0){line++;continue;}
+            while(paragraph.length()>0&&line<most){
+                int count=p.breakText(paragraph,true,width,null);if(count<1)break;
+                // English wraps at a space; Chinese keeps breaking anywhere, as before.
+                if(I18n.english()&&count<paragraph.length()&&paragraph.charAt(count)!=' '){int gap=paragraph.lastIndexOf(' ',count-1);if(gap>0)count=gap+1;}
+                // Never inside a word such as LUT.
+                if(count<paragraph.length()&&letter(paragraph.charAt(count))){int start=count;while(start>0&&letter(paragraph.charAt(start-1)))start--;if(start>0)count=start;}
+                if(c!=null)text(c,paragraph.substring(0,count),28,top+line*space,size,CameraPage.TEXT);
+                paragraph=paragraph.substring(count);if(paragraph.startsWith(" "))paragraph=paragraph.substring(1);line++;
+            }
+        }
+        return line;
     }
     // 设置变更说明: wrapped once per text and width.
-    private String noticeWrapped;private float noticeWidth=-1;private final String[] noticeLines=new String[6];private int noticeCount;
+    private String noticeWrapped;private float noticeWidth=-1,noticeSize;private final String[] noticeLines=new String[6];private int noticeCount;
     private void wrapNotice(float width){
-        if(settingsNotice==noticeWrapped&&width==noticeWidth)return;
-        noticeWrapped=settingsNotice;noticeWidth=width;noticeCount=0;
-        p.setTextSize(17);String remaining=settingsNotice;
+        if(settingsNotice==noticeWrapped&&width==noticeWidth&&noticeSize==size(17))return;
+        noticeWrapped=settingsNotice;noticeSize=size(17);noticeWidth=width;noticeCount=0;
+        p.setTextSize(noticeSize);String remaining=settingsNotice;
         while(remaining.length()>0&&noticeCount<noticeLines.length){
             int count=p.breakText(remaining,true,width,null);if(count<1)break;
             noticeLines[noticeCount++]=remaining.substring(0,count);remaining=remaining.substring(count);
@@ -733,7 +775,7 @@ final class PhotoHud extends View {
             float sx=scale/pixelAspect;
             kelvinDirty.set((int)((layout.left-2)*sx),(int)((layout.top-2)*scale),
                 (int)Math.ceil((layout.right+PanelMotion.ENTER_SHIFT+2)*sx),(int)Math.ceil((layout.bottom+2)*scale));
-            kelvinReadoutDirty.set((int)((w-176)*sx),(int)(36*scale),getWidth(),(int)Math.ceil(60*scale));
+            kelvinReadoutDirty.set((int)((w-at(176,232))*sx),(int)(at(36,33)*scale),getWidth(),(int)Math.ceil(at(60,64)*scale));
         }else if(listShown){
             layout.list(w,panelRows.length,panelHint.length()>0);preparePanel(layout.right-layout.left);
             motion.list(layout,panelTitle,panelSelected,PanelMotion.windowStart(panelSelected,panelRows.length),panelRows.length,now);
@@ -747,29 +789,22 @@ final class PhotoHud extends View {
         if(full){
             // Header as on the LUT library's pages (CameraPage): no jump when capture takes over from 「正在准备」.
             p.setColor(CameraPage.BG);c.drawRect(0,0,w,480,p);
-            text(c,"LUT CAMERA",28,34,15,CameraPage.ACCENT);right(c,fit(name,w/2-50,15),w-28,34,15,CameraPage.MUTED);
+            text(c,"LUT CAMERA",28,34,size(15),CameraPage.ACCENT);right(c,name,w-28,34,w/2-50,15,CameraPage.MUTED);
             p.setColor(CameraPage.LINE);c.drawRect(28,52,w-28,53,p);
             if(processing)developing(c,w);
             else{
-                text(c,fit(detail,w-56,29),28,194,29,mode.equals("error")?CameraPage.ERROR:CameraPage.TEXT);
+                text(c,detail,28,at(194,mode.equals("error")?160:194),w-56,29,mode.equals("error")?CameraPage.ERROR:CameraPage.TEXT);
                 if(mode.equals("error")){
-                    p.setTextSize(19);int line=0;
-                    for(String paragraph:progress.split("\n",-1)){
-                        if(paragraph.length()==0){line++;continue;}
-                        while(paragraph.length()>0&&line<6){
-                            int count=p.breakText(paragraph,true,w-56,null);if(count<1)break;
-                            // English wraps at a space; Chinese keeps breaking anywhere, as before.
-                            if(I18n.english()&&count<paragraph.length()&&paragraph.charAt(count)!=' '){int space=paragraph.lastIndexOf(' ',count-1);if(space>0)count=space+1;}
-                            text(c,paragraph.substring(0,count),28,244+line*28,19,CameraPage.TEXT);
-                            paragraph=paragraph.substring(count);line++;
-                        }
-                    }
+                    // 大: the largest size whose lines all fit above the footer.
+                    float size=size(19),top=at(244,206),space=at(28,34);
+                    while(size>19&&paragraphs(null,w-56,size,top,space)*space>at(168,214)){size-=1;space=size*1.42f;}
+                    paragraphs(c,w-56,size,top,Math.max(28,space));
                 }else{
                     if(mode.equals("loading")&&loadingSteps>0)loadingBar(c,w);
-                    text(c,fit(progress,w-56,19),28,244,19,CameraPage.ACCENT);
+                    text(c,progress,28,at(244,250),w-56,19,CameraPage.ACCENT);
                 }
-                if(!mode.equals("error"))text(c,fit(name,w-56,17),28,286,17,CameraPage.MUTED);
-                text(c,fit(footer,w-56,17),28,443,17,CameraPage.MUTED);
+                if(!mode.equals("error"))text(c,name,28,at(286,294),w-56,17,CameraPage.MUTED);
+                text(c,footer,28,at(443,448),w-56,17,CameraPage.MUTED);
             }
             if(listShown)panel(c);
         }else if(live){
@@ -782,70 +817,72 @@ final class PhotoHud extends View {
             }
             quickCaptureDot(c,w,scale);
             if(liveInfoVisible){
-                if(!focusMagActive)histogram(c,liveHistogram,12,382,scale);
-                text(c,liveMode,14,34,24,CameraPage.ACCENT);
-                text(c,fit(name,w-(quickCaptureStatus!=QuickCaptureMode.STATUS_OFF?208:180),18),48,31,18,CameraPage.TEXT);
-                text(c,fit(qualityLabel,w-(liveKelvin?228:180),16),48,55,16,CameraPage.MUTED);
+                if(!focusMagActive)histogram(c,liveHistogram,12,at(382,370),scale);
+                text(c,liveMode,14,at(34,35),size(24),CameraPage.ACCENT);
+                text(c,name,at(48,54),31,w-(quickCaptureStatus!=QuickCaptureMode.STATUS_OFF?at(208,214):at(180,186)),18,CameraPage.TEXT);
+                text(c,qualityLabel,at(48,54),at(55,57),w-(liveKelvin?at(228,290):at(180,186)),16,CameraPage.MUTED);
                 float rightEdge=w-14;
                 if(liveKelvin){
                     if(liveWhiteBalanceShift.length()>0){
-                        right(c,liveWhiteBalanceShift,rightEdge,55,16,CameraPage.ACCENT);
+                        right(c,liveWhiteBalanceShift,rightEdge,at(55,57),size(16),CameraPage.ACCENT);
                         // right() leaves the paint at the text size it used.
                         rightEdge-=p.measureText(liveWhiteBalanceShift)+8;
                     }
-                    right(c,liveWhiteBalance,rightEdge,55,18,CameraPage.TEXT);
+                    right(c,liveWhiteBalance,rightEdge,at(55,57),size(18),CameraPage.TEXT);
                     rightEdge-=p.measureText(liveWhiteBalance)+12;
                 }
                 if(liveFocusMode.length()>0&&!focusMagActive){
                     int fmColor="DMF".equals(liveFocusMode)||"MF".equals(liveFocusMode)?CameraPage.ACCENT:CameraPage.MUTED;
-                    right(c,liveFocusMode,rightEdge,55,16,fmColor);
+                    right(c,liveFocusMode,rightEdge,at(55,57),size(16),fmColor);
                 }
                 battery(c,w-(quickCaptureStatus!=QuickCaptureMode.STATUS_OFF?132:104),17);
                 readouts();
                 float cell=w/5;
-                center(c,fit(shutterText,cell-16,21),cell*.5f,463,21,CameraPage.TEXT);
-                center(c,fit(apertureText,cell-16,21),cell*1.5f,463,21,CameraPage.TEXT);
-                center(c,fit(liveIso.length()>0?liveIso:isoText,cell-16,21),cell*2.5f,463,21,CameraPage.TEXT);
-                center(c,fit(liveCompensation,cell-16,21),cell*3.5f,463,21,CameraPage.TEXT);
+                center(c,shutterText,cell*.5f,463,cell-16,21,CameraPage.TEXT);
+                center(c,apertureText,cell*1.5f,463,cell-16,21,CameraPage.TEXT);
+                center(c,liveIso.length()>0?liveIso:isoText,cell*2.5f,463,cell-at(16,8),21,CameraPage.TEXT);
+                center(c,liveCompensation,cell*3.5f,463,cell-at(16,8),21,CameraPage.TEXT);
                 if(!liveKelvin){
-                    center(c,fit(liveWhiteBalance,cell-16,21),cell*4.5f,463,21,CameraPage.TEXT);
-                    if(liveWhiteBalanceShift.length()>0)center(c,fit(liveWhiteBalanceShift,cell-16,16),cell*4.5f,438,16,CameraPage.ACCENT);
+                    // "Fluor.: Daylight" and the like get a smaller size instead of losing their end.
+                    p.setTextSize(21);center(c,liveWhiteBalance,cell*4.5f,463,cell-8,p.measureText(liveWhiteBalance)>cell-8?16:21,CameraPage.TEXT);
+                    if(liveWhiteBalanceShift.length()>0)center(c,liveWhiteBalanceShift,cell*4.5f,at(438,436),cell-16,16,CameraPage.ACCENT);
                 }
                 if(!focusMagActive&&!listShown&&!gridShown&&!kelvinShown&&!motion.active()&&settingsNotice.length()==0)zoomBar(c,w,now,scale);
             }
             if(focusMagActive)focusMagnifier(c,w);
             if(settingsNotice.length()>0){
                 wrapNotice(w-72);
-                for(int line=0;line<noticeCount;line++)chip(c,noticeLines[line],24,78+line*30,w-48,17,false);
-                if(settingsNoticeFooter.length()>0)chip(c,settingsNoticeFooter,24,78+noticeCount*30,w-48,16,false);
+                for(int line=0;line<noticeCount;line++)chip(c,noticeLines[line],24,78+line*at(30,37),w-48,17,false);
+                if(settingsNoticeFooter.length()>0)chip(c,settingsNoticeFooter,24,78+noticeCount*at(30,37),w-48,16,false);
             }
-            if(writing.length()>0)chip(c,writing,w-12,64,w/2,16,true);
+            // 大: a long notice reaches the badge, which then goes under it.
+            if(writing.length()>0)chip(c,writing,w-12,UiText.large()&&settingsNotice.length()>0?78+37*(noticeCount+(settingsNoticeFooter.length()>0?1:0)):64,w/2,16,true);
             if(kelvinShown)kelvinPanel(c);
             else if(gridShown)shiftPanel(c);
             else if(listShown)panel(c);
             if(!focusMagActive){
-                if(liveHint.length()>0)chip(c,liveHint,12,390,w-24,16,false);
+                if(liveHint.length()>0)chip(c,liveHint,12,hintTop(),w-24,16,false);
                 else if(liveInfoVisible&&!listShown&&!gridShown&&!kelvinShown&&!afEditing&&liveShortcut.length()>0)
-                    chip(c,liveShortcut,12,390,w-24,16,false);
+                    chip(c,liveShortcut,12,hintTop(),w-24,16,false);
             }
         }else if(enlarged){
             // Enlarged playback: the photo alone, with the zoom readout at the
             // bottom and an arrow on every edge that still has photo beyond.
             // No 原片 / LUT 成片 switch and no histogram here.
             p.setStyle(Paint.Style.FILL);p.setColor(0xd80d1114);c.drawRect(0,434,w,480,p);
-            text(c,fit(zoomLabel,w/2-36,18),24,463,18,CameraPage.ACCENT);
-            right(c,fit(zoomHint,w/2-36,18),w-24,463,18,CameraPage.TEXT);
+            text(c,zoomLabel,24,463,w/2-36,18,CameraPage.ACCENT);
+            right(c,zoomHint,w-24,463,w/2-36,18,CameraPage.TEXT);
             panArrows(c,w);
             if(listShown)panel(c);
         }else{
             boolean hasDetail=detail.length()>0,hasTag=tag.length()>0;
             p.setColor(0xd80d1114);c.drawRect(0,0,w,64,p);
             if(hasDetail||footer.length()>0)c.drawRect(0,hasDetail?392:436,w,480,p);
-            text(c,"LUT",24,25,13,CameraPage.ACCENT);text(c,fit(name,w-(hasTag?230:48),21),24,51,21,CameraPage.TEXT);
-            if(hasTag)right(c,fit(tag,180,18),w-24,41,18,CameraPage.ACCENT);
+            text(c,"LUT",24,at(25,24),size(13),CameraPage.ACCENT);text(c,name,24,at(51,53),w-(hasTag?230:48),21,CameraPage.TEXT);
+            if(hasTag)right(c,tag,w-24,at(41,42),180,18,CameraPage.ACCENT);
             if(mode.equals("review"))histogram(c,reviewHistogram,24,(hasDetail?392:footer.length()>0?436:480)-12,scale);
-            if(hasDetail)text(c,fit(detail,w-48,18),24,424,18,CameraPage.TEXT);
-            text(c,fit(footer,w-48,15),24,hasDetail?456:463,15,CameraPage.MUTED);
+            if(hasDetail)text(c,detail,24,at(424,422),w-48,18,CameraPage.TEXT);
+            text(c,footer,24,hasDetail?at(456,460):at(463,465),w-48,15,CameraPage.MUTED);
             if(mode.equals("review")&&hasOriginal)compareSwitch(c);
             if(writing.length()>0)chip(c,writing,w-12,72,w/2,16,true);
             if(listShown)panel(c);

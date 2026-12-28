@@ -26,6 +26,7 @@ final class SettingsStore implements SettingsCopy.Camera {
         {GradingMode.OPTIONS,GradingMode.OPTION_FAST,"flag"},
         {QuickCaptureMode.OPTIONS,QuickCaptureMode.OPTION_QUICK,"flag"},
         {UiMotion.OPTIONS,UiMotion.OPTION_ENABLED,"flag"},
+        {UiText.OPTIONS,UiText.OPTION},
     };
     private final Context context;
     private final String key;

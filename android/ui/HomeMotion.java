@@ -29,9 +29,12 @@ final class HomeMotion {
     static final int NONE=-1,CATEGORIES=0,LIST=1,ACTIONS=2,ROWS=3;
     /** Row geometry of CameraPage's single-column pages (four rows per page). */
     static final float ROWS_X=28,ROWS_TOP=148,ROWS_PITCH=62,ROWS_HEIGHT=56;
-    static final float ROW_PITCH=LibraryHome.Layout.ROW_HEIGHT+LibraryHome.Layout.ROW_GAP;
+    /** The same with 字体大小：大: still four rows, from under a tighter title. */
+    static float rowsTop(){return UiText.pick(ROWS_TOP,130);}
+    static float rowsPitch(){return UiText.pick(ROWS_PITCH,67);}
+    static float rowsHeight(){return UiText.pick(ROWS_HEIGHT,62);}
     /** A window jump of more rows than this starts the glide from here. */
-    static final float MAX_SCROLL=3*ROW_PITCH;
+    static final int MAX_SCROLL_ROWS=3;
 
     final UiMotion.RectTween focus=new UiMotion.RectTween();
     private final UiMotion.Value panel=new UiMotion.Value(),scroll=new UiMotion.Value(),fade=new UiMotion.Value(),page=new UiMotion.Value();
@@ -53,9 +56,9 @@ final class HomeMotion {
      * different group never scrolls. */
     void home(LibraryHome.Layout l,int nextPane,int categoryRow,int listRow,int first,int count,String key,int actionRow,long now){
         boolean fresh=snapNext||pane==NONE||pane==ROWS||l.width!=width,show=true;
-        if(nextPane==CATEGORIES)target.set(l.leftX,l.categoryTop(categoryRow),l.leftRight-l.leftX,LibraryHome.Layout.CATEGORY_HEIGHT,RADIUS,0);
-        else if(nextPane==ACTIONS)target.set(l.previewX,l.actionTop(actionRow),l.previewRight-l.previewX,LibraryHome.Layout.ACTION_HEIGHT,RADIUS,255);
-        else{target.set(l.listX,l.rowTop(listRow),l.listRight-l.listX,LibraryHome.Layout.ROW_HEIGHT,RADIUS,255);show=count>0;}
+        if(nextPane==CATEGORIES)target.set(l.leftX,l.categoryTop(categoryRow),l.leftRight-l.leftX,l.categoryHeight,RADIUS,0);
+        else if(nextPane==ACTIONS)target.set(l.previewX,l.actionTop(actionRow),l.previewRight-l.previewX,l.actionHeight,RADIUS,255);
+        else{target.set(l.listX,l.rowTop(listRow),l.listRight-l.listX,l.rowHeight,RADIUS,255);show=count>0;}
         if(fresh||!show||!focusVisible)focus.snap(target);
         else focus.to(target,now,ms(nextPane==pane?MOVE_MS:PANE_MS),UiMotion.SPRING);
         focusVisible=show;
@@ -65,8 +68,8 @@ final class HomeMotion {
         if(!sameList||!enabled)scroll.snap(0);
         else if(first!=listFirst){
             scroll.update(now);
-            float from=scroll.value()+(first-listFirst)*ROW_PITCH;
-            scroll.snap(Math.max(-MAX_SCROLL,Math.min(MAX_SCROLL,from)));scroll.to(0,now,SCROLL_MS,UiMotion.EASE_OUT);
+            float pitch=l.rowHeight+l.rowGap,limit=MAX_SCROLL_ROWS*pitch,from=scroll.value()+(first-listFirst)*pitch;
+            scroll.snap(Math.max(-limit,Math.min(limit,from)));scroll.to(0,now,SCROLL_MS,UiMotion.EASE_OUT);
         }
         pane=nextPane;width=l.width;listFirst=first;listCount=count;listKey=key;snapNext=false;
     }
@@ -75,7 +78,7 @@ final class HomeMotion {
      * position on its page of four, pageFirst the first row of that page. */
     void rows(float pageWidth,int row,int pageFirst,int count,long now){
         boolean fresh=snapNext||pane!=ROWS||pageWidth!=width||pageFirst!=listFirst,show=count>0;
-        target.set(ROWS_X,ROWS_TOP+row*ROWS_PITCH,pageWidth-2*ROWS_X,ROWS_HEIGHT,RADIUS,255);
+        target.set(ROWS_X,rowsTop()+row*rowsPitch(),pageWidth-2*ROWS_X,rowsHeight(),RADIUS,255);
         if(fresh||!show||!focusVisible)focus.snap(target);
         else focus.to(target,now,ms(MOVE_MS),UiMotion.SPRING);
         focusVisible=show;panel.snap(0);scroll.snap(0);

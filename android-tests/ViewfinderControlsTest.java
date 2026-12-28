@@ -655,6 +655,12 @@ public final class ViewfinderControlsTest {
             w.press(UiKeyActions.UP);w.press(UiKeyActions.UP);w.press(UiKeyActions.UP);w.press(UiKeyActions.UP);
             check(w.selected()==24&&w.firstVisible()==22,"moving up over the last rows moves the highlight only");
             w.press(UiKeyActions.UP);check(w.selected()==23&&w.firstVisible()==21,"then the rows scroll again");
+            w.rotate(D2,-60);check(w.selected()==0,"the dial stops at the top");
+            w.press(UiKeyActions.UP,true);check(w.selected()==0,"a held key stops at the top");
+            w.press(UiKeyActions.UP);check(w.selected()==28,"a new press goes on to the last row");
+            w.press(UiKeyActions.DOWN,true);check(w.selected()==28,"a held key stops at the end");
+            w.rotate(D2,1);check(w.selected()==28,"so does the dial");
+            w.press(UiKeyActions.DOWN);check(w.selected()==0,"and a new press returns to the first");
             for(int row=0;row<29;row++)check(PanelMotion.windowStart(row,29)==UiList.windowStart(row,29,7,2),"shared rule at "+row);
             w.press(UiKeyActions.BACK);check(!w.panelOpen()&&w.firstVisible()==0&&w.rowCount()==0,"closed: no window");
             // Short lists (settings, options) never scroll.

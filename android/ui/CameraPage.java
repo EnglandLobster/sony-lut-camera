@@ -101,11 +101,14 @@ final class CameraPage extends SonyReviewView {
     private final UiDraw.Fit fits=new UiDraw.Fit();
     /** One line each, shortened once and reused (UiDraw.Fit). */
     private String fit(String s,float width,float size){return fits.fit(paint,s,width,size);}
+    /** One text cut to a width, at the size 字体大小 gives it (UiDraw.Fit.size). */
+    private void line(Canvas c,String s,float x,float y,float width,float standard,int color){float size=fits.size(paint,s,width,standard);text(c,fit(s,width,size),x,y,size,color);}
+    private void lineRight(Canvas c,String s,float x,float y,float width,float standard,int color){float size=fits.size(paint,s,width,standard);right(c,fit(s,width,size),x,y,size,color);}
+    private static float at(float standard,float big){return UiText.pick(standard,big);}
     private void round(Canvas c,float x,float y,float r,float b,int color){paint.setStyle(Paint.Style.FILL);paint.setColor(color);rect.set(x,y,r,b);c.drawRoundRect(rect,10,10,paint);}
     private void stroke(Canvas c,float x,float y,float r,float b,float radius,int color){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1);paint.setColor(color);rect.set(x+.5f,y+.5f,r-.5f,b-.5f);c.drawRoundRect(rect,radius,radius,paint);paint.setStyle(Paint.Style.FILL);}
     private void outline(Canvas c,float x,float y,float r,float b,boolean focus){stroke(c,x,y,r,b,10,focus?ACCENT:LINE);}
-    private void badge(Canvas c,String value,float x,float y,boolean focus){if(value.length()==0)return;right(c,fit(value,92,15),x,y,15,focus?ACCENT:MUTED);}
-    private LibraryHome.Layout layout(float width){if(layout==null||layout.width!=width)layout=new LibraryHome.Layout(width);return layout;}
+    private LibraryHome.Layout layout(float width){if(layout==null||layout.width!=width||layout.large!=UiText.large())layout=new LibraryHome.Layout(width);return layout;}
     /** "3 / 12" for the single-column pages, rebuilt only when it changes. */
     private String position="";private int positionAt=-1,positionOf=-1;
     private String position(int at,int of){if(at!=positionAt||of!=positionOf){positionAt=at;positionOf=of;position=(at+1)+" / "+of;}return position;}
@@ -119,7 +122,7 @@ final class CameraPage extends SonyReviewView {
         float w=logicalWidth;Home h=home;LibraryHome.Layout l=null;
         if(h!=null){
             l=layout(w);
-            int firstGroup=UiList.pageStart(h.category,h.categories.size(),LibraryHome.CATEGORY_ROWS),first=LibraryHome.listStart(h.selected,h.luts.size());
+            int firstGroup=UiList.pageStart(h.category,h.categories.size(),l.categoryRows),first=LibraryHome.listStart(h.selected,h.luts.size());
             motion.home(l,h.categoryFocus?HomeMotion.CATEGORIES:h.actionsFocus?HomeMotion.ACTIONS:HomeMotion.LIST,h.category-firstGroup,h.selected-first,first,h.luts.size(),h.group,h.action,now);
         }else{int first=UiList.pageStart(selected,rows.size(),4);motion.rows(w,UiList.clamp(selected,rows.size())-first,first,rows.size(),now);}
         boolean moving=motion.advance(now);
@@ -180,24 +183,36 @@ final class CameraPage extends SonyReviewView {
     }
     /** Single-column pages: settings, import, help, notices. */
     private void drawRows(Canvas c,float w){
-        text(c,"LUT CAMERA",28,34,15,ACCENT);right(c,section,w-28,34,15,MUTED);
+        line(c,"LUT CAMERA",28,34,w/2-28,15,ACCENT);lineRight(c,section,w-28,34,w/2-40,15,MUTED);
         paint.setColor(LINE);c.drawRect(28,52,w-28,53,paint);
-        text(c,fit(title,w-56,29),28,94,29,TEXT);text(c,fit(subtitle,w-56,16),28,123,16,MUTED);
+        line(c,title,28,at(94,88),w-56,29,TEXT);line(c,subtitle,28,at(123,116),w-56,16,MUTED);
+        float rowsTop=HomeMotion.rowsTop(),pitch=HomeMotion.rowsPitch(),height=HomeMotion.rowsHeight();
         int first=UiList.pageStart(selected,rows.size(),4),last=Math.min(rows.size(),first+4);
-        for(int i=first;i<last;i++){float y=HomeMotion.ROWS_TOP+(i-first)*HomeMotion.ROWS_PITCH;round(c,28,y,w-28,y+HomeMotion.ROWS_HEIGHT,PANEL);outline(c,28,y,w-28,y+HomeMotion.ROWS_HEIGHT,false);}
+        for(int i=first;i<last;i++){float y=rowsTop+(i-first)*pitch;round(c,28,y,w-28,y+height,PANEL);outline(c,28,y,w-28,y+height,false);}
         if(!rows.isEmpty())drawFocus(c);
-        for(int i=first;i<last;i++)row(c,rows.get(i),i==selected,28,HomeMotion.ROWS_TOP+(i-first)*HomeMotion.ROWS_PITCH,w-28,w-190);
-        if(rows.isEmpty()){round(c,28,157,w-28,335,PANEL);outline(c,28,157,w-28,335,false);text(c,fit(empty,w-104,23),50,222,23,TEXT);text(c,fit(busy?I18n.t("请稍候，正在处理…"):emptyDetail,w-104,17),50,265,17,MUTED);}
-        if(note.length()>0)text(c,fit(note,w-118,15),28,422,15,MUTED);
-        if(rows.size()>4)right(c,position(selected,rows.size()),w-28,422,15,ACCENT);
+        for(int i=first;i<last;i++)row(c,rows.get(i),i==selected,28,rowsTop+(i-first)*pitch,w-28,w-190);
+        if(rows.isEmpty()){round(c,28,157,w-28,335,PANEL);outline(c,28,157,w-28,335,false);line(c,empty,50,222,w-104,23,TEXT);line(c,busy?I18n.t("请稍候，正在处理…"):emptyDetail,50,265,w-104,17,MUTED);}
+        if(note.length()>0)line(c,note,28,at(422,424),w-at(118,132),15,MUTED);
+        if(rows.size()>4)lineRight(c,position(selected,rows.size()),w-28,at(422,424),at(118,90),15,ACCENT);
         paint.setColor(LINE);c.drawRect(28,437,w-28,438,paint);
-        text(c,fit(footer,w-56,17),28,465,17,TEXT);
+        line(c,footer,28,at(465,466),w-56,17,TEXT);
     }
     private void row(Canvas c,Row row,boolean focus,float x,float y,float right,float textWidth){
+        if(UiText.large()){
+            // The value sits beside the title and the detail gets the whole row.
+            float badge=0,base=row.detail.length()==0?y+40:y+28;
+            if(row.badge.length()>0){
+                float size=fits.size(paint,row.badge,170,15);String value=fit(row.badge,170,size);
+                right(c,value,right-16,base,size,focus?ACCENT:MUTED);badge=paint.measureText(value)+14;
+            }
+            line(c,row.title,x+17,base,right-x-33-badge,20,TEXT);
+            line(c,row.detail,x+17,y+52,right-x-33,13,focus?0xffc2c8c7:MUTED);
+            return;
+        }
         float available=Math.min(textWidth,right-x-150);
         text(c,fit(row.title,available,20),x+17,y+25,20,TEXT);
         text(c,fit(row.detail,available,13),x+17,y+45,13,focus?0xffc2c8c7:MUTED);
-        badge(c,row.badge,right-16,y+33,focus);
+        if(row.badge.length()>0)right(c,fit(row.badge,92,15),right-16,y+33,15,focus?ACCENT:MUTED);
     }
     static final int CATEGORY_FILL=0xff2d261b,CATEGORY_CURRENT=0xff1c2429,DIM_OUTLINE=0xff56605f;
     /** Right column, on the 0–1024 panel scale: the info card has faded out
@@ -206,36 +221,37 @@ final class CameraPage extends SonyReviewView {
     private void drawHome(Canvas c,Home h,LibraryHome.Layout l){
         float w=l.width,top=LibraryHome.Layout.CONTENT_TOP;
         // Top bar (40 px): name, save mode pill, focus / total on the right.
-        text(c,"LUT CAMERA",LibraryHome.Layout.SIDE,26,15,ACCENT);
-        paint.setTextSize(15);float pillX=LibraryHome.Layout.SIDE+paint.measureText("LUT CAMERA")+12;
-        if(h.pill.length()>0){paint.setTextSize(12);float pw=paint.measureText(h.pill)+16;
-            stroke(c,pillX,10,pillX+pw,30,9,LINE);
-            text(c,h.pill,pillX+8,24,12,TEXT);pillX+=pw;}
-        right(c,fit(h.status,w-LibraryHome.Layout.SIDE-pillX-16,13),w-LibraryHome.Layout.SIDE,25,13,MUTED);
+        float name=UiText.size(15),tag=UiText.size(12);
+        text(c,"LUT CAMERA",LibraryHome.Layout.SIDE,26,name,ACCENT);
+        paint.setTextSize(name);float pillX=LibraryHome.Layout.SIDE+paint.measureText("LUT CAMERA")+12;
+        if(h.pill.length()>0){paint.setTextSize(tag);float pw=paint.measureText(h.pill)+16;
+            stroke(c,pillX,at(10,7),pillX+pw,at(30,33),9,LINE);
+            text(c,h.pill,pillX+8,at(24,26),tag,TEXT);pillX+=pw;}
+        lineRight(c,h.status,w-LibraryHome.Layout.SIDE,at(25,26),w-LibraryHome.Layout.SIDE-pillX-16,13,MUTED);
         paint.setColor(LINE);c.drawRect(0,LibraryHome.Layout.TOP,w,LibraryHome.Layout.TOP+1,paint);
-        int firstGroup=UiList.pageStart(h.category,h.categories.size(),LibraryHome.CATEGORY_ROWS),lastGroup=Math.min(h.categories.size(),firstGroup+LibraryHome.CATEGORY_ROWS);
-        int first=LibraryHome.listStart(h.selected,h.luts.size()),last=Math.min(h.luts.size(),first+LibraryHome.LIST_ROWS);
+        int firstGroup=UiList.pageStart(h.category,h.categories.size(),l.categoryRows),lastGroup=Math.min(h.categories.size(),firstGroup+l.categoryRows);
+        int first=LibraryHome.listStart(h.selected,h.luts.size()),last=Math.min(h.luts.size(),first+l.listRows);
         boolean listFocus=!h.categoryFocus&&!h.actionsFocus;
         // Right column state: 0 = photo above the info card, 1024 = LUT actions open.
         // The info card is gone before the action rows appear (and back), so
         // their texts never sit on top of each other.
         int open=h.luts.isEmpty()?0:motion.panel(),cardAlpha=open>=CARD_GONE?0:255*(CARD_GONE-open)/CARD_GONE,actionAlpha=open<=ACTIONS_FROM?0:255*(open-ACTIONS_FROM)/(UiMotion.PROGRESS_MAX-ACTIONS_FROM);
         float slide=HomeMotion.ACTION_SLIDE*(UiMotion.PROGRESS_MAX-open)/UiMotion.PROGRESS_MAX,photoBottom=UiMotion.interpolate(l.previewBottom,l.compactBottom,open);
-        float offset=motion.scroll();int extra=offset==0?0:(int)Math.ceil(Math.abs(offset)/HomeMotion.ROW_PITCH);
+        float offset=motion.scroll();int extra=offset==0?0:(int)Math.ceil(Math.abs(offset)/(l.rowHeight+l.rowGap));
         int from=Math.max(0,first-extra),to=Math.min(h.luts.size(),last+extra);
 
         // Under the highlight: the current category's tint, the LUT rows, the
         // info card and the action rows.
-        if(!h.categoryFocus&&h.category>=firstGroup&&h.category<lastGroup){float y=l.categoryTop(h.category-firstGroup);round(c,l.leftX,y,l.leftRight,y+LibraryHome.Layout.CATEGORY_HEIGHT,CATEGORY_CURRENT);}
+        if(!h.categoryFocus&&h.category>=firstGroup&&h.category<lastGroup){float y=l.categoryTop(h.category-firstGroup);round(c,l.leftX,y,l.leftRight,y+l.categoryHeight,CATEGORY_CURRENT);}
         if(h.luts.isEmpty()){
             round(c,l.listX,top,l.listRight,l.cardBottom,PANEL);outline(c,l.listX,top,l.listRight,l.cardBottom,false);
             float mid=(top+l.cardBottom)/2;
-            text(c,fit(h.empty,l.listRight-l.listX-28,20),l.listX+14,mid-6,20,TEXT);
-            text(c,fit(busy?I18n.t("请稍候，正在处理…"):h.emptyDetail,l.listRight-l.listX-28,13),l.listX+14,mid+20,13,MUTED);
+            line(c,h.empty,l.listX+14,mid-6,l.listRight-l.listX-28,20,TEXT);
+            line(c,busy?I18n.t("请稍候，正在处理…"):h.emptyDetail,l.listX+14,mid+at(20,24),l.listRight-l.listX-28,13,MUTED);
         }else{
             // A gliding window is clipped to the list column.
             c.save();c.clipRect(l.listX,top,l.listRight,l.cardBottom);
-            for(int i=from;i<to;i++){float y=l.rowTop(i-first)+offset;if(y<l.cardBottom&&y+LibraryHome.Layout.ROW_HEIGHT>top)round(c,l.listX,y,l.listRight,y+LibraryHome.Layout.ROW_HEIGHT,PANEL);}
+            for(int i=from;i<to;i++){float y=l.rowTop(i-first)+offset;if(y<l.cardBottom&&y+l.rowHeight>top)round(c,l.listX,y,l.listRight,y+l.rowHeight,PANEL);}
             c.restore();
         }
         if(cardAlpha>0){round(c,l.previewX,l.cardTop,l.previewRight,l.cardBottom,alpha(PANEL,cardAlpha));stroke(c,l.previewX,l.cardTop,l.previewRight,l.cardBottom,10,alpha(LINE,cardAlpha));}
@@ -244,7 +260,7 @@ final class CameraPage extends SonyReviewView {
         if(actionAlpha>0){
             c.save();c.clipRect(l.previewX,actionsClip,l.previewRight,BAND_BOTTOM);
             for(int i=0;i<h.actions.size()&&i<LibraryHome.Layout.ACTION_ROWS;i++){
-                float y=l.actionTop(i)+slide,b=y+LibraryHome.Layout.ACTION_HEIGHT;
+                float y=l.actionTop(i)+slide,b=y+l.actionHeight;
                 round(c,l.previewX,y,l.previewRight,b,alpha(PANEL,actionAlpha));stroke(c,l.previewX,y,l.previewRight,b,10,alpha(LINE,actionAlpha));
             }
             c.restore();
@@ -256,14 +272,15 @@ final class CameraPage extends SonyReviewView {
         for(int i=firstGroup;i<lastGroup;i++){
             Row row=h.categories.get(i);float y=l.categoryTop(i-firstGroup);boolean active=i==h.category;
             int color=active?(h.categoryFocus?ACCENT:TEXT):MUTED;
-            paint.setTextSize(13);float countWidth=paint.measureText(row.badge)+6;
-            text(c,fit(row.title,l.leftRight-l.leftX-24-countWidth,16),l.leftX+12,y+28,16,color);
-            right(c,row.badge,l.leftRight-10,y+28,13,active?color:MUTED);
+            float count=UiText.size(13);
+            paint.setTextSize(count);float countWidth=paint.measureText(row.badge)+6;
+            line(c,row.title,l.leftX+12,y+at(28,37),l.leftRight-l.leftX-24-countWidth,16,color);
+            right(c,row.badge,l.leftRight-10,y+at(28,37),count,active?color:MUTED);
         }
         // Middle column: a six-row window on the LUT list.
         if(!h.luts.isEmpty()){
             c.save();c.clipRect(l.listX,top,l.listRight,l.cardBottom);
-            for(int i=from;i<to;i++){float y=l.rowTop(i-first)+offset;if(y<l.cardBottom&&y+LibraryHome.Layout.ROW_HEIGHT>top)lutRow(c,h.luts.get(i),i==h.selected,listFocus,l.listX,y,l.listRight);}
+            for(int i=from;i<to;i++){float y=l.rowTop(i-first)+offset;if(y<l.cardBottom&&y+l.rowHeight>top)lutRow(c,h.luts.get(i),i==h.selected,listFocus,l.listX,y,l.listRight,l.rowHeight);}
             c.restore();
         }
         // Right column: un-cropped reference photo above the info card, or,
@@ -276,18 +293,19 @@ final class CameraPage extends SonyReviewView {
             int fade=motion.fade();
             if(previewFrom!=null&&fade<255)photo(c,previewFrom,ix,iy,iw,ih,255);
             photo(c,preview,ix,iy,iw,ih,fade);
-        }else if(!h.luts.isEmpty()){text(c,fit(previewLoading?I18n.t("正在生成效果参考"):previewMessage,iw-12,14),ix+8,iy+ih/2,14,MUTED);}
+        }else if(!h.luts.isEmpty()){line(c,previewLoading?I18n.t("正在生成效果参考"):previewMessage,ix+8,iy+ih/2,iw-12,14,MUTED);}
         float cw=l.previewRight-l.previewX-24;
         if(h.info!=null&&cardAlpha>0){
-            text(c,fit(h.info.title,cw,17),l.previewX+12,l.cardTop+27,17,alpha(TEXT,cardAlpha));
-            text(c,fit(h.info.detail,cw,12),l.previewX+12,l.cardTop+48,12,alpha(MUTED,cardAlpha));
-            text(c,fit(h.info.badge,cw,12),l.previewX+12,l.cardTop+66,12,alpha(MUTED,cardAlpha));}
+            line(c,h.info.title,l.previewX+12,l.cardTop+at(27,29),cw,17,alpha(TEXT,cardAlpha));
+            line(c,h.info.detail,l.previewX+12,l.cardTop+at(48,55),cw,12,alpha(MUTED,cardAlpha));
+            line(c,h.info.badge,l.previewX+12,l.cardTop+at(66,79),cw,12,alpha(MUTED,cardAlpha));}
         if(actionAlpha>0){c.save();c.clipRect(l.previewX,actionsClip,l.previewRight,BAND_BOTTOM);drawActions(c,h,l,cw,slide,actionAlpha);c.restore();}
         // Bottom bar (38 px): hints and position.
         paint.setColor(LINE);c.drawRect(0,LibraryHome.Layout.BOTTOM,w,LibraryHome.Layout.BOTTOM+1,paint);
-        paint.setTextSize(14);float counterWidth=h.counter.length()==0?0:paint.measureText(h.counter)+16;
-        text(c,fit(h.hint,w-2*LibraryHome.Layout.SIDE-counterWidth,15),LibraryHome.Layout.SIDE,467,15,TEXT);
-        if(h.counter.length()>0)right(c,h.counter,w-LibraryHome.Layout.SIDE,467,14,ACCENT);
+        float counter=UiText.size(14);
+        paint.setTextSize(counter);float counterWidth=h.counter.length()==0?0:paint.measureText(h.counter)+16;
+        line(c,h.hint,LibraryHome.Layout.SIDE,467,w-2*LibraryHome.Layout.SIDE-counterWidth,15,TEXT);
+        if(h.counter.length()>0)right(c,h.counter,w-LibraryHome.Layout.SIDE,467,counter,ACCENT);
     }
     /** Fits a reference photo into the frame, whole and unstretched. */
     private void photo(Canvas c,Bitmap bitmap,float ix,float iy,float iw,float ih,int alpha){
@@ -301,25 +319,27 @@ final class CameraPage extends SonyReviewView {
     private void drawActions(Canvas c,Home h,LibraryHome.Layout l,float cw,float slide,int alpha){
         float tt=l.actionTitleTop+slide;
         if(h.info!=null){
-            text(c,fit(h.info.title,cw,17),l.previewX+12,tt+19,17,alpha(TEXT,alpha));
-            text(c,fit(h.info.detail,cw,12),l.previewX+12,tt+38,12,alpha(MUTED,alpha));
+            line(c,h.info.title,l.previewX+12,tt+at(19,23),cw,17,alpha(TEXT,alpha));
+            line(c,h.info.detail,l.previewX+12,tt+at(38,47),cw,12,alpha(MUTED,alpha));
         }
         for(int i=0;i<h.actions.size()&&i<LibraryHome.Layout.ACTION_ROWS;i++){
             Row row=h.actions.get(i);float y=l.actionTop(i)+slide;boolean focus=h.actionsFocus&&i==h.action;
-            text(c,fit(row.title,cw,16),l.previewX+14,y+20,16,alpha(focus?ACCENT:TEXT,alpha));
-            text(c,fit(row.detail,cw,11),l.previewX+14,y+36,11,alpha(focus?0xffc2c8c7:MUTED,alpha));
+            line(c,row.title,l.previewX+14,y+at(20,25),cw,16,alpha(focus?ACCENT:TEXT,alpha));
+            line(c,row.detail,l.previewX+14,y+at(36,47),cw,11,alpha(focus?0xffc2c8c7:MUTED,alpha));
         }
     }
     /** One LUT row's text (its box is drawn under the focus highlight). */
-    private void lutRow(Canvas c,Row row,boolean selected,boolean listFocus,float x,float y,float right){
-        float b=y+LibraryHome.Layout.ROW_HEIGHT;
+    private void lutRow(Canvas c,Row row,boolean selected,boolean listFocus,float x,float y,float right,float height){
+        float b=y+height;
         if(selected&&!listFocus)stroke(c,x,y,right,b,10,DIM_OUTLINE);
         boolean bright=listFocus||selected;
-        paint.setTextSize(13);float badgeWidth=row.badge.length()==0?0:paint.measureText(row.badge)+10;
+        float badge=UiText.size(13);
+        paint.setTextSize(badge);float badgeWidth=row.badge.length()==0?0:paint.measureText(row.badge)+10;
+        // 大: 当前 stands in the second line, so the name keeps the whole row.
         float available=right-x-28-badgeWidth;
-        text(c,fit(row.title,available,18),x+14,y+26,18,bright?TEXT:MUTED);
-        text(c,fit(row.detail,available,12),x+14,y+46,12,selected&&listFocus?0xffc2c8c7:MUTED);
-        if(badgeWidth>0)right(c,row.badge,right-12,y+34,13,listFocus?ACCENT:MUTED);
+        line(c,row.title,x+14,y+at(26,32),UiText.large()?right-x-28:available,18,bright?TEXT:MUTED);
+        line(c,row.detail,x+14,y+at(46,58),available,12,selected&&listFocus?0xffc2c8c7:MUTED);
+        if(badgeWidth>0)right(c,row.badge,right-12,y+at(34,58),badge,listFocus?ACCENT:MUTED);
     }
     @Override public boolean onTouchEvent(MotionEvent event){if(event.getAction()!=MotionEvent.ACTION_UP)return true;
         if(home!=null){if(busy||homeTap==null||scale<=0)return true;
@@ -327,9 +347,9 @@ final class CameraPage extends SonyReviewView {
             int group=l.categoryRowAt(x,y),lut=l.listRowAt(x,y);
             if(home.actionsFocus&&l.actionRowAt(x,y)>=0){int row=l.actionRowAt(x,y);if(row<home.actions.size())homeTap.action(row);}
             else if(!home.actionsFocus&&!home.categoryFocus&&l.inPreviewColumn(x,y))homeTap.preview();
-            else if(group>=0){int row=UiList.pageStart(home.category,home.categories.size(),LibraryHome.CATEGORY_ROWS)+group;if(row<home.categories.size())homeTap.category(row);}
+            else if(group>=0){int row=UiList.pageStart(home.category,home.categories.size(),l.categoryRows)+group;if(row<home.categories.size())homeTap.category(row);}
             else if(lut>=0){int row=LibraryHome.listStart(home.selected,home.luts.size())+lut;if(row<home.luts.size())homeTap.lut(row);}
             return true;}
-        float y=event.getY()/scale;int index=UiList.pageStart(selected,rows.size(),4)+(int)((y-148)/62);
-        if(y>=148&&y<398&&index>=0&&index<rows.size()&&tap!=null&&!busy)tap.select(index);return true;}
+        float y=event.getY()/scale;int index=UiList.pageStart(selected,rows.size(),4)+(int)((y-HomeMotion.rowsTop())/HomeMotion.rowsPitch());
+        if(y>=HomeMotion.rowsTop()&&y<HomeMotion.rowsTop()+4*HomeMotion.rowsPitch()&&index>=0&&index<rows.size()&&tap!=null&&!busy)tap.select(index);return true;}
 }

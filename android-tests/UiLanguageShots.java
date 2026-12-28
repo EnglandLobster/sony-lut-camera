@@ -10,7 +10,8 @@ import java.io.FileOutputStream;
 import java.util.ArrayList;
 
 /** API10 emulator, for review only: the real PhotoHud (capture screen,
- * review, gallery) drawn with the real UIFONT.TTF in Chinese and in English
+ * review, gallery) drawn with the real UIFONT.TTF in Chinese and in English,
+ * in both text sizes (字体大小),
  * at 640×480 (4:3 LCD) and 720×480 (3:2 LCD), saved as PNGs to compare the
  * two languages side by side. The text is the app's own I18n text; the
  * camera itself cannot run on the emulator.
@@ -34,9 +35,11 @@ public final class UiLanguageShots {
         try{
             for(String language:new String[]{I18n.ZH,I18n.EN}){
                 I18n.use(language);
-                for(int width:new int[]{640,720})scenes(language,width);
+                for(int width:new int[]{640,720})for(String size:new String[]{UiText.STANDARD,UiText.LARGE}){
+                    UiText.use(size);scenes(language,width);
+                }
             }
-        }finally{I18n.use(I18n.ZH);}
+        }finally{I18n.use(I18n.ZH);UiText.use(null);}
         System.out.println("PASS_UI_LANGUAGE_SHOTS "+saved+" PNGs in "+out);
     }
 
@@ -51,7 +54,7 @@ public final class UiLanguageShots {
     static String[] t(String... zh){String[] r=new String[zh.length];for(int i=0;i<zh.length;i++)r[i]=I18n.t(zh[i]);return r;}
 
     static void scenes(String language,int width)throws Exception{
-        String tag=language+"-"+width;
+        String tag=language+"-"+width+(UiText.large()?"-large":"");
         // Live view: dial hint, settings notice, writing badge, histogram, grid.
         PhotoHud h=live();
         h.grid=CompositionGrid.THIRDS;h.writing=I18n.t("写入中");h.liveWhiteBalanceShift="A2 G1";
@@ -72,6 +75,15 @@ public final class UiLanguageShots {
         h.panelRows=new String[]{"AWB",I18n.t("日光"),I18n.t("阴影"),I18n.t("阴天"),I18n.t("白炽灯"),I18n.t("荧光灯 暖白"),I18n.t("荧光灯 冷白"),I18n.t("荧光灯 昼白"),I18n.t("荧光灯 日光"),I18n.t("闪光灯"),I18n.t("色温"),I18n.t("水下自动")};
         h.panelValues=null;h.panelSelected=6;h.panelHint=I18n.t("↑↓ 预览 · → 偏移 · ← 归零 · MENU 取消");
         shot(h,width,tag+"-wb");
+        // White balance shift grid and the colour temperature card.
+        h=live();h.panelTitle=I18n.t("白平衡");h.shiftGrid=new int[]{2,-1,-7,7,-7,7};h.panelHint=I18n.t("方向键／拨轮调整 · ● 确认 · MENU 取消");h.liveWhiteBalanceShift="A2 M1";
+        shot(h,width,tag+"-shift");
+        h=live();h.liveKelvin=true;h.kelvinRange=new WhiteBalanceKelvin.Range(2500,9900,100);h.kelvinValue=5600;h.kelvinPanelText="5600K";h.liveWhiteBalance="5600K";h.liveWhiteBalanceShift="A2 G1";h.liveFocusMode="AF-C";
+        h.panelHint=I18n.t("↑↓／拨轮调节 · → 偏移");shot(h,width,tag+"-kelvin");
+        // Focus magnifier, wide values, quick capture dot.
+        h=live();h.focusMagActive=true;h.focusMagHalfWidth=147;h.focusMagHalfHeight=147;h.focusMagLabel="DMF ×6.8";h.focusMagHint=I18n.t("↑↓←→ 移动 · ● 切换倍率 · MENU 退出");shot(h,width,tag+"-magnify");
+        h=live();h.quickCaptureStatus=QuickCaptureMode.STATUS_SAVING;h.liveFocusMode="AF-S";h.liveIso="ISO 25600";h.liveWhiteBalance=I18n.t("荧光灯 日光");h.liveWhiteBalanceShift="B7 M7";h.readout.shutterDenominator=8000;h.readout.battery=100;
+        h.showPersistentLiveHint(I18n.t("正在恢复取景…"));shot(h,width,tag+"-quick");
         // Exposure mode choice (bodies without a mode dial).
         h=live();h.panelTitle=I18n.t("曝光模式");h.panelRows=t("P 程序自动","A 光圈优先","S 快门优先","M 手动曝光");h.panelValues=null;h.panelSelected=3;
         h.panelHint=I18n.t("↑↓ 选择 · ● 确认 · MENU 返回");shot(h,width,tag+"-mode");

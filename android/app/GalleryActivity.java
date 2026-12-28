@@ -8,7 +8,7 @@ import android.view.*;
  * (see {@link GalleryBrowser}). */
 public final class GalleryActivity extends Activity {
     private GalleryBrowser browser;
-    @Override public void onCreate(Bundle saved){super.onCreate(saved);
+    @Override public void onCreate(Bundle saved){super.onCreate(saved);UiText.use(LibraryActivity.textSize(this));
         browser=new GalleryBrowser(this,new GalleryBrowser.Host(){public void left(boolean capture){
             if(capture)setResult(RESULT_OK,new android.content.Intent().putExtra("return_capture",true));finish();
         }

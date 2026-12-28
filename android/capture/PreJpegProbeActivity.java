@@ -525,7 +525,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(!processingVisible){
             processingVisible=true;ui.removeCallbacks(hideReviewStatus);
             status.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
-            status.setBackgroundColor(0xff181818);status.setGravity(Gravity.CENTER);status.setTextSize(24);
+            status.setBackgroundColor(0xff181818);status.setGravity(Gravity.CENTER);status.setTextSize(UiText.size(24));
             status.setSingleLine(false);status.setMaxLines(3);status.setVisibility(View.VISIBLE);
         }
         ui.removeCallbacks(processingTick);processingTick.run();
@@ -537,7 +537,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         processingVisible=false;awaitProcessingFrame=false;ui.removeCallbacks(processingTick);ui.removeCallbacks(restoreGraphics);
         if(!wasVisible)return;
         status.setLayoutParams(new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
-        status.setBackgroundColor(0xb0000000);status.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);status.setTextSize(17);
+        status.setBackgroundColor(0xb0000000);status.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);status.setTextSize(UiText.size(17));
     }
     private void message(final String value){ui.post(new Runnable(){public void run(){if(!destroyed){
         ui.removeCallbacks(hideReviewStatus);status.setVisibility(View.VISIBLE);status.setSingleLine(false);status.setMaxLines(3);status.setText(value);
@@ -694,7 +694,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         FrameLayout frame=new FrameLayout(this);frame.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         review=new ReviewView();review.setBackgroundColor(Color.BLACK);review.setVisibility(View.INVISIBLE);
         frame.addView(review,new FrameLayout.LayoutParams(-1,-1));
-        status=new StatusView();status.setTextSize(17);status.setMaxLines(3);status.setTextColor(Color.WHITE);
+        status=new StatusView();status.setTextSize(UiText.size(17));status.setMaxLines(3);status.setTextColor(Color.WHITE);
         status.setBackgroundColor(0xb0000000);status.setPadding(8,3,8,3);status.setText(I18n.t("检测相机拍摄接口…"));
         frame.addView(status,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         if(productUi()){productHud=new PhotoHud(this);frame.addView(productHud,new FrameLayout.LayoutParams(-1,-1));status.setVisibility(View.GONE);
@@ -3198,7 +3198,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
             }
         };
         feedback.setText(exitApp?I18n.t("正在退出应用…"):I18n.t("正在返回 LUT 库…"));
-        feedback.setTextColor(Color.WHITE);feedback.setTextSize(17);
+        feedback.setTextColor(Color.WHITE);feedback.setTextSize(UiText.size(17));
         feedback.setBackgroundColor(0xe0191b20);
         feedback.setPadding(12,6,12,6);
         page.addView(feedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
@@ -3393,7 +3393,7 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
                 if(e.getAction()==KeyEvent.ACTION_DOWN&&(e.getRepeatCount()==0||controls.repeats(action))){
                     // MENU closes the list; its release must not also leave the viewfinder.
                     if(action==UiKeys.BACK)consumeBackRelease=true;
-                    if(controlsAdjustable())controls.press(action);else controls.closePanel();
+                    if(controlsAdjustable())controls.press(action,e.getRepeatCount()>0);else controls.closePanel();
                 }
                 return true;
             }

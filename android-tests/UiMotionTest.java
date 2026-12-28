@@ -287,7 +287,7 @@ public final class UiMotionTest {
 
     private static void homeScroll(){
         LibraryHome.Layout l=new LibraryHome.Layout(640);HomeMotion m=new HomeMotion();
-        float pitch=HomeMotion.ROW_PITCH;require(pitch==65,"row pitch");
+        float pitch=LibraryHome.Layout.ROW_HEIGHT+LibraryHome.Layout.ROW_GAP;require(pitch==65,"row pitch");
         m.home(l,LIST,0,2,0,10,"全部",0,0);m.advance(0);
         // ↓ past the window: first 0 → 1. The rows start one pitch lower and glide up to 0.
         m.home(l,LIST,0,2,1,10,"全部",0,1000);
@@ -307,7 +307,7 @@ public final class UiMotionTest {
         require(m.scroll()==0,"a changed list does not glide");
         m.home(l,LIST,0,2,0,30,"长",0,4000);m.advance(4000);
         for(int first=1;first<=8;first++)m.home(l,LIST,0,2,first,30,"长",0,4000);
-        require(m.advance(4000)&&m.scroll()==HomeMotion.MAX_SCROLL,"capped at three rows");
+        require(m.advance(4000)&&m.scroll()==HomeMotion.MAX_SCROLL_ROWS*pitch,"capped at three rows");
         settle(m,4000,400);
         // Another category: new rows are simply there.
         m.home(l,CATEGORIES,1,0,0,7,"胶片",0,5000);m.advance(5000);require(m.scroll()==0&&!m.scrollActive(),"switching to the sidebar does not glide");

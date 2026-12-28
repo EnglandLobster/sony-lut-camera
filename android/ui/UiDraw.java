@@ -40,13 +40,27 @@ final class UiDraw {
         private static final int SLOTS=32;
         private final String[] source=new String[SLOTS],result=new String[SLOTS];
         private final float[] widths=new float[SLOTS],sizes=new float[SLOTS];private int next;
+        /** The size to draw this text at (字体大小, UiText): the large one when it
+         * fits, else the largest that does, down to a little under the standard
+         * one where 大 makes a column narrower. So nothing is cut in 大 that
+         * 标准 shows whole. */
+        float size(Paint paint,String s,float width,float standard){
+            float size=UiText.size(standard);
+            if(size==standard)return standard;
+            paint.setTextSize(size);float wide=paint.measureText(s);
+            if(wide<=width)return size;
+            size=Math.min(size-.5f,(float)Math.ceil(2*size*width/wide)/2);
+            for(float least=standard-2;size>=least;size-=.5f){paint.setTextSize(size);if(paint.measureText(s)<=width)return size;}
+            return standard;
+        }
         /** One line: a newline would draw as a box glyph in the camera font. */
         String fit(Paint paint,String s,float width,float size){
             paint.setTextSize(size);
             if(s.indexOf('\n')<0&&paint.measureText(s)<=width)return s;
             for(int i=0;i<SLOTS;i++){String known=source[i];if(known!=null&&widths[i]==width&&sizes[i]==size&&(known==s||known.equals(s)))return result[i];}
             String line=s.replace('\n',' '),out=line;
-            if(paint.measureText(line)>width){int n=paint.breakText(line,true,Math.max(0,width-paint.measureText("…")),null);out=line.substring(0,n)+"…";}
+            if(paint.measureText(line)>width){int n=paint.breakText(line,true,Math.max(0,width-paint.measureText("…")),null);out=line.substring(0,n)+"…";
+                android.util.Log.i("LutUI","text_cut size="+size+" width="+(int)width+" text="+line);}
             source[next]=s;result[next]=out;widths[next]=width;sizes[next]=size;next=(next+1)%SLOTS;
             return out;
         }
