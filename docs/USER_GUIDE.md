@@ -2,12 +2,12 @@
 
 **简体中文** | [English](USER_GUIDE_EN.md)
 
-**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.3** 和测试版 **v0.12.4-beta.3**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
+**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.3** 和测试版 **v0.12.4-beta.4**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
 
 > **[直接下载 LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
 > [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
 
-测试版 [v0.12.4-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.3) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.3/SonyLutCamera-v0.12.4-beta.3.apk)。拍完更快能拍下一张；新增对焦模式切换和对焦放大；「极速调色」画质更好；LUT 导入不了、存储空间不足时会说清原因。
+测试版 [v0.12.4-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.4) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.4/SonyLutCamera-v0.12.4-beta.4.apk)。拍完长时间停在「上一张照片仍在核验」时会自动放行；新增「字体大小」；菜单和 LUT 列表首尾循环。
 
 **操作路线：准备 APK 和安装工具 → 相机设为 MTP → 连接电脑 → 选择本地 APK 安装 → 相机里打开 LUT Camera。**
 
@@ -275,6 +275,13 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 
 ## 版本动态
 
+**v0.12.4-beta.4**（预发行测试版）
+
+- **拍完一直停在「上一张照片仍在核验」**：等不到相机的保存完成通知时，约 10 秒后自动放行，可以接着拍。遇到这种情况，最后一张请在相机回放里确认。如果是相机本身卡住，仍需要关机重开。
+- **字体大小**：菜单字看不清时，在 MENU → 应用设置 → 字体大小 改成「大」，LUT 库、设置和拍摄画面一起变大。默认是「标准」。
+- **首尾循环**：在菜单和 LUT 列表的第一项按 ↑ 到最后一项，在最后一项按 ↓ 回到第一项。按住不放，到头会停。
+- 可直接覆盖 v0.12.3 和 v0.12.4-beta.3，保留已有 LUT 和照片。
+
 **v0.12.4-beta.3**（预发行测试版）
 
 - **拍完更快能拍下一张**：照片交给相机后就回到取景，不用再等相机的“自动检视”走完，相机菜单里的设置不变。A7R II 实测，从按快门到能拍下一张，极速模式（极速抓拍＋极速调色）约 5.3 秒降到 4.4 秒，标准模式约 6.6 秒降到 6.1 秒；两次拍摄的条件不完全一样，仅供参考。
@@ -379,6 +386,6 @@ LUT Camera 已在 [README 支持机型](../README.md#支持机型) 列出的 24 
 
 ## 保存等待较久时
 
-屏幕显示「正在核验照片保存」时，照片正在写入 SD 卡，请保持相机开机、不要拔卡。等待超过 30 秒后可以按 MENU 先回到 LUT 库，应用会在后台写完，完成后就能继续拍摄。很少见的情况下一直没有恢复，等存储卡指示灯熄灭后正常关机再开机即可，不需要反复进出拍摄重试。
+屏幕显示「正在核验照片保存」时，照片正在写入 SD 卡，请保持相机开机、不要拔卡。等待超过 30 秒后可以按 MENU 先回到 LUT 库，应用会在后台写完，完成后就能继续拍摄。从 v0.12.4-beta.4 起，照片交给相机后约 10 秒还等不到保存完成通知，应用会自动放行，不用再等；最后一张请在相机回放里确认。如果是相机本身卡住、一直没有恢复，等存储卡指示灯熄灭后正常关机再开机即可，不需要反复进出拍摄重试。
 
 反馈请提供 **机型、固件版本、应用版本、出错前的操作、停在哪个画面**，以及菜单导出的 `SONYLUT/DIAG/REPORT.ZIP`。日志不包含照片和 LUT 内容。

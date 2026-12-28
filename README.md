@@ -16,7 +16,7 @@
 
 **[官网 lutcamera.com](https://lutcamera.com/)** · **[⬇ 下载 v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-测试版 [v0.12.4-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.3) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.3/SonyLutCamera-v0.12.4-beta.3.apk)。拍完更快能拍下一张；新增对焦模式切换和对焦放大；「极速调色」画质更好；LUT 导入不了、存储空间不足时会说清原因。
+测试版 [v0.12.4-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.4) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.4/SonyLutCamera-v0.12.4-beta.4.apk)。拍完长时间停在「上一张照片仍在核验」时会自动放行；新增「字体大小」；菜单和 LUT 列表首尾循环。
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -139,6 +139,13 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.4-beta.4**（预发行测试版）
+
+- **拍完一直停在「上一张照片仍在核验」**：等不到相机的保存完成通知时，约 10 秒后自动放行，可以接着拍。遇到这种情况，最后一张请在相机回放里确认。如果是相机本身卡住，仍需要关机重开。
+- **字体大小**：菜单字看不清时，在 MENU → 应用设置 → 字体大小 改成「大」，LUT 库、设置和拍摄画面一起变大。默认是「标准」。
+- **首尾循环**：在菜单和 LUT 列表的第一项按 ↑ 到最后一项，在最后一项按 ↓ 回到第一项。按住不放，到头会停。
+- 可直接覆盖 v0.12.3 和 v0.12.4-beta.3，保留已有 LUT 和照片。
 
 **v0.12.4-beta.3**（预发行测试版）
 

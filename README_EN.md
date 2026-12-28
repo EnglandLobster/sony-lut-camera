@@ -16,7 +16,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 
 **[Website: lutcamera.com](https://lutcamera.com/en/)** · **[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide](docs/USER_GUIDE_EN.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
-Beta [v0.12.4-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.3) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.3/SonyLutCamera-v0.12.4-beta.3.apk). The next shot is ready sooner; new focus mode switching and focus magnifier; better quality in Fast grading; clear reasons when a LUT cannot be imported or storage is full.
+Beta [v0.12.4-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.4) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.4/SonyLutCamera-v0.12.4-beta.4.apk). The app no longer keeps waiting on "Still checking the last photo"; new Text Size setting; menus and the LUT list run round.
 
 <img src="docs/images/lut-library-en.png" alt="The LUT library home screen of LUT Camera in English" width="640">
 
@@ -139,6 +139,13 @@ If something goes wrong, choose **MENU → Export Diagnostics** in the app. The 
 The log contains no photos or LUT contents and is never uploaded automatically. See the [diagnostics notes](docs/DIAGNOSTICS.md) (Chinese).
 
 ## What's new
+
+**v0.12.4-beta.4** (pre-release)
+
+- **Stuck on "Still checking the last photo" after a shot**: when the camera never says the save is complete, the app now stops waiting after about 10 seconds and you can keep shooting. If this happens, check the last photo in the camera's playback. If the camera itself is stuck, you still need to turn it off and on.
+- **Text Size**: if the menus are hard to read, set MENU → App Settings → Text Size to Large. The LUT library, settings and shooting screens all get larger. The default is Standard.
+- **Lists run round**: in the menus and the LUT list, ↑ on the first item goes to the last one and ↓ on the last item returns to the first. Holding the key stops at the end.
+- Installs over v0.12.3 and v0.12.4-beta.3, keeping your LUTs and photos.
 
 **v0.12.4-beta.3** (pre-release)
 

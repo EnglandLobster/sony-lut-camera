@@ -1,3 +1,20 @@
+# v0.12.4-beta.4 测试包
+
+[下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.4/SonyLutCamera-v0.12.4-beta.4.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.4) · [安装教程](USER_GUIDE.md) · [English guide](USER_GUIDE_EN.md)
+
+版本代码 170。最新正式版为 v0.12.3，想要稳定请继续用正式版。沿用原应用包名和签名。
+
+- **拍完一直停在「上一张照片仍在核验」**：等不到相机的保存完成通知时，约 10 秒后自动放行，可以接着拍。遇到这种情况，最后一张请在相机回放里确认。如果是相机本身卡住，仍需要关机重开。
+- **字体大小**：菜单字看不清时，在 MENU → 应用设置 → 字体大小 改成「大」，LUT 库、设置和拍摄画面一起变大。默认是「标准」。
+- **首尾循环**：在菜单和 LUT 列表的第一项按 ↑ 到最后一项，在最后一项按 ↓ 回到第一项。按住不放，到头会停。
+- 可直接覆盖 v0.12.3 和 v0.12.4-beta.3，保留已有 LUT 和照片。
+
+通过主机测试和 API 10 模拟器测试，没有装到真机上。促成这次改动的用户反馈没有日志，那台相机当时停在哪一步没有证实，见 [说明](compatibility/NAMED_STORE_HANDOFF.md)。
+
+## 历史发行记录
+
+较早的版本只保留说明，不再提供下载，请用最新的正式版或测试版。
+
 # v0.12.4-beta.3 测试包
 
 [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.3/SonyLutCamera-v0.12.4-beta.3.apk) · [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.3) · [安装教程](USER_GUIDE.md) · [English guide](USER_GUIDE_EN.md)
@@ -13,10 +30,6 @@
 - 默认画质的成片不变。可直接覆盖 v0.12.3 和 v0.12.4-beta.2，保留已有 LUT 和照片。
 
 对焦模式和对焦放大来自 latteye 的 PR #27。机主在 A7R II 上用过这一版的主要改动，没有发现问题；文件名提示和存储错误文字是之后加入的。最终包通过主机测试和 API 10 模拟器测试，没有装到真机上。
-
-## 历史发行记录
-
-较早的版本只保留说明，不再提供下载，请用最新的正式版或测试版。
 
 # v0.12.4-beta.2 测试包
 

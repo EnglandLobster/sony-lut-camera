@@ -2,12 +2,12 @@
 
 [简体中文](USER_GUIDE.md) | **English**
 
-**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3** and the beta **v0.12.4-beta.3**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
+**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3** and the beta **v0.12.4-beta.4**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
 
 > **[Download LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
 > The [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) also has the source archive, build info and SHA-256 checksums. Install the `.apk`; `Source code.zip` is source code, not an installer. To build it yourself, see [Build](BUILD.md).
 
-Beta [v0.12.4-beta.3](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.3) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.3/SonyLutCamera-v0.12.4-beta.3.apk). The next shot is ready sooner; new focus mode switching and focus magnifier; better quality in Fast grading; clear reasons when a LUT cannot be imported or storage is full.
+Beta [v0.12.4-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.4) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.4/SonyLutCamera-v0.12.4-beta.4.apk). The app no longer keeps waiting on "Still checking the last photo"; new Text Size setting; menus and the LUT list run round.
 
 **Overview: get the APK and the installer → set the camera to MTP → connect it to the computer → install the local APK → open LUT Camera on the camera.**
 
@@ -119,7 +119,7 @@ Live view shows the camera's own colors. Compare looks on the reference photos o
 
 Half-press to focus, then press fully to shoot. The camera focuses directly on a half-press, so the live view colors stay the same. When saving is done the LUT photo is shown; half-press to return to live view. Version 0.11.0 and earlier always saved two JPEGs (original and LUT photo); **from 0.11.1** only the LUT photo is saved by default (24 MP JPEG on the A6300). In the LUT library press MENU → **Save Mode** and use the center button to switch between three modes: **LUT only**; **+Original**, which also saves an ungraded JPEG with every press; and **+RAW**, which also saves the camera RAW with the same file number (for example DSC00512.ARW and DSC00512.JPG), just like the camera's own RAW+JPEG. The RAW has no LUT colors, is not shown in the app's gallery, and is opened with software on a computer. LUT only is the fastest: about 0.7–1 s per photo faster on the A6300, and more on bodies without a save-complete notice (A7, A6000 and others); +RAW is close to LUT only on the A6300. The live view info bar shows the current JPEG quality. The top setting depends on the camera: bodies with EXTRA FINE use EXTRA FINE, while some A6000s use FINE.
 
-**From 0.11.1**, bodies with a save-complete notice (such as the A6300 and A6500) can shoot again as soon as the LUT photo is out in LUT only and +RAW; the card write finishes in the background and **Writing** shows at the top right. If you press PLAY or MENU while it is writing, the gallery or the LUT library opens once the write is done; keep the camera on meanwhile. Bodies without that notice (A7, A6000 and others) still waited for each write in 0.11.1; **from 0.12.0** they can also shoot again once the LUT photo is out, and a photo the app cannot recognize 4 s after saving is handed to the camera: it does not appear in the app's gallery, but it is in the camera's own playback. +Original still waits for each photo, and also hands over the original or the LUT photo when it cannot recognize it in time.
+**From 0.11.1**, bodies with a save-complete notice (such as the A6300 and A6500) can shoot again as soon as the LUT photo is out in LUT only and +RAW; the card write finishes in the background and **Writing** shows at the top right. If you press PLAY or MENU while it is writing, the gallery or the LUT library opens once the write is done; keep the camera on meanwhile. Bodies without that notice (A7, A6000 and others) still waited for each write in 0.11.1; **from 0.12.0** they can also shoot again once the LUT photo is out, and a photo the app cannot recognize 4 s after saving is handed to the camera: it does not appear in the app's gallery, but it is in the camera's own playback. Bodies with the notice do the same when it has not come after 10 s. +Original still waits for each photo, and also hands over the original or the LUT photo when it cannot recognize it in time.
 
 ### Interface language / 语言
 
@@ -276,6 +276,13 @@ When [reporting a problem](https://github.com/EnglandLobster/sony-lut-camera/iss
 
 ## What's new
 
+**v0.12.4-beta.4** (pre-release)
+
+- **Stuck on "Still checking the last photo" after a shot**: when the camera never says the save is complete, the app now stops waiting after about 10 seconds and you can keep shooting. If this happens, check the last photo in the camera's playback. If the camera itself is stuck, you still need to turn it off and on.
+- **Text Size**: if the menus are hard to read, set MENU → App Settings → Text Size to Large. The LUT library, settings and shooting screens all get larger. The default is Standard.
+- **Lists run round**: in the menus and the LUT list, ↑ on the first item goes to the last one and ↓ on the last item returns to the first. Holding the key stops at the end.
+- Installs over v0.12.3 and v0.12.4-beta.3, keeping your LUTs and photos.
+
 **v0.12.4-beta.3** (pre-release)
 
 - **Ready for the next shot sooner**: live view returns once the photo is handed to the camera, without waiting for the camera's Auto Review to finish. Your camera menu setting is not changed. Measured on an A7R II from pressing the shutter to being ready again: about 5.3 s down to 4.4 s with Quick capture and Fast grading on, and about 6.6 s down to 6.1 s in the standard mode. The two sessions were not shot under exactly the same conditions, so take this as a guide.
@@ -381,6 +388,6 @@ Reopen LUT Camera and in the LUT library press **MENU → Export Diagnostics**. 
 
 ## When saving takes long
 
-While the screen shows **Checking the saved photo**, the photo is being written to the SD card: keep the camera on and do not remove the card. After waiting more than 30 s you can press MENU to go back to the LUT library first; the app finishes writing in the background and you can shoot again afterwards. In the rare case it never recovers, wait for the card access lamp to go out, then turn the camera off and on normally; there is no need to keep entering and leaving shooting to retry.
+While the screen shows **Checking the saved photo**, the photo is being written to the SD card: keep the camera on and do not remove the card. After waiting more than 30 s you can press MENU to go back to the LUT library first; the app finishes writing in the background and you can shoot again afterwards. From v0.12.4-beta.4, if no save-complete notice comes about 10 s after the photo was handed to the camera, the app stops waiting by itself; check the last photo in the camera's playback. If the camera itself is stuck and nothing recovers, wait for the card access lamp to go out, then turn the camera off and on normally; there is no need to keep entering and leaving shooting to retry.
 
 When reporting, please give the **camera model, firmware version, app version, what you did before the problem and which screen it stopped on**, plus `SONYLUT/DIAG/REPORT.ZIP` exported from the menu. The log contains no photos or LUT contents.
