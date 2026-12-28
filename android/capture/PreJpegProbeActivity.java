@@ -1811,7 +1811,10 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         if(q==null||q.file!=null){
             // storeImage itself failed: the shot already left the queue.
             event("store_handed_off","unmatched "+detail);
-            ui.post(new Runnable(){public void run(){if(!active||destroyed)close();else storeSettled();}});return;
+            ui.post(new Runnable(){public void run(){
+                if(!active||destroyed){close();return;}
+                storeSettled();if(stopAfterStore||exitAfterWrites)finishAfterWrites();
+            }});return;
         }
         if(storeEvents!=null&&storeEvents.hasNamedReceipt()&&storeTest==null)synchronized(awaitingReceipt){awaitingReceipt.add(q);}
         synchronized(storeTurn){q.handedOff=true;storeTurn.notifyAll();}
@@ -2946,8 +2949,8 @@ public class PreJpegProbeActivity extends Activity implements SurfaceHolder.Call
         // A stop Sony did not acknowledge within the limit keeps the release lock
         // but is no reason to refuse the next session: the two releases below
         // still run, and 18 of 18 field sessions that followed one in the same
-        // boot opened the camera again and 8 took a photo (ILCE-7, 7M2, 7SM2, NEX-6). From
-        // v0.12.3-beta.5 to v0.12.4-beta.3 it locked the library until a cold boot.
+        // boot opened the camera again and 8 took a photo (ILCE-7, 7M2, 7SM2, NEX-6).
+        // From v0.12.3-beta.5 to v0.12.4-beta.3 it locked the library until a cold boot.
         event("shutter_handback","direct_shutter_was_running="+(shutterStopStarted>=0)+" stopped="+stopped
             +" release_unlocked="+unlocked+" wait_ms="+(shutterStopStarted<0?0:shutterStopEnded-shutterStopStarted)
             +" unlock_ms="+(SystemClock.elapsedRealtime()-unlockAt));
