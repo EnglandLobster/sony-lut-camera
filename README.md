@@ -14,9 +14,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform: Sony PMCA](https://img.shields.io/badge/platform-Sony%20PMCA-black)](docs/compatibility/README.md)
 
-**[官网 lutcamera.com](https://lutcamera.com/)** · **[⬇ 下载 v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
-
-测试版 [v0.12.4-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.4) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.4/SonyLutCamera-v0.12.4-beta.4.apk)。拍完长时间停在「上一张照片仍在核验」时会自动放行；新增「字体大小」；菜单和 LUT 列表首尾循环。
+**[官网 lutcamera.com](https://lutcamera.com/)** · **[⬇ 下载 v0.12.4 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4/SonyLutCamera-v0.12.4.apk)** · [发行说明](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4) · [安装教程](docs/USER_GUIDE.md) · [反馈问题](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
 <img src="docs/images/lut-library.png" alt="LUT Camera 的 LUT 库首页" width="640">
 
@@ -38,7 +36,7 @@
 
 ## 安装
 
-1. 从[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3)下载 `SonyLutCamera-v0.12.3.apk`。注意选 `.apk`，`Source code` 压缩包不是安装包。
+1. 从[发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4)下载 `SonyLutCamera-v0.12.4.apk`。注意选 `.apk`，`Source code` 压缩包不是安装包。
 2. 相机 USB 连接设为 MTP，用 [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) 安装这个 APK。
 3. 在相机的应用程序列表里打开 **LUT Camera**。第一次打开时会把预装 LUT 写入 SD 卡，稍等片刻。
 
@@ -139,6 +137,22 @@ P／A／S 与 M＋ISO AUTO 下，按 ↓ 或 Fn 即选中首行「曝光补偿�
 日志不包含照片和 LUT 内容，也不会自动上传。详见[诊断日志说明](docs/DIAGNOSTICS.md)。
 
 ## 版本动态
+
+**v0.12.4**
+
+- **拍完更快能拍下一张**：套 LUT 更快，照片存下后也不用再等相机的“自动检视”走完，相机菜单里的设置不变。A7R II（4200 万像素）实测，从按快门到取景回来平均约 7.9 秒降到 6.5 秒。默认画质不变。
+- **极速调色、极速抓拍**（可选，默认关）：在 MENU → 应用设置里打开。极速调色套 LUT 更快，颜色细节略有损失；极速抓拍不放显影动画和拍后回看，右上角圆点变绿就能拍下一张。两项都开，A7R II 实测平均约 4.4 秒取景回来。
+- **对焦模式和对焦放大**：按 ↓ 在拍摄设置里切换 AF-S／AF-A／AF-C／DMF／MF（按机身支持的显示）。手动对焦时转动对焦环，画面自动放大；纯手动镜头在同一处选「对焦放大」。
+- **＋RAW 附带 XMP**：用 Lightroom 或 Camera Raw 打开 RAW，即套用同一个 LUT，强度可调。颜色与机内成片相近，不完全一致。
+- **字体大小**：菜单字看不清时，在 MENU → 应用设置 → 字体大小 改成「大」。菜单和 LUT 列表也改成首尾循环。
+- **不再一直停在「上一张照片仍在核验」**：等不到相机的保存完成通知时，约 10 秒后自动放行，最后一张请在相机回放里确认。如果是相机本身卡住，仍需要关机重开。
+- **应用设置不容易丢**：设置在存储卡上多存一份，相机重启后变回旧设置时自动恢复。更新后改过一次设置才会开始备份。
+- **LUT 导入**：支持 DaVinci Resolve 导出的 `.cube` 里写明的输入范围。文件名相机打不开时会列出来并教你改，也可以用 [lutcamera.com/rename](https://lutcamera.com/rename/) 自动改名。
+- **提示更清楚**：存储出错时分清是相机机身空间不足、存储卡满了，还是卡被写保护；进入拍摄时显示当前步骤。
+- **英文**：新用户第一次打开时可选中文或 English；新增英文安装与使用教程。
+- 可直接覆盖 v0.12.3 及 v0.12.4 各测试版，保留已有设置、LUT 和照片。
+
+速度数字：A7R II，＋RAW，新旧各 3 张，从按快门到实时取景回来；新版用的是开发中的测试包，两次拍摄的 LUT 和 ISO 不完全一样，仅供参考，不同机型快慢不同。
 
 **v0.12.4-beta.4**（预发行测试版）
 

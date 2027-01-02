@@ -2,12 +2,10 @@
 
 **简体中文** | [English](USER_GUIDE_EN.md)
 
-**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文覆盖正式版 **v0.12.3** 和测试版 **v0.12.4-beta.4**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
+**24 款 Sony 机型实测可用**，包括 α7 / α7 II 系列、A5000–A6500、RX100 III–V、RX10 II / III、RX1R II、HX / WX。本文对应正式版 **v0.12.4**。相机通过 USB 安装一次后，拍摄和调色都在机内完成。[查看支持机型](../README.md#支持机型)
 
-> **[直接下载 LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
-> [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
-
-测试版 [v0.12.4-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.4) · [下载 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.4/SonyLutCamera-v0.12.4-beta.4.apk)。拍完长时间停在「上一张照片仍在核验」时会自动放行；新增「字体大小」；菜单和 LUT 列表首尾循环。
+> **[直接下载 LUT Camera v0.12.4 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4/SonyLutCamera-v0.12.4.apk)**
+> [发行页](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4) 同时提供源码包、构建信息和 SHA-256 校验文件。选择 `.apk` 安装；`Source code.zip` 是源码，不能作为安装包使用。自行编译见 [构建说明](BUILD.md)。
 
 **操作路线：准备 APK 和安装工具 → 相机设为 MTP → 连接电脑 → 选择本地 APK 安装 → 相机里打开 LUT Camera。**
 
@@ -93,14 +91,14 @@ Windows 与 macOS 打开 PMCA 后，按钮名称相同：
 Windows PowerShell：
 
 ```powershell
-.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.3.apk"
+.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.4.apk"
 ```
 
 macOS 终端：
 
 ```sh
 chmod +x ./pmca-console-v0.18-osx
-./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.3.apk"
+./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.4.apk"
 ```
 
 如果使用 PMCA 的 Python 源码，则先按其 README 安装 Python 3 和 `requirements.txt` 里的依赖，再执行 `python3 pmca-console.py install -f "安装包完整路径"`。这不是新手图形安装路径的必需步骤。
@@ -275,6 +273,22 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 
 ## 版本动态
 
+**v0.12.4**
+
+- **拍完更快能拍下一张**：套 LUT 更快，照片存下后也不用再等相机的“自动检视”走完，相机菜单里的设置不变。A7R II（4200 万像素）实测，从按快门到取景回来平均约 7.9 秒降到 6.5 秒。默认画质不变。
+- **极速调色、极速抓拍**（可选，默认关）：在 MENU → 应用设置里打开。极速调色套 LUT 更快，颜色细节略有损失；极速抓拍不放显影动画和拍后回看，右上角圆点变绿就能拍下一张。两项都开，A7R II 实测平均约 4.4 秒取景回来。
+- **对焦模式和对焦放大**：按 ↓ 在拍摄设置里切换 AF-S／AF-A／AF-C／DMF／MF（按机身支持的显示）。手动对焦时转动对焦环，画面自动放大；纯手动镜头在同一处选「对焦放大」。
+- **＋RAW 附带 XMP**：用 Lightroom 或 Camera Raw 打开 RAW，即套用同一个 LUT，强度可调。颜色与机内成片相近，不完全一致。
+- **字体大小**：菜单字看不清时，在 MENU → 应用设置 → 字体大小 改成「大」。菜单和 LUT 列表也改成首尾循环。
+- **不再一直停在「上一张照片仍在核验」**：等不到相机的保存完成通知时，约 10 秒后自动放行，最后一张请在相机回放里确认。如果是相机本身卡住，仍需要关机重开。
+- **应用设置不容易丢**：设置在存储卡上多存一份，相机重启后变回旧设置时自动恢复。更新后改过一次设置才会开始备份。
+- **LUT 导入**：支持 DaVinci Resolve 导出的 `.cube` 里写明的输入范围。文件名相机打不开时会列出来并教你改，也可以用 [lutcamera.com/rename](https://lutcamera.com/rename/) 自动改名。
+- **提示更清楚**：存储出错时分清是相机机身空间不足、存储卡满了，还是卡被写保护；进入拍摄时显示当前步骤。
+- **英文**：新用户第一次打开时可选中文或 English；新增英文安装与使用教程。
+- 可直接覆盖 v0.12.3 及 v0.12.4 各测试版，保留已有设置、LUT 和照片。
+
+速度数字：A7R II，＋RAW，新旧各 3 张，从按快门到实时取景回来；新版用的是开发中的测试包，两次拍摄的 LUT 和 ISO 不完全一样，仅供参考，不同机型快慢不同。
+
 **v0.12.4-beta.4**（预发行测试版）
 
 - **拍完一直停在「上一张照片仍在核验」**：等不到相机的保存完成通知时，约 10 秒后自动放行，可以接着拍。遇到这种情况，最后一张请在相机回放里确认。如果是相机本身卡住，仍需要关机重开。
@@ -351,7 +365,7 @@ LUT 库左边一栏是分组：全部、常用、★ 收藏、胶片、仿机型
 
 | 遇到的问题 | 按这个顺序检查 |
 | --- | --- |
-| Releases 页面只有源码、找不到 APK | 打开本页顶部的 v0.12.3 发行链接并展开 Assets，选择 `.apk`；不要把源码压缩包改名为 `.apk`。 |
+| Releases 页面只有源码、找不到 APK | 打开本页顶部的 v0.12.4 发行链接并展开 Assets，选择 `.apk`；不要把源码压缩包改名为 `.apk`。 |
 | PMCA 没有找到相机 | 确认相机已开机 → 拔线后确认 USB 连接是 MTP → 换支持数据的线 → 直连电脑 USB 口 → 退出占用相机的程序 → 重新点击 Get camera info。 |
 | 插线后相机菜单不能操作 | 先拔 USB 线，设置 MTP 后再连接。 |
 | Finder 中没有出现 SD 卡盘符 | MTP 不是普通 U 盘模式；以 PMCA 能否读取相机信息为准。复制 LUT 或照片时可以使用读卡器。 |
@@ -386,6 +400,6 @@ LUT Camera 已在 [README 支持机型](../README.md#支持机型) 列出的 24 
 
 ## 保存等待较久时
 
-屏幕显示「正在核验照片保存」时，照片正在写入 SD 卡，请保持相机开机、不要拔卡。等待超过 30 秒后可以按 MENU 先回到 LUT 库，应用会在后台写完，完成后就能继续拍摄。从 v0.12.4-beta.4 起，照片交给相机后约 10 秒还等不到保存完成通知，应用会自动放行，不用再等；最后一张请在相机回放里确认。如果是相机本身卡住、一直没有恢复，等存储卡指示灯熄灭后正常关机再开机即可，不需要反复进出拍摄重试。
+屏幕显示「正在核验照片保存」时，照片正在写入 SD 卡，请保持相机开机、不要拔卡。等待超过 30 秒后可以按 MENU 先回到 LUT 库，应用会在后台写完，完成后就能继续拍摄。从 v0.12.4 起，照片交给相机后约 10 秒还等不到保存完成通知，应用会自动放行，不用再等；最后一张请在相机回放里确认。如果是相机本身卡住、一直没有恢复，等存储卡指示灯熄灭后正常关机再开机即可，不需要反复进出拍摄重试。
 
 反馈请提供 **机型、固件版本、应用版本、出错前的操作、停在哪个画面**，以及菜单导出的 `SONYLUT/DIAG/REPORT.ZIP`。日志不包含照片和 LUT 内容。

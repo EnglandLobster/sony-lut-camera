@@ -14,9 +14,7 @@ As far as we know, the only app that computes a **full 3D LUT** natively inside 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform: Sony PMCA](https://img.shields.io/badge/platform-Sony%20PMCA-black)](docs/compatibility/README.md)
 
-**[Website: lutcamera.com](https://lutcamera.com/en/)** · **[⬇ Download v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) · [Install guide](docs/USER_GUIDE_EN.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
-
-Beta [v0.12.4-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.4) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.4/SonyLutCamera-v0.12.4-beta.4.apk). The app no longer keeps waiting on "Still checking the last photo"; new Text Size setting; menus and the LUT list run round.
+**[Website: lutcamera.com](https://lutcamera.com/en/)** · **[⬇ Download v0.12.4 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4/SonyLutCamera-v0.12.4.apk)** · [Release notes](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4) · [Install guide](docs/USER_GUIDE_EN.md) · [Report a problem](https://github.com/EnglandLobster/sony-lut-camera/issues)
 
 <img src="docs/images/lut-library-en.png" alt="The LUT library home screen of LUT Camera in English" width="640">
 
@@ -38,7 +36,7 @@ Beta [v0.12.4-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases
 
 ## Installation
 
-1. Download `SonyLutCamera-v0.12.3.apk` from the [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3). Pick the `.apk`; the `Source code` archives are not installers.
+1. Download `SonyLutCamera-v0.12.4.apk` from the [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4). Pick the `.apk`; the `Source code` archives are not installers.
 2. Set the camera's USB connection to MTP and install the APK with [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE).
 3. Open **LUT Camera** from the camera's application list. The first launch writes the preinstalled LUTs to the SD card, so give it a moment.
 
@@ -139,6 +137,22 @@ If something goes wrong, choose **MENU → Export Diagnostics** in the app. The 
 The log contains no photos or LUT contents and is never uploaded automatically. See the [diagnostics notes](docs/DIAGNOSTICS.md) (Chinese).
 
 ## What's new
+
+**v0.12.4**
+
+- **Ready for the next shot sooner**: LUT grading is faster, and there is no more waiting for the camera's Auto Review to finish once the photo is saved. Your camera menu setting is not changed. Measured on an A7R II (42 MP), the time from pressing the shutter to live view coming back went from about 7.9 s to 6.5 s on average. The default image quality is unchanged.
+- **Fast grading and Quick capture** (optional, Off by default): turn them on in MENU → App Settings. Fast grading applies the LUT faster with a slight loss of color detail. Quick capture skips the developing animation and the review after the shot; when the dot in the top right corner turns green, you can take the next shot. With both on, live view came back after about 4.4 s on average on an A7R II.
+- **Focus mode and focus magnifier**: press ↓ and switch between AF-S / AF-A / AF-C / DMF / MF in Shooting Settings (the modes your camera supports). Turn the focus ring while focusing manually and the view magnifies. With a fully manual lens, choose Focus Magnifier in the same list.
+- **+RAW with an XMP**: open the RAW in Lightroom or Camera Raw and the same LUT is applied, with an adjustable amount. The color is close to the in-camera photo, not identical.
+- **Text Size**: if the menus are hard to read, set MENU → App Settings → Text Size to Large. The menus and the LUT list also run round from the last item to the first.
+- **No longer stuck on "Still checking the last photo"**: when the camera never says the save is complete, the app stops waiting after about 10 seconds; check the last photo in the camera's playback. If the camera itself is stuck, you still need to turn it off and on.
+- **Settings are harder to lose**: app settings are also kept on the memory card and come back if the camera returns to old settings after a restart. The copy starts after you change a setting once in this version.
+- **LUT import**: the input range written in `.cube` files exported from DaVinci Resolve is supported. When the camera cannot open a file name, the app lists the file and shows how to rename it; [lutcamera.com/rename](https://lutcamera.com/en/rename/) can do it for you.
+- **Clearer messages**: storage errors tell you whether the camera body is full, the memory card is full or the card is write-protected, and the current step is shown while shooting mode opens.
+- **English**: new users choose Chinese or English on the first start, and there is an English install and user guide.
+- Installs over v0.12.3 and every v0.12.4 beta, keeping your settings, LUTs and photos.
+
+About the speed numbers: A7R II, +RAW, three shots each, from pressing the shutter to live view coming back. The new numbers come from a development build, and the LUT and ISO were not exactly the same in the two sessions, so take them as a guide. Speed varies by model.
 
 **v0.12.4-beta.4** (pre-release)
 

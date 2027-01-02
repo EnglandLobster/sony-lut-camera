@@ -2,12 +2,10 @@
 
 [简体中文](USER_GUIDE.md) | **English**
 
-**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.3** and the beta **v0.12.4-beta.4**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
+**Tested and working on 24 Sony models**, including the α7 / α7 II series, A5000–A6500, RX100 III–V, RX10 II / III, RX1R II and HX / WX. This guide covers the release **v0.12.4**. After a one-time install over USB, shooting and grading happen entirely inside the camera. [See supported models](../README_EN.md#supported-models)
 
-> **[Download LUT Camera v0.12.3 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.3/SonyLutCamera-v0.12.3.apk)**
-> The [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.3) also has the source archive, build info and SHA-256 checksums. Install the `.apk`; `Source code.zip` is source code, not an installer. To build it yourself, see [Build](BUILD.md).
-
-Beta [v0.12.4-beta.4](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4-beta.4) · [Download APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4-beta.4/SonyLutCamera-v0.12.4-beta.4.apk). The app no longer keeps waiting on "Still checking the last photo"; new Text Size setting; menus and the LUT list run round.
+> **[Download LUT Camera v0.12.4 APK](https://github.com/EnglandLobster/sony-lut-camera/releases/download/v0.12.4/SonyLutCamera-v0.12.4.apk)**
+> The [release page](https://github.com/EnglandLobster/sony-lut-camera/releases/tag/v0.12.4) also has the source archive, build info and SHA-256 checksums. Install the `.apk`; `Source code.zip` is source code, not an installer. To build it yourself, see [Build](BUILD.md).
 
 **Overview: get the APK and the installer → set the camera to MTP → connect it to the computer → install the local APK → open LUT Camera on the camera.**
 
@@ -93,14 +91,14 @@ Download the console file for your platform from the official PMCA Releases, put
 Windows PowerShell:
 
 ```powershell
-.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.3.apk"
+.\pmca-console-v0.18-win.exe install -f ".\SonyLutCamera-v0.12.4.apk"
 ```
 
 macOS Terminal:
 
 ```sh
 chmod +x ./pmca-console-v0.18-osx
-./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.3.apk"
+./pmca-console-v0.18-osx install -f "./SonyLutCamera-v0.12.4.apk"
 ```
 
 If you use PMCA's Python source, first install Python 3 and the dependencies in `requirements.txt` as its README describes, then run `python3 pmca-console.py install -f "full path to the APK"`. This is not needed for the GUI install.
@@ -276,6 +274,22 @@ When [reporting a problem](https://github.com/EnglandLobster/sony-lut-camera/iss
 
 ## What's new
 
+**v0.12.4**
+
+- **Ready for the next shot sooner**: LUT grading is faster, and there is no more waiting for the camera's Auto Review to finish once the photo is saved. Your camera menu setting is not changed. Measured on an A7R II (42 MP), the time from pressing the shutter to live view coming back went from about 7.9 s to 6.5 s on average. The default image quality is unchanged.
+- **Fast grading and Quick capture** (optional, Off by default): turn them on in MENU → App Settings. Fast grading applies the LUT faster with a slight loss of color detail. Quick capture skips the developing animation and the review after the shot; when the dot in the top right corner turns green, you can take the next shot. With both on, live view came back after about 4.4 s on average on an A7R II.
+- **Focus mode and focus magnifier**: press ↓ and switch between AF-S / AF-A / AF-C / DMF / MF in Shooting Settings (the modes your camera supports). Turn the focus ring while focusing manually and the view magnifies. With a fully manual lens, choose Focus Magnifier in the same list.
+- **+RAW with an XMP**: open the RAW in Lightroom or Camera Raw and the same LUT is applied, with an adjustable amount. The color is close to the in-camera photo, not identical.
+- **Text Size**: if the menus are hard to read, set MENU → App Settings → Text Size to Large. The menus and the LUT list also run round from the last item to the first.
+- **No longer stuck on "Still checking the last photo"**: when the camera never says the save is complete, the app stops waiting after about 10 seconds; check the last photo in the camera's playback. If the camera itself is stuck, you still need to turn it off and on.
+- **Settings are harder to lose**: app settings are also kept on the memory card and come back if the camera returns to old settings after a restart. The copy starts after you change a setting once in this version.
+- **LUT import**: the input range written in `.cube` files exported from DaVinci Resolve is supported. When the camera cannot open a file name, the app lists the file and shows how to rename it; [lutcamera.com/rename](https://lutcamera.com/en/rename/) can do it for you.
+- **Clearer messages**: storage errors tell you whether the camera body is full, the memory card is full or the card is write-protected, and the current step is shown while shooting mode opens.
+- **English**: new users choose Chinese or English on the first start, and there is an English install and user guide.
+- Installs over v0.12.3 and every v0.12.4 beta, keeping your settings, LUTs and photos.
+
+About the speed numbers: A7R II, +RAW, three shots each, from pressing the shutter to live view coming back. The new numbers come from a development build, and the LUT and ISO were not exactly the same in the two sessions, so take them as a guide. Speed varies by model.
+
 **v0.12.4-beta.4** (pre-release)
 
 - **Stuck on "Still checking the last photo" after a shot**: when the camera never says the save is complete, the app now stops waiting after about 10 seconds and you can keep shooting. If this happens, check the last photo in the camera's playback. If the camera itself is stuck, you still need to turn it off and on.
@@ -352,7 +366,7 @@ If the installer reports a signature conflict, check that the new APK comes from
 
 | Problem | Check in this order |
 | --- | --- |
-| The Releases page only has source code, no APK | Open the v0.12.3 release link at the top of this page, expand Assets and pick the `.apk`; do not rename a source archive to `.apk`. |
+| The Releases page only has source code, no APK | Open the v0.12.4 release link at the top of this page, expand Assets and pick the `.apk`; do not rename a source archive to `.apk`. |
 | PMCA cannot find the camera | Camera on → unplug and check USB Connection is MTP → try a data cable → plug straight into the computer → quit programs holding the camera → click Get camera info again. |
 | The camera menu does not respond with the cable in | Unplug the USB cable, set MTP, then connect again. |
 | No SD card drive appears in Finder / Explorer | MTP is not a USB stick mode; what matters is whether PMCA can read the camera info. Use a card reader to copy LUTs or photos. |
@@ -388,6 +402,6 @@ Reopen LUT Camera and in the LUT library press **MENU → Export Diagnostics**. 
 
 ## When saving takes long
 
-While the screen shows **Checking the saved photo**, the photo is being written to the SD card: keep the camera on and do not remove the card. After waiting more than 30 s you can press MENU to go back to the LUT library first; the app finishes writing in the background and you can shoot again afterwards. From v0.12.4-beta.4, if no save-complete notice comes about 10 s after the photo was handed to the camera, the app stops waiting by itself; check the last photo in the camera's playback. If the camera itself is stuck and nothing recovers, wait for the card access lamp to go out, then turn the camera off and on normally; there is no need to keep entering and leaving shooting to retry.
+While the screen shows **Checking the saved photo**, the photo is being written to the SD card: keep the camera on and do not remove the card. After waiting more than 30 s you can press MENU to go back to the LUT library first; the app finishes writing in the background and you can shoot again afterwards. From v0.12.4, if no save-complete notice comes about 10 s after the photo was handed to the camera, the app stops waiting by itself; check the last photo in the camera's playback. If the camera itself is stuck and nothing recovers, wait for the card access lamp to go out, then turn the camera off and on normally; there is no need to keep entering and leaving shooting to retry.
 
 When reporting, please give the **camera model, firmware version, app version, what you did before the problem and which screen it stopped on**, plus `SONYLUT/DIAG/REPORT.ZIP` exported from the menu. The log contains no photos or LUT contents.

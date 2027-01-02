@@ -1,6 +1,6 @@
 # LUT Camera · 页面与操作规则
 
-当前公开版本 0.12.3。以下是有效交互契约；旧版本演进保留在 本地 docs/history/ 下的历史页面记录。
+当前公开版本 0.12.4。以下是有效交互契约；旧版本演进保留在 本地 docs/history/ 下的历史页面记录。
 
 0.12.0/code136 起接入 12/16/20/24/36/42MP 配置与保存回调恢复，验收状态见 `docs/compatibility/IMPLEMENTATION.md`。
 
